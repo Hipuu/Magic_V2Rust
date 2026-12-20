@@ -93,23 +93,30 @@ decision because the original relies on a non-Rust third-party binary.
 - [x] Native xtables engine (`IPT_SO_*`), atomic table replace, counter preservation,
       mac/quota matches, fallthrough handling, xtables lock flock (U5 done, 37 tests),
       including traffic chain image helpers & device block/quota control state.
-- [ ] Netlink engine: `ip rule/route/addr/link`, `ip monitor` (U6).
-- [ ] Routing/firewall: PROXY_MARK bit 30, table 100 + blackhole metric 4000, uid 9999
+- [x] Netlink engine (U6): typed rule/route/addr/link/neighbour messages, policy-rule table
+      reads, `ip monitor` stream, addr-show rendering; `NetlinkBackend` trait with fake and
+      Linux/Android backends.
+- [x] Routing/firewall (U7): PROXY_MARK bit 30, table 100 + blackhole metric 4000, uid 9999
       rules (pref 1000/31500), LAN bypass, bypass interfaces, network modes, hotspot
-      PREROUTING/NAT DNS/MSS clamp, filter-table inbound protection, HOLD rules, IPv6
-      handling, ULA decoy, IP hunter, DNS NAT chain, `root_direct_window`.
-- [ ] Interface selection: `GetRealInterface` (app_process) bridge, caching, fallback
-      upstream, upstream pinning (auto / named).
-- [ ] Exclude Apps chain + inotify monitor, app UID lookup.
-- [ ] Traffic Monitor: chains MV2R_HS_UP/DN, neighbour learning, counters, atomic
-      `run/traffic` writes, readonly poll, reset, on/off persistence, device control
-      chains (block / limit / limit_all / reset_mac, `traffic_ctl` file).
-- [ ] Latency monitor (SOCKS5 probe to generate_204, heartbeat file), subscription
-      auto-update worker (direct then via SOCKS), DNS refresh, remote WebUI supervisor,
-      sysdns socket (`MV_DNS_SYSTEM_FD` protocol), log daemon.
-- [!] `bpf2socks` root engine (eBPF/tc bridge, fake ICMP echo) — upstream used a C
-      eBPF project (`native/bpf2socks` + `tether.c` + `bpf.c`). Needs either a Rust
-      eBPF/tc reimplementation or an explicit user decision to retire the engine.
+      PREROUTING/NAT DNS/MSS clamp, filter-table inbound protection, HOLD/RELEASE rules, IPv6
+      handling, ULA decoy, IP hunter, DNS NAT chain, `root_direct_window`, fake-ICMP rules.
+- [x] Interface selection: `GetRealInterface` bridge, caching, fallback upstream, upstream
+      pinning (auto / named), netinfo formatting, interface monitor.
+- [x] Exclude Apps chain + inotify apps monitor, app UID records, `proxy_allow_self`.
+- [x] Traffic Monitor: MV2R_HS_UP/DN chains, neighbour clients, counters + sysfs, atomic
+      `run/traffic` report (`T/O/E/R/D/H/M/B/L/Q`), readonly poll, reset, on/off persistence,
+      device control chains (block / limit / limit_all / reset_mac, `traffic_ctl` file).
+- [x] Xray lifecycle (`xray.c`): start/stop/restart/reload, root tun creation + `XRAY_TUN_FD`,
+      uid/gid drop, verified `xray-rust` exec, pidfile, log ring/flush, enabled flag, hold and
+      release around restarts, `ServiceOps`/`RealOps` wiring for all root-mode verbs.
+- [x] Latency monitor (SOCKS5 probe, heartbeat), subscription auto-update worker (downloads
+      currently via the stubbed `curl` applet), DNS refresh, remote WebUI supervisor, sysdns
+      socket (`MV_DNS_SYSTEM_FD` framing + bridge), log daemon.
+- [~] `bpf2socks` root engine: all Rust-side glue is ported (token/config JSON, token-prefix
+      routes, bridge probe/spawn/stop/track, tether selectors/reply rules/routes/forward guard,
+      TC clsact attach/detach, fake-ICMP rules). The pinned eBPF programs themselves still come
+      from the C `native/bpf2socks` project — needs a Rust eBPF rewrite or an explicit decision
+      to retire the engine.
 - [ ] Stub/module scripts: `module/{customize,service,action,uninstall}.sh` + `module.prop`
       (or Rust replacements), `stub/` installer, `build.sh`/`build-stub.sh` → `cargo xtask`.
 

@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use crate::applets::Output;
 use crate::paths::{self, MvPaths, MV_XTABLES_LOCK, RT_TABLES_PATH};
-use crate::service::control::{
-    ControlServer, LineBuffer, ServiceCore, ServiceOps, StubOps, SystemClock,
-};
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+use crate::service::control::StubOps;
+use crate::service::control::{ControlServer, LineBuffer, ServiceCore, ServiceOps, SystemClock};
 use crate::service::log::ServiceLogger;
 use crate::service::proc_track::ProcTracker;
 use crate::service::util;
@@ -833,6 +833,23 @@ pub struct ControlFifo {
 }
 
 impl ControlFifo {
+    /// Returns a `control_submit` closure writing into this FIFO fd.
+    pub fn submitter(&self) -> Arc<dyn Fn(&str) + Send + Sync> {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            let fd = self.fd;
+            Arc::new(move |cmd: &str| {
+                let line = format!("{cmd}\n");
+                // SAFETY: fd is the open control FIFO; line is valid.
+                let _ = unsafe { libc::write(fd, line.as_ptr().cast(), line.len()) };
+            })
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        {
+            Arc::new(|_cmd: &str| {})
+        }
+    }
+
     /// `control_submit`: writes `"<cmd>\n"` into the FIFO.  The C buffer is
     /// 128 bytes (`snprintf(b, sizeof b, "%s\n", cmd)`), callers pass short
     /// commands.
@@ -1016,8 +1033,32 @@ pub fn run_service_real(args: &[String], out: &mut Output) -> i32 {
                 }
             }
         }
-        let ops: Arc<dyn ServiceOps> = Arc::new(StubOps);
-        let _ = ops.print_netinfo();
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            let npaths = MvPaths {
+                moddir: opts.moddir.clone(),
+                ..MvPaths::default()
+            };
+            let (log, _sink) = ServiceLogger::capture();
+            let daemon = crate::service::runtime::Daemon::new(
+                npaths.clone(),
+                log,
+                Arc::new(ProcTracker::with_real()),
+                Arc::new(LogBuffer::new()),
+                Arc::new(SystemClock),
+                Arc::new(crate::netlink::RealNetlink::new()),
+                Arc::new(crate::xtables::LinuxKernel::new()),
+                Arc::new(crate::service::runtime::RealHost::new()),
+                self_exe.clone(),
+            );
+            let ops: Arc<dyn ServiceOps> = Arc::new(crate::service::real_ops::RealOps::new(daemon));
+            let _ = ops.print_netinfo();
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        {
+            let ops: Arc<dyn ServiceOps> = Arc::new(StubOps);
+            let _ = ops.print_netinfo();
+        }
         return 0;
     }
     if real_euid() != 0 {
@@ -1082,8 +1123,39 @@ pub fn run_service_real(args: &[String], out: &mut Output) -> i32 {
         paths.moddir
     ));
 
-    let ops: Arc<dyn ServiceOps> = Arc::new(StubOps);
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let (net, kernel, host): (
+        Arc<dyn crate::netlink::NetlinkBackend>,
+        Arc<dyn crate::xtables::Kernel + Send + Sync>,
+        Arc<dyn crate::service::runtime::HostOps>,
+    ) = (
+        Arc::new(crate::netlink::RealNetlink::new()),
+        Arc::new(crate::xtables::LinuxKernel::new()),
+        Arc::new(crate::service::runtime::RealHost::new()),
+    );
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let (net, kernel, host): (
+        Arc<dyn crate::netlink::NetlinkBackend>,
+        Arc<dyn crate::xtables::Kernel + Send + Sync>,
+        Arc<dyn crate::service::runtime::HostOps>,
+    ) = (
+        Arc::new(crate::netlink::FakeNetlink::new()),
+        Arc::new(crate::xtables::FakeKernel::new()),
+        Arc::new(crate::service::runtime::FakeHost::new()),
+    );
     let tracker = Arc::new(ProcTracker::with_real());
+    let daemon = crate::service::runtime::Daemon::new(
+        paths.clone(),
+        logger.clone(),
+        tracker.clone(),
+        ring.clone(),
+        Arc::new(SystemClock),
+        net,
+        kernel,
+        host,
+        self_exe.clone(),
+    );
+    let ops: Arc<dyn ServiceOps> = Arc::new(crate::service::real_ops::RealOps::new(daemon.clone()));
     let core = ServiceCore::new(
         paths.clone(),
         logger.clone(),
@@ -1098,6 +1170,7 @@ pub fn run_service_real(args: &[String], out: &mut Output) -> i32 {
         Err(_) => return 1,
     };
     let server = server.expect("server set on success");
+    *daemon.control_submit.lock().unwrap() = Some(fifo.submitter());
     let _ = ops.webui_start();
 
     // Boot thread: submits into the FIFO, so the FIFO was created first.

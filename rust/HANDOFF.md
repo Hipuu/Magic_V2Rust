@@ -58,9 +58,19 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   (routing/netlink/xray lifecycle/tether/bpf/traffic poll/latency/subupdate/sysdns/webui)
   plugs into `ServiceOps`/`DaemonEnv` and is still open — stubs reply
   `e <verb>: not implemented` while preserving framing/status words.
-- Next after that: helper routing/netlink/tether/bpf/xray lifecycle (U6/U7); wasm-bindgen page
-  wiring + DOM modules (U9); Android JNI + generated component shim + VpnService/etc.
-  (U10–U15); `cargo xtask` build (U16).
+- **U6 netlink + U7 root daemon: done 2026-12-21 01:25.** `mv2r-helper` now ports netlink
+  codec/backends, routing/firewall/DNS NAT/fake ICMP/hold-release, iface pinning, ULA, iphunt,
+  exclude + inotify, xray lifecycle, traffic poll/device control, bpf/tether glue, latency,
+  subupdate, sysdns, dnsrefresh, webui supervisor, and `RealOps` wired into
+  `run_service_real` (`start/stop/restart/reload/reapply/status` + monitors + traffic verbs).
+  277 helper tests. Whole workspace gate at 2026-12-21 01:30: clippy clean, **508 tests
+  pass**, `cargo check -p mv2r-helper --target aarch64-linux-android` clean. Real-device
+  syscalls (rtnetlink, tun, privdrop, TC, app_process) are compile-checked only.
+  Remaining parity items: `curl` applet stub (subupdate downloads), bpf2socks eBPF programs,
+  WebUI DOM modules + wasm-bindgen page wiring (U9), Android Java layer/JNI + component
+  shim + VpnService/etc. (U10–U15), `cargo xtask` build/module scripts (U16).
+- Next: WebUI DOM modules → WASM; Android JNI host + component shim; `curl` applet; `cargo
+  xtask`; bpf2socks decision.
 
 ## Tools available on this machine
 
