@@ -133,11 +133,18 @@ decision because the original relies on a non-Rust third-party binary.
       `ExternalNodes`, `ExternalAssets`, `ExternalAppLog`, `ExternalApiProvider`,
       `ExternalControlReceiver`, `ExternalHeadless[Service]`, `ExternalPromptActivity`,
       `ExternalNodeAccessActivity`, deep links (`magicv2ray://`).
-- [~] Remote WebUI on Android: `RemoteAuth` (sessions, CSRF, login backoff) and
-      `RemoteConfig` (PBKDF2-HMAC-SHA256 credentials, `webui_remote.json`, atomic save) ported
-      to `mv2r-android` with 13 tests; `RemoteWebServer`, `RemoteApi`, `RemoteEngine`/
-      `RemoteRootEngine`, `RemoteWebMain`, `RemoteWebService`, `RemoteWebSettings`,
-      `RemotePackages`, `RemoteProbes`, `RemoteReflect`, login page + remote shims open.
+- [x] Remote WebUI core in Rust (`mv2r-android`, 68 tests): `RemoteAuth` (sessions, CSRF,
+      login backoff), `RemoteConfig` (PBKDF2-HMAC-SHA256, `webui_remote.json`), `MiniJson`
+      parser/writer, `RemoteWebServer` HTTP/1.1 framing/guard/static/shim injection, the full
+      `RemoteApi` `/api/*` surface (login, session, logout, info, proxy, files, log, latency,
+      traffic, net/addr, tcping, resolve, http validation/plan, probes, geo list/delete/
+      rename/download/install/chunk, apps, app icon, account), `RemoteRootEngine` argv/exec
+      helpers, `RemoteProbes` slot management, `RemoteWebSettings` validation logic,
+      `HttpBridge` URL/SSRF/SOCKS-option validation.
+- [ ] Remote WebUI glue on Android (U13 remainder): `RemoteWebMain`/`RemoteWebService`
+      lifecycle, `RemoteReflect`/root-shell glue of `RemoteWebSettings`, real `HttpBridge`
+      fetch backend, `RemotePackages` apps/icon provider, APK-zip `AssetSource`, login page +
+      remote JS shims as Rust/WASM.
 - [ ] Hotspot without root: `ShizukuHotspot`, `HotspotService` (+ AIDL contract),
       `HotspotMain`, `HotspotBinderProvider/Receiver`, ADB pairing identity
       (`AdbBridge`, `AdbHelper`, `AdbPairActivity`, `AdbPairingService`,

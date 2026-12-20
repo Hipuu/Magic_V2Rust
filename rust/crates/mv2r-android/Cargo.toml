@@ -1,6 +1,6 @@
 [package]
 name = "mv2r-android"
-description = "Magic V2Rust Android logic in Rust: remote WebUI auth/config, JNI host (WIP)"
+description = "Magic V2Rust Android logic in Rust: remote WebUI server/API, auth/config, JNI host (WIP)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,12 @@ base64.workspace = true
 serde_json.workspace = true
 getrandom.workspace = true
 regex.workspace = true
+url.workspace = true
 hmac = "0.12"
 sha2 = "0.10"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+tokio = { version = "1", features = ["net", "rt", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "io-util"] }
+tempfile = "3"

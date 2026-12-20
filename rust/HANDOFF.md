@@ -38,9 +38,12 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   rather than SIGINT. Range/conditional HTTP requests not implemented in the static server.
 - Whole workspace gate at 2026-12-21 00:00: `cargo clippy --workspace --all-targets -- -D
   warnings` clean, `cargo test --workspace` = 150 tests pass (plus 1 doc test).
-- **mv2r-android started (U13 part):** `remote_auth.rs` and `remote_config.rs` ported from
-  `RemoteAuth.java` / `RemoteConfig.java` (PBKDF2-HMAC-SHA256 verified against RFC vectors,
-  session/backoff rules, atomic save) — 13 tests, clippy clean. Rest of U10–U15 still open.
+- **U13 android-remote core: done 2026-12-21 01:05.** `mv2r-android` now has `remote_auth`,
+  `remote_config`, `remote_json` (MiniJson port), `remote_net` (HttpBridge validation),
+  `remote_engine` (RemoteEngine/RemoteRootEngine/RemoteProbes + traits), `remote_api` (all
+  `/api/*` routes), `remote_http` (HTTP/1.1 server, guard, static, shim injection),
+  `remote_settings` — 68 tests, clippy clean. Remaining glue (RemoteWebMain/Service lifecycle,
+  RemoteReflect, real HttpBridge/RemotePackages/APK asset backends) tracked in PARITY.md.
 - **U2b desktop native UI: done 2026-12-21 00:25.** `mv2r_desktop::ui` (tao + wry WebView2
   window served in-process over `mv2r://` with the same router/CSRF/8 MiB cap, tray menu,
   single-instance mutex, scheduled-task autostart, WebView2 runtime detection, MessageBox
