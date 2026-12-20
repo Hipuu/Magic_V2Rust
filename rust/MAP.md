@@ -30,7 +30,7 @@ State values: `open`, `claimed by <session> <date>`, `done` (gate + parity passe
 | U10 `android-bridge` | `MainActivity`, `KsuBridge`, `HttpBridge`, `RootShell`, `ModuleInstaller`, `OomGuard`, `AlwaysOn`, `AppPrefs`, `MiniJson` | `rust/crates/mv2r-android` | open |
 | U11 `android-vpn` | `MagicVpnService`, `VpnController`, `NonRootEnv`, `UidLookupServer`, `CoreTileService`, `ProxyNotifier`, `TrafficMeter` | `rust/crates/mv2r-android` | open |
 | U12 `android-external` | `External*.java`, `ProviderBrowserActivity`, `ExternalNodeAccessActivity` | `rust/crates/mv2r-android` | open |
-| U13 `android-remote` | `Remote*.java`, `RemoteWebServer`, `RemoteWebMain`, `login.html`, `remote-*.js` | `rust/crates/mv2r-android` (shared server with `mv2r-desktop`) | open |
+| U13 `android-remote` | `Remote*.java`, `RemoteWebServer`, `RemoteWebMain`, `login.html`, `remote-*.js` | `rust/crates/mv2r-android` (shared server with `mv2r-desktop`) | **claimed 2026-12-21 00:10** — `remote_auth.rs` (sessions/CSRF/backoff) + `remote_config.rs` (PBKDF2 credentials, webui_remote.json) ported with 13 tests; RemoteApi routes/server/engine/probes/packages remain |
 | U14 `android-hotspot` | `Hotspot*.java`, `ShizukuHotspot`, `Adb*.java`, `IHotspotService.aidl` | `rust/crates/mv2r-android` | open |
 | U15 `android-support` | `DnsRefresh*`, `GetRealInterface`, `LogExporter`, `UpdateChecker`, `UpdateJobService`, `ApkInstaller`, `GeoAssets`, `NetInfo`, `BatteryOpt`, `Terms`, `SystemUi`, `HiddenApi`, `RunMode`, `LatencyProbe`, `LocalProxy` | `rust/crates/mv2r-android` | open |
 | U16 `build-module` | `build.sh`, `module/*.sh`, `stub/*`, `gradle/*`, `AndroidManifest.xml` | `rust/xtask` (`cargo xtask`) | open |

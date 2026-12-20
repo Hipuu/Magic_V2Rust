@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/mv2r-core", "crates/mv2r-helper", "crates/mv2r-webui", "crates/mv2r-desktop"]
+members = ["crates/mv2r-core", "crates/mv2r-helper", "crates/mv2r-webui", "crates/mv2r-desktop", "crates/mv2r-android"]
 
 [workspace.package]
 version = "7.1.6"

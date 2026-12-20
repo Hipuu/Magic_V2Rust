@@ -127,10 +127,11 @@ decision because the original relies on a non-Rust third-party binary.
       `ExternalNodes`, `ExternalAssets`, `ExternalAppLog`, `ExternalApiProvider`,
       `ExternalControlReceiver`, `ExternalHeadless[Service]`, `ExternalPromptActivity`,
       `ExternalNodeAccessActivity`, deep links (`magicv2ray://`).
-- [ ] Remote WebUI on Android: `RemoteWebServer`, `RemoteApi`, `RemoteAuth` (PBKDF2,
-      sessions, CSRF), `RemoteConfig`, `RemoteEngine`/`RemoteRootEngine`, `RemoteWebMain`,
-      `RemoteWebService`, `RemoteWebSettings`, `RemotePackages`, `RemoteProbes`,
-      `RemoteReflect`, login page + remote shims.
+- [~] Remote WebUI on Android: `RemoteAuth` (sessions, CSRF, login backoff) and
+      `RemoteConfig` (PBKDF2-HMAC-SHA256 credentials, `webui_remote.json`, atomic save) ported
+      to `mv2r-android` with 13 tests; `RemoteWebServer`, `RemoteApi`, `RemoteEngine`/
+      `RemoteRootEngine`, `RemoteWebMain`, `RemoteWebService`, `RemoteWebSettings`,
+      `RemotePackages`, `RemoteProbes`, `RemoteReflect`, login page + remote shims open.
 - [ ] Hotspot without root: `ShizukuHotspot`, `HotspotService` (+ AIDL contract),
       `HotspotMain`, `HotspotBinderProvider/Receiver`, ADB pairing identity
       (`AdbBridge`, `AdbHelper`, `AdbPairActivity`, `AdbPairingService`,

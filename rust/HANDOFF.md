@@ -38,9 +38,15 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   rather than SIGINT. Range/conditional HTTP requests not implemented in the static server.
 - Whole workspace gate at 2026-12-21 00:00: `cargo clippy --workspace --all-targets -- -D
   warnings` clean, `cargo test --workspace` = 150 tests pass (plus 1 doc test).
-- Next: helper applets + service core (U3/U4/U6/U7) — the biggest remaining native block;
-  wasm-bindgen page wiring + DOM modules (U9) and the Android crate (U10–U15); then `cargo xtask`
-  (U16) and U2b.
+- **mv2r-android started (U13 part):** `remote_auth.rs` and `remote_config.rs` ported from
+  `RemoteAuth.java` / `RemoteConfig.java` (PBKDF2-HMAC-SHA256 verified against RFC vectors,
+  session/backoff rules, atomic save) — 13 tests, clippy clean. Rest of U10–U15 still open.
+- In flight at 2026-12-21 00:15 (subagents): helper applets + service core (U3/U4) in
+  `mv2r-helper`; U2b native tray/WebView2/autostart in `mv2r-desktop`. Check their work,
+  run the workspace gate, update MAP/PARITY, then push.
+- Next after that: helper routing/netlink/tether/bpf/xray lifecycle (U6/U7); wasm-bindgen page
+  wiring + DOM modules (U9); Android JNI + generated component shim + VpnService/etc.
+  (U10–U15); `cargo xtask` build (U16).
 
 ## Tools available on this machine
 
