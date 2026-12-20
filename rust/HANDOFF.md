@@ -46,9 +46,15 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   single-instance mutex, scheduled-task autostart, WebView2 runtime detection, MessageBox
   dialogs, `-tray` startup plan). 137 desktop tests pass, clippy clean; manual smoke test done.
   Minor deviations listed in PARITY.md section 6.
-- In flight at 2026-12-21 00:25 (subagent): helper applets + service core (U3/U4) in
-  `mv2r-helper` (`src/applets/`, `src/service/`, `src/paths.rs`). Check its work, run the
-  workspace gate, update MAP/PARITY, then push.
+- **U3 helper applets + U4 helper service core: done 2026-12-21 00:40.** `mv2r-helper` now has
+  `applets/` (dispatch + proxy_control, openxtun, vpnrun, dnsjson, tcping, obsprobe, runas,
+  get_randport; `curl` is a stub returning 127) and `service/` (paths, settings, util, log,
+  worker, xray_verify, proc_track, xraylog, privdrop, control FIFO/queue/executor, daemon
+  boot/shutdown/`--stop`/`-p` probe). 241 helper tests pass, clippy clean,
+  `cargo check -p mv2r-helper --target aarch64-linux-android` clean. U7 daemon behaviour
+  (routing/netlink/xray lifecycle/tether/bpf/traffic poll/latency/subupdate/sysdns/webui)
+  plugs into `ServiceOps`/`DaemonEnv` and is still open — stubs reply
+  `e <verb>: not implemented` while preserving framing/status words.
 - Next after that: helper routing/netlink/tether/bpf/xray lifecycle (U6/U7); wasm-bindgen page
   wiring + DOM modules (U9); Android JNI + generated component shim + VpnService/etc.
   (U10–U15); `cargo xtask` build (U16).

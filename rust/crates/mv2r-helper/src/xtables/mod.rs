@@ -37,6 +37,9 @@
 //! Error codes are negative Linux `errno` values (`-ENOENT`, `-EINVAL`, ...),
 //! available from [`errno`].
 
+/// `PROXY_MARK`: single dedicated fwmark bit 30 (`0x40000000`).
+pub const PROXY_MARK: u32 = 0x4000_0000;
+
 mod addr;
 mod image;
 mod kernel;

@@ -73,15 +73,21 @@ decision because the original relies on a non-Rust third-party binary.
 
 ## 4. Native root daemon & applets (U3–U7, `mv2r-helper`)
 
-- [ ] Applets: `service`, `proxy_control` (FIFO protocol, `REQ <reply> <verb>`, all verbs),
-      `openxtun`, `vpnrun` (SCM_RIGHTS tun fd), `dnsjson`, `tcping`, `obsprobe`,
-      `runas`, `get_randport`, `curl` replacement.
-- [ ] `xhuskydg_helper` integrity check (`MV_XRAY_SHA256` against the `xray-rs` binary).
-- [ ] Boot sequencer, runtime dir (STUB_DIR) prep, `service --stop`, legacy path cleanup,
-      graceful shutdown, live upgrade/self-heal, OOM guard settings.
-- [ ] Control FIFO loop with queue + executor thread, immediate `status` /
-      `latency_heartbeat` replies, logging to `proxy_control.log`.
-- [ ] Xray lifecycle: start/stop/reload/restart, root tun creation (TUNSETIFF, addresses,
+- [x] Applets: `service`, `proxy_control` (FIFO protocol, `REQ <reply> <verb>`, all verbs
+      passed through, validation, timeouts, log_read, logging), `openxtun` (TUNSETIFF, uid/gid
+      drop, exec with `XRAY_TUN_FD`), `vpnrun` (abstract socket, SCM_RIGHTS, DNS fd), `dnsjson`,
+      `tcping`, `obsprobe` (h2c + gRPC + protobuf), `runas`, `get_randport`. Linux/Android
+      backends compile-checked; logic covered by fake-backed host tests.
+- [ ] `curl` applet replacement — currently an explicit not-implemented stub (exit 127); needs
+      a Rust HTTP(S)/SOCKS5 client applet (or a documented decision).
+- [x] `xhuskydg_helper` integrity check (`MV_XRAY_SHA256` SHA-256 against the engine binary,
+      exact failure messages).
+- [x] Boot sequencer, runtime dir (STUB_DIR) prep, `service --stop`, legacy path cleanup,
+      mountinfo parsing, shutdown order, probe (`-p`), OOM-protect hook.
+- [x] Control FIFO loop with queue + executor worker, immediate `status` /
+      `latency_heartbeat` / `log_flush` replies, reply framing, timeout handling, logging to
+      `proxy_control.log`; U7 verbs plug in through `ServiceOps`.
+- [ ] Xray lifecycle (U7): start/stop/reload/restart, root tun creation (addresses,
       MTU, ula), uid/gid drop (9999), ambient caps, in-RAM log ring buffer, proc tracking
       and reaping, exact status words (`running`/`stopped`/`crashed`).
 - [x] Native xtables engine (`IPT_SO_*`), atomic table replace, counter preservation,
