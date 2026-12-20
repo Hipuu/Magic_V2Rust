@@ -1,5 +1,7 @@
-//! Magic V2Ray for PC (Rust): serves the Android WebUI in remote mode behind
-//! the browser guard and runs `xray-rs` with its own TUN.
+//! Magic V2Ray for PC (Rust): on Windows runs the WebUI in a native WebView2
+//! window with a tray icon (no UI port opened); otherwise, or on Windows with
+//! `-no-browser` / `-port`, serves the Android WebUI in remote mode behind the
+//! browser guard on 127.0.0.1 and runs `xray-rs` with its own TUN.
 
 use mv2r_desktop::cli::{self, CliAction, Options};
 use mv2r_desktop::engine::{start_by_user, Engine};
@@ -8,6 +10,7 @@ use mv2r_desktop::net::{open_browser, physical_iface};
 use mv2r_desktop::paths::{rand_hex, Paths};
 use mv2r_desktop::server::{guarded_router, AppState};
 use mv2r_desktop::subupdate::sub_loop;
+use mv2r_desktop::ui::{self, NativeOptions, RunMode};
 use mv2r_desktop::util::create_dir_all_mode;
 use std::io::Write;
 use std::sync::Arc;
@@ -36,17 +39,14 @@ fn main() {
         println!("{}", cli::version_line());
         return;
     }
-    if let Err(e) = run(opts) {
-        fatal(&e);
+    let mode = ui::select_mode(&opts, cfg!(windows));
+    if let Err(e) = run(opts, mode) {
+        ui::report_fatal(&e, mode);
+        std::process::exit(1);
     }
 }
 
-fn fatal(msg: &str) -> ! {
-    eprintln!("{msg}");
-    std::process::exit(1);
-}
-
-fn run(opts: Options) -> Result<(), String> {
+fn run(opts: Options, mode: RunMode) -> Result<(), String> {
     let geo_dir = opts.data_dir.join("location_assets");
     create_dir_all_mode(&geo_dir, 0o700).map_err(|e| e.to_string())?;
     let csrf = rand_hex()?;
@@ -61,7 +61,22 @@ fn run(opts: Options) -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    rt.block_on(async_main(paths, csrf, token, opts))
+    match mode {
+        RunMode::Loopback => rt.block_on(async_main(paths, csrf, token, opts)),
+        RunMode::Native => {
+            // Windows default: native WebView2 window + tray icon
+            // (`app_windows.go` / `tray_windows.go`). The runtime keeps running
+            // on its worker threads while the event loop owns the main thread.
+            let native = NativeOptions {
+                paths,
+                csrf,
+                token,
+                opts,
+                runtime: rt.handle().clone(),
+            };
+            ui::run_native(native)
+        }
+    }
 }
 
 async fn async_main(
@@ -91,9 +106,9 @@ async fn async_main(
     let _ = std::io::stdout().flush();
 
     // Same behaviour as Go's -tray start: reconnect when the user had not
-    // stopped the proxy and the network is ready. The tray menu itself is not
-    // available in the browser-hosted build, so -tray only suppresses the
-    // automatic browser launch.
+    // stopped the proxy and the network is ready. In the browser-hosted
+    // (non-Windows / headless) mode there is no tray menu, so -tray only
+    // suppresses the automatic browser launch.
     if opts.tray && paths.marker().exists() {
         let state = state.clone();
         tokio::spawn(async move {

@@ -16,6 +16,9 @@ pub struct Options {
     pub data_dir: PathBuf,
     pub xray_bin: PathBuf,
     pub port: i64,
+    /// True when `-port` appeared on the command line (explicitly selecting
+    /// the loopback WebUI host on Windows, see `ui::select_mode`).
+    pub port_explicit: bool,
     pub no_browser: bool,
     pub tray: bool,
     pub version: bool,
@@ -48,6 +51,7 @@ impl Options {
             data_dir: d.data_dir.clone(),
             xray_bin: d.xray_bin.clone(),
             port: d.port,
+            port_explicit: false,
             no_browser: false,
             tray: false,
             version: false,
@@ -179,7 +183,10 @@ pub fn parse(args: &[String], defaults: &Defaults, prog: &str) -> Result<Options
                 };
                 if name == "port" {
                     match parse_go_int_base0(&value) {
-                        Some(v) => opts.port = v,
+                        Some(v) => {
+                            opts.port = v;
+                            opts.port_explicit = true;
+                        }
                         None => {
                             return Err(CliAction::Error(format!(
                                 "invalid value {value:?} for flag -port: parse error\n{}",
@@ -285,6 +292,7 @@ mod tests {
         assert_eq!(o.data_dir, PathBuf::from("/home/u/.config/magic_v2ray"));
         assert_eq!(o.xray_bin, PathBuf::from("/opt/mv/xray-rs"));
         assert_eq!(o.port, 8970);
+        assert!(!o.port_explicit);
         assert!(!o.no_browser);
         assert!(!o.tray);
         assert_eq!(o.host_port(), "127.0.0.1:8970");
@@ -311,6 +319,7 @@ mod tests {
         assert_eq!(o.data_dir, PathBuf::from("/d"));
         assert_eq!(o.xray_bin, PathBuf::from("/x"));
         assert_eq!(o.port, 9001);
+        assert!(o.port_explicit);
         assert!(o.no_browser);
         assert!(o.tray);
     }
@@ -325,6 +334,7 @@ mod tests {
         .unwrap();
         assert!(!o.no_browser);
         assert!(o.tray);
+        assert!(!o.port_explicit);
         assert_eq!(
             o.port, 8970,
             "flags after first positional argument are ignored"

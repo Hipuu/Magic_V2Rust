@@ -41,9 +41,14 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
 - **mv2r-android started (U13 part):** `remote_auth.rs` and `remote_config.rs` ported from
   `RemoteAuth.java` / `RemoteConfig.java` (PBKDF2-HMAC-SHA256 verified against RFC vectors,
   session/backoff rules, atomic save) — 13 tests, clippy clean. Rest of U10–U15 still open.
-- In flight at 2026-12-21 00:15 (subagents): helper applets + service core (U3/U4) in
-  `mv2r-helper`; U2b native tray/WebView2/autostart in `mv2r-desktop`. Check their work,
-  run the workspace gate, update MAP/PARITY, then push.
+- **U2b desktop native UI: done 2026-12-21 00:25.** `mv2r_desktop::ui` (tao + wry WebView2
+  window served in-process over `mv2r://` with the same router/CSRF/8 MiB cap, tray menu,
+  single-instance mutex, scheduled-task autostart, WebView2 runtime detection, MessageBox
+  dialogs, `-tray` startup plan). 137 desktop tests pass, clippy clean; manual smoke test done.
+  Minor deviations listed in PARITY.md section 6.
+- In flight at 2026-12-21 00:25 (subagent): helper applets + service core (U3/U4) in
+  `mv2r-helper` (`src/applets/`, `src/service/`, `src/paths.rs`). Check its work, run the
+  workspace gate, update MAP/PARITY, then push.
 - Next after that: helper routing/netlink/tether/bpf/xray lifecycle (U6/U7); wasm-bindgen page
   wiring + DOM modules (U9); Android JNI + generated component shim + VpnService/etc.
   (U10–U15); `cargo xtask` build (U16).

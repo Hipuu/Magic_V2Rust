@@ -17,6 +17,7 @@ pub mod paths;
 pub mod ring;
 pub mod server;
 pub mod subupdate;
+pub mod ui;
 pub mod util;
 
 pub use server::{app_router, guarded_router, inject_index_html, AppState, Hooks, MAX_BODY};

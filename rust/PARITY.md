@@ -152,9 +152,15 @@ decision because the original relies on a non-Rust third-party binary.
 - [x] Engine supervisor (start/stop/restart/status/log ring, early exit, crash state),
       config building/patching, geo seeding, subscription loop, observatory/SOCKS probes,
       interface detection, loopback browser launch.
-- [ ] **U2b (feature gap):** native Windows WebView2 window, tray icon/menu (Start/Stop,
-      Start with Windows, Exit), single-instance mutex, autostart scheduled task, MessageBox
-      error dialogs — currently the Rust build opens the system browser on loopback instead.
+- [x] **U2b:** native Windows WebView2 window (in-process `mv2r://` bridge, no UI TCP port),
+      tray icon/menu (Open, Start/Stop proxy, Start with Windows, Exit), close-to-tray,
+      single-instance mutex + window restore, Go-exact scheduled-task autostart, WebView2
+      runtime check, MessageBox dialogs, `-tray` hidden start + autoconnect marker.
+      Manual smoke test passed (window, tray, no listening UI port, second instance restores).
+- [ ] Minor U2b deviations to revisit: WebView origin `https://mv2r.localhost/` vs Go's
+      `https://magicv2ray.invalid/`; WM_ENDSESSION exits without explicit engine stop;
+      scheduled-task registration only unit-tested (not run against Task Scheduler); window
+      size logical vs physical pixels.
 - [ ] Unix graceful stop (SIGINT before kill); conditional/range requests in static server;
       Windows NSIS installer script reuse.
 
