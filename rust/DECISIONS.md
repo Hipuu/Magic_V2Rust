@@ -1,0 +1,96 @@
+# Magic V2Rust — Architecture Decision Records
+
+Each decision is numbered in order and never renumbered. A changed decision gets a new ADR that
+supersedes the old one.
+
+## ADR-001: One Cargo workspace, original sources kept only as reference
+Status: accepted (2026-12-20)
+Context: Magic V2Ray is 74 Java files, 47 C/C++ files, 14 Go files and 19 JS files. The user asked
+for a fork named `Magic_V2Rust` with everything rewritten in Rust. A big-bang deletion would leave
+nothing to verify behavior against.
+Decision: All Rust code lives in a single Cargo workspace rooted at `rust/` (`rust/Cargo.toml`).
+The original sources remain in the tree as the behavioral oracle until each unit passes parity;
+after that the old unit is removed. Fork remote: `Hipuu/Magic_V2Rust`, upstream
+`vincentng295/Magic_V2Ray`.
+Consequences: The repository is self-describing during the port; CI can run old and new oracles
+side by side; the final cut-over tree contains only Rust, assets and documentation.
+
+## ADR-002: Use the Rust xray core (`core/xray-rs`), drop Go Xray-core
+Status: accepted (2026-12-20)
+Context: Upstream carries a Go fork of Xray-core (submodule `core/xray-core`) and an open branch
+`xray-rs` that adds `core/xray-rs` -> `https://github.com/vincentng295/xray-rust` (branch
+`huskydg/xhuskydg`), a Rust client core compatible with Xray-style configs.
+Decision: Magic V2Rust uses `xray-rs` as the proxy engine. The Go Xray-core, bpf2socks, BusyBox,
+pcre, selinux and curl submodules are not carried into the Rust tree; HTTP, DNS, TLS and netlink
+needs are served by Rust crates.
+Consequences: One toolchain (cargo/rustc) for the whole product; the engine speaks the same
+`config.v3.json`; helper integrity checks hash the `xray-rs` binary instead of `xray`.
+
+## ADR-003: `mv2r-core` is the shared behavioral core; JSON generation matches `helper.js`
+Status: accepted (2026-12-20)
+Context: `helper.js` turns a node URI plus settings into the Xray `config.v3.json` document and
+back. Every host (Android Java, PC Go, wasm UI) duplicates or calls into this logic.
+Decision: Port `helper.js` into `mv2r-core` as typed Rust. JSON output is compared structurally
+and textually (pretty-printed two-space JSON) against the original evaluated in Node on a corpus
+of inputs (`rust/tools/helper-oracle.mjs`, fixtures under `rust/crates/mv2r-core/tests/fixtures`).
+Key order and omitted-vs-null fields must match.
+Consequences: Config parity is machine-checked on the host without Android; any behavior change
+must be a separately recorded, user-approved rule.
+
+## ADR-004: Web UI behavior is Rust compiled to WebAssembly
+Status: accepted (2026-12-20)
+Context: The WebUI is ~20 500 lines of hand-written JavaScript. The user asked for everything in
+Rust. HTML and CSS are markup/style assets, not programming languages.
+Decision: All WebUI behavior is rewritten in Rust in `mv2r-webui`, compiled for
+`wasm32-unknown-unknown` and loaded by the WebView in place of the JS files. HTML/CSS remain as
+presentation assets. The UI calls the host through the existing `window.ksu` contract bridged to
+Rust via `wasm-bindgen`.
+Consequences: No hand-written JavaScript ships; i18n data stays as translation tables consumed by
+Rust; the `helper.js` config logic is reused from `mv2r-core` (single implementation).
+
+## ADR-005: Desktop PC edition is `mv2r-desktop` (Rust), replacing `desktop/*.go`
+Status: accepted (2026-12-20)
+Context: The Go PC edition serves the WebUI, exposes the REST API (`RemoteApi` contract), starts
+and supervises the core, and provides tray/browser launching. It is ~1 900 lines.
+Decision: Rewrite it 1:1 as `mv2r-desktop` with `tokio` + `axum` (or equivalent), preserving flags,
+routes, status codes and JSON shapes. The engine command defaults to the Rust `xray-rs` binary and
+is overridable with `--xray`.
+Consequences: One less Go toolchain; desktop and Android remote mode share the same API handler
+crate.
+
+## ADR-006: Native daemon and applets become `mv2r-helper` (Rust), Linux/Android only
+Status: accepted (2026-12-20)
+Context: `xhuskydg_helper` bundles a 5.8k-line C root daemon (xtables, netlink, routing, traffic,
+subscriptions, DNS) and C++ applets into one binary. Its tests already include a fake-kernel
+harness for the xtables engine.
+Decision: Reimplement the helper as the Rust binary `mv2r-helper` with the same command names and
+contracts (`service`, `proxy_control`, `openxtun`, `vpnrun`, `dnsjson`, `tcping`, `obsprobe`,
+`runas`, `get_randport`). The xtables/netlink/routing modules are `#[cfg(target_os = "linux")]`;
+pure logic (settings, verify, control protocol, traffic rendering) is host-testable on Windows.
+The C host tests are ported to Rust tests against the same fake-kernel model.
+Consequences: `cargo test` covers what previously needed gcc + ASan. Android builds cross-compile
+`aarch64-linux-android` / `x86_64-linux-android`.
+
+## ADR-007: Android app is a Rust JNI library plus a generated, logic-free component shim
+Status: accepted (2026-12-20)
+Context: Android requires Java/Kotlin subclasses for `Activity`, `Service` (incl. `VpnService`),
+`TileService`, `ContentProvider` and `BroadcastReceiver`; there is no pure-Rust way to declare
+those framework components. All user logic (bridge, VPN controller, external API, remote server,
+hotspot, update/install) can live in Rust.
+Decision: Port all Android logic into `mv2r-android` (cdylib). The manifest-declared components
+are a tiny generated shim whose methods only forward lifecycle/Intents to Rust JNI entry points.
+The shim is produced by a Rust build tool and carries no business logic; the WebView loads the
+Rust/WASM WebUI from `mv2r-webui`.
+Consequences: The only non-Rust code left is generated boilerplate required by the Android
+framework; app size and behavior are dominated by Rust. This is flagged in the handoff for user
+confirmation.
+
+## ADR-008: Characterize before deleting; parity bar is structural plus textual JSON
+Status: accepted (2026-12-20)
+Context: JavaScript object key order and omission rules are observable in the generated config
+(files are written verbatim and hashed/compared by tests and users).
+Decision: For `mv2r-core`, the parity bar is equal pretty-printed JSON (2-space indent) produced
+by the original in Node, with documented exceptions only after user approval. For desktop, parity
+is equal HTTP status/headers-that-matter/body shapes. For helper, parity is equal control-pipe
+protocol, status words, exit codes and xtables image bytes in tests.
+Consequences: Ports keep observable quirks first; cleanups come later as separate approved rules.

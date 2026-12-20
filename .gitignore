@@ -23,3 +23,6 @@ MV2R_KEYSTORE.env
 /native/curl/.deps/
 /native/curl/.build/
 native/.build-busybox/
+
+# Rust build output
+/rust/target/
