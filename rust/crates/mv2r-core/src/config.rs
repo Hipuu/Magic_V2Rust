@@ -16,8 +16,8 @@ use crate::hosts::build_dns_hosts_json;
 use crate::routing::{build_custom_routing_rules, EXT_OUTBOUND_PREFIX, ROUTING_BUILTIN_TAGS};
 use crate::util::{
     arr, as_str, assign, get, get_path, hex_encode, is_false, is_true, js_to_string, js_trim,
-    normalize_uri_ipv6_host, number_value, obj, or_str, parse_int, parse_int_i64, remove, set, sv,
-    truthy,
+    normalize_uri_ipv6_host, number_value, obj, or_str, parse_int, parse_int_radix, remove, set,
+    sv, truthy,
 };
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -49,7 +49,7 @@ fn error_json(msg: &str) -> String {
 }
 
 fn to_pretty(v: &Value) -> String {
-    serde_json::to_string_pretty(v).unwrap_or_default()
+    crate::util::to_js_json_pretty(v)
 }
 
 /// The generator's built-in defaults when no settings object is passed
@@ -95,6 +95,12 @@ pub fn default_settings() -> Value {
 
 /// `_bpfFlowToken(settings)`: returns the 32-hex token, generating and
 /// storing a fresh one when missing or malformed.
+///
+/// The JS original mutates the caller's `settings.bpfToken` so later
+/// regenerations reuse the same token. `convert_uri_to_xray_json` takes an
+/// immutable `&Value`, so hosts that need the generated token to persist must
+/// call this function on their mutable settings object first (a valid token
+/// in the settings is always reused as-is).
 pub fn bpf_flow_token(settings: &mut Value) -> String {
     if let Some(tok) = get(settings, "bpfToken").and_then(Value::as_str) {
         if bpf_token_re().is_match(tok) {
@@ -425,7 +431,11 @@ fn build_rule_node_outbounds(settings: &Value, ctx: &ConvertContext) -> ExtraOut
         };
         if let Some((outs, t)) = outs {
             result.outbounds.extend(outs);
-            result.tag_map.push((remark, t));
+            // JS: result.tagByRemark[remark] = tag — assigning "__proto__" on a
+            // plain object mutates the prototype instead of adding an own key.
+            if remark != "__proto__" {
+                result.tag_map.push((remark, t));
+            }
         }
     }
     result
@@ -503,7 +513,9 @@ fn build_ext_rule_outbounds(settings: &Value, ctx: &ConvertContext) -> ExtraOutb
         };
         if let Some((outs, t)) = outs {
             result.outbounds.extend(outs);
-            result.tag_map.push((name.to_string(), t));
+            if name != "__proto__" {
+                result.tag_map.push((name.to_string(), t));
+            }
         }
     }
     result
@@ -584,7 +596,11 @@ fn build_policy_group_outbounds(settings: &Value, ctx: &ConvertContext) -> Polic
             ("fallbackTag", sv("proxy")),
             ("strategy", obj(vec![("type", sv(gtype))])),
         ]));
-        result.balancer_tag_by_id.push((id.clone(), tag));
+        // Assigning "__proto__" on the plain balancerTagById object does not
+        // create an own key in JS, so it never resolves as a balancer id.
+        if id != "__proto__" {
+            result.balancer_tag_by_id.push((id.clone(), tag));
+        }
         if gtype == "leastPing" {
             ping_subjects.push(sv(prefix.clone()));
         }
@@ -924,16 +940,17 @@ pub fn convert_uri_to_xray_json(
             ("sniffing", sniff.clone()),
         ])
     } else {
-        let mtu = match parse_int_i64(get(settings, "mtu")) {
-            Some(m) if (1280..=9000).contains(&m) => m,
-            _ => 1350,
+        // JS: const m = parseInt(settings.mtu, 10); return (m >= 1280 && m <= 9000) ? m : 1350;
+        let mtu = match parse_int_radix(get(settings, "mtu"), 10) {
+            Some(m) if (1280.0..=9000.0).contains(&m) => number_value(m),
+            _ => num(1350),
         };
         obj(vec![
             ("tag", sv("tun-in")),
             ("protocol", sv("tun")),
             (
                 "settings",
-                obj(vec![("name", sv("xraytun0")), ("mtu", num(mtu))]),
+                obj(vec![("name", sv("xraytun0")), ("mtu", mtu)]),
             ),
             ("sniffing", sniff.clone()),
         ])
@@ -1021,25 +1038,58 @@ pub fn convert_uri_to_xray_json(
         ("outboundTag", sv("proxy")),
     ]));
 
-    // Active policy group: every rule sending traffic to `proxy` uses the balancer.
-    let active_bal: Option<String> = {
+    // Active policy group: every rule sending traffic to `proxy` uses the
+    // balancer. The original reads `balancerTagById[activeGroupId]` without an
+    // own-property guard, so Object.prototype members ("toString",
+    // "constructor", "__proto__", ...) are observable when no real group with
+    // that id exists. Reproduce that lookup (`undefined`/function values are
+    // dropped by JSON.stringify, `__proto__` yields Object.prototype = {}).
+    enum ActiveBal {
+        None,
+        Tag(String),
+        Function,
+        EmptyObject,
+    }
+    let active_bal: ActiveBal = {
         let raw = get(settings, "activeGroupId");
-        if truthy(raw) {
+        if !truthy(raw) {
+            ActiveBal::None
+        } else {
             let key = js_to_string(raw.unwrap_or(&Value::Null));
-            policy_groups
+            if let Some((_, tag)) = policy_groups
                 .balancer_tag_by_id
                 .iter()
                 .find(|(id, _)| id == &key)
-                .map(|(_, tag)| tag.clone())
-        } else {
-            None
+            {
+                ActiveBal::Tag(tag.clone())
+            } else {
+                match key.as_str() {
+                    "__proto__" => ActiveBal::EmptyObject,
+                    "constructor"
+                    | "toString"
+                    | "toLocaleString"
+                    | "valueOf"
+                    | "hasOwnProperty"
+                    | "isPrototypeOf"
+                    | "propertyIsEnumerable"
+                    | "__defineGetter__"
+                    | "__defineSetter__"
+                    | "__lookupGetter__"
+                    | "__lookupSetter__" => ActiveBal::Function,
+                    _ => ActiveBal::None,
+                }
+            }
         }
     };
-    if let Some(bal) = &active_bal {
+    if !matches!(active_bal, ActiveBal::None) {
         for r in rules.iter_mut() {
             if get(r, "outboundTag").and_then(as_str) == Some("proxy") {
                 remove(r, "outboundTag");
-                set(r, "balancerTag", sv(bal.clone()));
+                match &active_bal {
+                    ActiveBal::Tag(tag) => set(r, "balancerTag", sv(tag.clone())),
+                    ActiveBal::EmptyObject => set(r, "balancerTag", obj(vec![])),
+                    ActiveBal::Function | ActiveBal::None => {}
+                }
             }
         }
     }

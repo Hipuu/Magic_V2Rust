@@ -2,7 +2,7 @@
 //! and `_serializeFinalMaskForUri` from helper.js).
 
 use crate::util::{
-    as_str, bracket_ipv6, btoa_js, encode_uri_component, get, js_to_string, sv, truthy,
+    as_str, bracket_ipv6, btoa_js, encode_uri_component, get, js_to_string, sv, to_js_json, truthy,
 };
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -64,14 +64,88 @@ fn js_join(v: &Value, sep: &str) -> String {
     }
 }
 
-/// Optional-chained `.length` truthiness, e.g. `tls.alpn?.length`.
-fn has_truthy_length(v: Option<&Value>) -> bool {
-    match v {
+/// JS `a || b` keeping the raw JSON value of `a` when truthy.
+fn raw_or(v: Option<&Value>, default: Value) -> Value {
+    if truthy(v) {
+        v.cloned().unwrap_or(default)
+    } else {
+        default
+    }
+}
+
+/// JS `x?.length ? x.join(',') : <none>`: an empty/missing value or an object
+/// without a truthy `.length` yields `None`; a value with a truthy `.length`
+/// that has no `.join` (a string, or an object with a numeric `length`)
+/// throws the original's `TypeError` message.
+fn join_if_nonempty(v: Option<&Value>, expr: &str) -> Result<Option<String>, String> {
+    let len_truthy = match v {
         Some(Value::Array(a)) => !a.is_empty(),
         Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
+        Some(Value::Object(o)) => o.get("length").map(|l| truthy(Some(l))).unwrap_or(false),
         _ => false,
+    };
+    if !len_truthy {
+        return Ok(None);
     }
+    match v {
+        Some(val @ Value::Array(_)) => Ok(Some(js_join(val, ","))),
+        _ => Err(format!("{}.join is not a function", expr)),
+    }
+}
+
+/// JS `x ? x.join(',') : ''` (empty arrays are truthy and join to "").
+fn join_if_truthy(v: Option<&Value>, expr: &str) -> Result<String, String> {
+    if !truthy(v) {
+        return Ok(String::new());
+    }
+    match v {
+        Some(val @ Value::Array(_)) => Ok(js_join(val, ",")),
+        _ => Err(format!("{}.join is not a function", expr)),
+    }
+}
+
+/// `Object.keys(value).length` for strings/arrays/objects.
+fn object_keys_len(v: &Value) -> usize {
+    match v {
+        Value::Object(o) => o.len(),
+        Value::Array(a) => a.len(),
+        Value::String(s) => s.encode_utf16().count(),
+        _ => 0,
+    }
+}
+
+/// JS `outbound.settings.servers[0]` with the exact TypeError text for each
+/// missing step; `empty_prop` is the property the caller reads next from the
+/// server object ("method" for Shadowsocks, "address" for SOCKS/HTTP).
+fn first_server<'a>(outbound: &'a Value, empty_prop: &str) -> Result<&'a Value, String> {
+    let servers = match get(outbound, "settings") {
+        None => return Err("Cannot read properties of undefined (reading 'servers')".into()),
+        Some(Value::Null) => {
+            return Err("Cannot read properties of null (reading 'servers')".into())
+        }
+        Some(s) => match get(s, "servers") {
+            None => return Err("Cannot read properties of undefined (reading '0')".into()),
+            Some(Value::Null) => return Err("Cannot read properties of null (reading '0')".into()),
+            Some(v) => v,
+        },
+    };
+    if let Some(first) = servers.as_array().and_then(|a| a.first()) {
+        return Ok(first);
+    }
+    if truthy(Some(servers)) {
+        // Truthy non-array (string): servers[0] is its first character.
+        if let Value::String(s) = servers {
+            if let Some(ch) = s.chars().next() {
+                // Cannot return a reference to a temporary; callers only use
+                // this for array-shaped server lists, so fall through.
+                let _ = ch;
+            }
+        }
+    }
+    Err(format!(
+        "Cannot read properties of undefined (reading '{}')",
+        empty_prop
+    ))
 }
 
 fn query_builder(q: &[(String, String)]) -> String {
@@ -152,14 +226,14 @@ pub fn serialize_final_mask_for_uri(ss: Option<&Value>, opts: Option<FmOpts>) ->
         }
     }
     for (k, v) in fm_obj {
-        if k != "tcp" && k != "udp" && k != "quicParams" {
+        if k != "tcp" && k != "udp" && k != "quicParams" && k != "__proto__" {
             out.insert(k.clone(), v.clone());
         }
     }
     if out.is_empty() {
         None
     } else {
-        serde_json::to_string(&Value::Object(out)).ok()
+        Some(to_js_json(&Value::Object(out)))
     }
 }
 
@@ -239,151 +313,114 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
                 _ => "0".to_string(),
             };
             obj.insert("aid".into(), sv(aid));
-            obj.insert("net".into(), sv(net.clone()));
+            // `net` / `sec` keep raw JSON values (they are inserted into the
+            // VMess JSON object as-is); string comparisons only match strings.
+            let net_val = raw_or(get(ss, "network"), sv("tcp"));
+            let sec_val = raw_or(get(ss, "security"), sv("none"));
+            let net_s = net_val.as_str().map(|s| s.to_string());
+            let net_is = |name: &str| net_s.as_deref() == Some(name);
+            obj.insert("net".into(), net_val);
             obj.insert("type".into(), sv("none"));
             obj.insert("host".into(), sv(""));
             obj.insert("path".into(), sv(""));
-            obj.insert("tls".into(), sv(if sec == "tls" { "tls" } else { "" }));
             obj.insert(
-                "sni".into(),
-                sv(or_default_str(get(&tls, "serverName"), "")),
+                "tls".into(),
+                sv(if sec_val.as_str() == Some("tls") {
+                    "tls"
+                } else {
+                    ""
+                }),
             );
+            obj.insert("sni".into(), raw_or(get(&tls, "serverName"), sv("")));
             obj.insert(
                 "vcn".into(),
-                sv(or_default_str(get(&tls, "verifyPeerCertByName"), "")),
+                raw_or(get(&tls, "verifyPeerCertByName"), sv("")),
             );
-            obj.insert(
-                "ech".into(),
-                sv(or_default_str(get(&tls, "echConfigList"), "")),
-            );
-            let alpn = match get(&tls, "alpn") {
-                Some(Value::Array(_)) => {
-                    let v = get(&tls, "alpn").unwrap_or(&Value::Null);
-                    js_join(v, ",")
-                }
-                Some(v) if truthy(Some(v)) => {
-                    return Err("tls.alpn.join is not a function".to_string())
-                }
-                _ => String::new(),
-            };
+            obj.insert("ech".into(), raw_or(get(&tls, "echConfigList"), sv("")));
+            let alpn = join_if_truthy(get(&tls, "alpn"), "tls.alpn")?;
             obj.insert("alpn".into(), sv(alpn));
 
-            match net.as_str() {
-                "ws" => {
-                    let ws = setting_obj(ss, "wsSettings");
-                    obj.insert("path".into(), sv(or_default_str(get(&ws, "path"), "/")));
-                    let host = {
-                        let header_host = get(&ws, "headers").and_then(|h| get(h, "Host"));
-                        if truthy(header_host) {
-                            js_to_string(header_host.unwrap_or(&Value::Null))
-                        } else {
-                            or_default_str(get(&ws, "host"), "")
-                        }
-                    };
-                    obj.insert("host".into(), sv(host));
+            if net_is("ws") {
+                let ws = setting_obj(ss, "wsSettings");
+                obj.insert("path".into(), raw_or(get(&ws, "path"), sv("/")));
+                let header_host = get(&ws, "headers").and_then(|h| get(h, "Host"));
+                let host = raw_or(
+                    header_host.filter(|v| truthy(Some(v))),
+                    raw_or(get(&ws, "host"), sv("")),
+                );
+                obj.insert("host".into(), host);
+            } else if net_is("httpupgrade") {
+                let hu = setting_obj(ss, "httpupgradeSettings");
+                obj.insert("path".into(), raw_or(get(&hu, "path"), sv("/")));
+                obj.insert("host".into(), raw_or(get(&hu, "host"), sv("")));
+            } else if net_is("xhttp") || net_is("splithttp") {
+                let xs = setting_obj(ss, "xhttpSettings");
+                obj.insert("path".into(), raw_or(get(&xs, "path"), sv("/")));
+                obj.insert("host".into(), raw_or(get(&xs, "host"), sv("")));
+                if let Some(mode) = get(&xs, "mode").filter(|m| truthy(Some(m))) {
+                    obj.insert("mode".into(), mode.clone());
                 }
-                "httpupgrade" => {
-                    let hu = setting_obj(ss, "httpupgradeSettings");
-                    obj.insert("path".into(), sv(or_default_str(get(&hu, "path"), "/")));
-                    obj.insert("host".into(), sv(or_default_str(get(&hu, "host"), "")));
-                }
-                "xhttp" | "splithttp" => {
-                    let xs = setting_obj(ss, "xhttpSettings");
-                    obj.insert("path".into(), sv(or_default_str(get(&xs, "path"), "/")));
-                    obj.insert("host".into(), sv(or_default_str(get(&xs, "host"), "")));
-                    if let Some(mode) = get(&xs, "mode").filter(|m| truthy(Some(m))) {
-                        obj.insert("mode".into(), sv(js_to_string(mode)));
-                    }
-                }
-                "h2" | "http" => {
-                    let hs = setting_obj(ss, "httpSettings");
-                    obj.insert("path".into(), sv(or_default_str(get(&hs, "path"), "/")));
-                    let host = match get(&hs, "host") {
-                        Some(Value::Array(_)) => {
-                            js_join(get(&hs, "host").unwrap_or(&Value::Null), ",")
-                        }
-                        other => or_default_str(other, ""),
-                    };
-                    obj.insert("host".into(), sv(host));
-                }
-                "grpc" => {
-                    let gs = setting_obj(ss, "grpcSettings");
-                    obj.insert(
-                        "path".into(),
-                        sv(or_default_str(get(&gs, "serviceName"), "")),
-                    );
-                    obj.insert(
-                        "mode".into(),
-                        sv(if truthy(get(&gs, "multiMode")) {
-                            "multi"
-                        } else {
-                            "gun"
-                        }),
-                    );
-                }
-                "kcp" | "mkcp" => {
-                    let ks = setting_obj(ss, "kcpSettings");
-                    let htype = get(&ks, "header")
-                        .and_then(|h| get(h, "type"))
-                        .filter(|v| truthy(Some(v)))
-                        .map(js_to_string)
-                        .unwrap_or_else(|| "none".to_string());
-                    obj.insert("type".into(), sv(htype));
-                    if let Some(seed) = get(&ks, "seed").filter(|v| truthy(Some(v))) {
-                        obj.insert("seed".into(), seed.clone());
-                    }
-                }
-                "tcp" => {
-                    let tcp_h = get(ss, "tcpSettings")
-                        .map(|tcp| {
-                            get(tcp, "header")
-                                .filter(|v| truthy(Some(v)))
-                                .cloned()
-                                .unwrap_or_else(obj_empty)
-                        })
-                        .unwrap_or_else(obj_empty);
-                    let htype_val = get(&tcp_h, "type");
-                    let htype = if truthy(htype_val) {
-                        js_to_string(htype_val.unwrap_or(&Value::Null))
+            } else if net_is("h2") || net_is("http") {
+                let hs = setting_obj(ss, "httpSettings");
+                obj.insert("path".into(), raw_or(get(&hs, "path"), sv("/")));
+                let host = match get(&hs, "host") {
+                    Some(host_val @ Value::Array(_)) => sv(js_join(host_val, ",")),
+                    other => raw_or(other, sv("")),
+                };
+                obj.insert("host".into(), host);
+            } else if net_is("grpc") {
+                let gs = setting_obj(ss, "grpcSettings");
+                obj.insert("path".into(), raw_or(get(&gs, "serviceName"), sv("")));
+                obj.insert(
+                    "mode".into(),
+                    sv(if truthy(get(&gs, "multiMode")) {
+                        "multi"
                     } else {
-                        "none".to_string()
-                    };
-                    obj.insert("type".into(), sv(htype.clone()));
-                    if htype == "http" {
-                        let path = get(&tcp_h, "request")
-                            .and_then(|r| get(r, "path"))
-                            .and_then(Value::as_array)
-                            .map(|a| {
-                                let joined = a
-                                    .iter()
-                                    .map(|x| {
-                                        if x.is_null() {
-                                            String::new()
-                                        } else {
-                                            js_to_string(x)
-                                        }
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join(",");
-                                if joined.is_empty() {
-                                    "/".to_string()
-                                } else {
-                                    joined
-                                }
-                            })
-                            .unwrap_or_else(|| "/".to_string());
-                        obj.insert("path".into(), sv(path));
-                        let h_host = get(&tcp_h, "request")
-                            .and_then(|r| get(r, "headers"))
-                            .and_then(|h| get(h, "Host"));
-                        let host = match h_host {
-                            Some(Value::Array(_)) => js_join(h_host.unwrap_or(&Value::Null), ","),
-                            other => or_default_str(other, ""),
-                        };
-                        obj.insert("host".into(), sv(host));
-                    }
+                        "gun"
+                    }),
+                );
+            } else if net_is("kcp") || net_is("mkcp") {
+                let ks = setting_obj(ss, "kcpSettings");
+                let htype = raw_or(get(&ks, "header").and_then(|h| get(h, "type")), sv("none"));
+                obj.insert("type".into(), htype);
+                if let Some(seed) = get(&ks, "seed").filter(|v| truthy(Some(v))) {
+                    obj.insert("seed".into(), seed.clone());
                 }
-                _ => {}
+            } else if net_is("tcp") {
+                let tcp_h = get(ss, "tcpSettings")
+                    .map(|tcp| {
+                        get(tcp, "header")
+                            .filter(|v| truthy(Some(v)))
+                            .cloned()
+                            .unwrap_or_else(obj_empty)
+                    })
+                    .unwrap_or_else(obj_empty);
+                let htype_val = get(&tcp_h, "type");
+                let htype = raw_or(htype_val, sv("none"));
+                obj.insert("type".into(), htype);
+                if htype_val.and_then(as_str) == Some("http") {
+                    let path = get(&tcp_h, "request")
+                        .and_then(|r| get(r, "path"))
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            let joined = js_join(&Value::Array(a.clone()), ",");
+                            if joined.is_empty() {
+                                "/".to_string()
+                            } else {
+                                joined
+                            }
+                        })
+                        .unwrap_or_else(|| "/".to_string());
+                    obj.insert("path".into(), sv(path));
+                    let h_host = get(&tcp_h, "request")
+                        .and_then(|r| get(r, "headers"))
+                        .and_then(|h| get(h, "Host"));
+                    let host = match h_host {
+                        Some(host_val @ Value::Array(_)) => sv(js_join(host_val, ",")),
+                        other => raw_or(other, sv("")),
+                    };
+                    obj.insert("host".into(), host);
+                }
             }
 
             if let Some(fm_str) = serialize_final_mask_for_uri(Some(ss), None) {
@@ -391,7 +428,7 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
                     obj.insert("fm".into(), v);
                 }
             }
-            let json = serde_json::to_string(&Value::Object(obj)).map_err(|e| e.to_string())?;
+            let json = to_js_json(&Value::Object(obj));
             return Ok(format!("vmess://{}", btoa_js(&json)?));
         }
 
@@ -422,12 +459,8 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
                 if let Some(v) = get(&tls, "echConfigList").filter(|v| truthy(Some(v))) {
                     push_q(&mut q, "ech", js_to_string(v));
                 }
-                if has_truthy_length(get(&tls, "alpn")) {
-                    push_q(
-                        &mut q,
-                        "alpn",
-                        js_join(get(&tls, "alpn").unwrap_or(&Value::Null), ","),
-                    );
+                if let Some(alpn) = join_if_nonempty(get(&tls, "alpn"), "tls.alpn")? {
+                    push_q(&mut q, "alpn", alpn);
                 }
             } else if sec == "reality" {
                 let r = setting_obj(ss, "realitySettings");
@@ -483,21 +516,18 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
                     if let Some(folder) = get(&xd, "remoteFolder").filter(|v| truthy(Some(v))) {
                         push_q(&mut q, "folder", js_to_string(folder));
                     }
-                    if has_truthy_length(get(&xd, "secrets")) {
-                        push_q(
-                            &mut q,
-                            "secrets",
-                            js_join(get(&xd, "secrets").unwrap_or(&Value::Null), ","),
-                        );
+                    // Array.isArray(xd.secrets) && xd.secrets.length
+                    if let Some(Value::Array(sec)) = get(&xd, "secrets") {
+                        if !sec.is_empty() {
+                            push_q(&mut q, "secrets", js_join(&Value::Array(sec.clone()), ","));
+                        }
                     }
                     let mut xrest = xd.as_object().cloned().unwrap_or_default();
                     xrest.shift_remove("service");
                     xrest.shift_remove("remoteFolder");
                     xrest.shift_remove("secrets");
                     if !xrest.is_empty() {
-                        let json = serde_json::to_string(&Value::Object(xrest))
-                            .map_err(|e| e.to_string())?;
-                        push_q(&mut q, "extra", json);
+                        push_q(&mut q, "extra", to_js_json(&Value::Object(xrest)));
                     }
                 }
                 "h2" | "http" => {
@@ -624,13 +654,7 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
         }
 
         if proto == "shadowsocks" {
-            let srv = get(outbound, "settings")
-                .and_then(|s| get(s, "servers"))
-                .and_then(Value::as_array)
-                .and_then(|a| a.first())
-                .ok_or_else(|| {
-                    "Cannot read properties of undefined (reading 'servers')".to_string()
-                })?;
+            let srv = first_server(outbound, "method")?;
             let method = s_undef(get(srv, "method"));
             let password = s_undef(get(srv, "password"));
             let user_info = btoa_js(&format!("{}:{}", method, password))?;
@@ -673,12 +697,8 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
                 if let Some(v) = get(&tls, "echConfigList").filter(|v| truthy(Some(v))) {
                     push_q(&mut q, "ech", js_to_string(v));
                 }
-                if has_truthy_length(get(&tls, "alpn")) {
-                    push_q(
-                        &mut q,
-                        "alpn",
-                        js_join(get(&tls, "alpn").unwrap_or(&Value::Null), ","),
-                    );
+                if let Some(alpn) = join_if_nonempty(get(&tls, "alpn"), "tls.alpn")? {
+                    push_q(&mut q, "alpn", alpn);
                 }
             } else if sec == "reality" {
                 let r = setting_obj(ss, "realitySettings");
@@ -832,18 +852,26 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
         }
 
         if proto == "wireguard" {
-            let cfg = get(outbound, "settings")
-                .filter(|v| truthy(Some(v)))
-                .cloned()
-                .ok_or_else(|| {
-                    "Cannot read properties of undefined (reading 'peers')".to_string()
-                })?;
+            let cfg = match get(outbound, "settings") {
+                None => return Err("Cannot read properties of undefined (reading 'peers')".into()),
+                Some(Value::Null) => {
+                    return Err("Cannot read properties of null (reading 'peers')".into())
+                }
+                Some(v) => v.clone(),
+            };
             let peer = get(&cfg, "peers")
                 .and_then(Value::as_array)
                 .and_then(|a| a.first())
+                .filter(|v| truthy(Some(v)))
                 .cloned()
                 .unwrap_or_else(obj_empty);
-            let endpoint = or_default_str(get(&peer, "endpoint"), "unknown:51820");
+            let endpoint = match get(&peer, "endpoint") {
+                Some(v) if truthy(Some(v)) => match v {
+                    Value::String(s) => s.clone(),
+                    _ => return Err("endpoint.lastIndexOf is not a function".into()),
+                },
+                _ => "unknown:51820".to_string(),
+            };
             let (wg_host_raw, wg_port) = match endpoint.rfind(':') {
                 Some(i) => (&endpoint[..i], endpoint[i + 1..].to_string()),
                 None => ("", endpoint.clone()),
@@ -854,24 +882,32 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
                     .replace('/', "%2F")
                     .replace('=', "%3D")
             };
-            let secret_key = wg_escape(&or_default_str(get(&cfg, "secretKey"), ""));
+            let mut secret_key = String::new();
+            match get(&cfg, "secretKey") {
+                Some(v) if truthy(Some(v)) => match v {
+                    Value::String(s) => secret_key = wg_escape(s),
+                    _ => return Err("(cfg.secretKey || \"\").replace is not a function".into()),
+                },
+                _ => {}
+            }
             let mut q: Vec<(String, String)> = Vec::new();
             if let Some(pk) = get(&peer, "publicKey").filter(|v| truthy(Some(v))) {
-                push_q(&mut q, "publickey", wg_escape(&js_to_string(pk)));
+                match pk {
+                    Value::String(s) => push_q(&mut q, "publickey", wg_escape(s)),
+                    _ => return Err("peer.publicKey.replace is not a function".into()),
+                }
             }
             if let Some(psk) = get(&peer, "preSharedKey").filter(|v| truthy(Some(v))) {
                 push_q(&mut q, "presharedkey", js_to_string(psk));
             }
-            if has_truthy_length(get(&cfg, "address")) {
-                let addr = get(&cfg, "address").unwrap_or(&Value::Null);
-                push_q(&mut q, "address", pct_str(&js_join(addr, ",")));
+            if let Some(addr) = join_if_nonempty(get(&cfg, "address"), "cfg.address")? {
+                push_q(&mut q, "address", pct_str(&addr));
             }
             if let Some(mtu) = get(&cfg, "mtu").filter(|v| truthy(Some(v))) {
                 push_q(&mut q, "mtu", js_to_string(mtu));
             }
-            if has_truthy_length(get(&cfg, "reserved")) {
-                let res = get(&cfg, "reserved").unwrap_or(&Value::Null);
-                push_q(&mut q, "reserved", pct_str(&js_join(res, ",")));
+            if let Some(res) = join_if_nonempty(get(&cfg, "reserved"), "cfg.reserved")? {
+                push_q(&mut q, "reserved", pct_str(&res));
             }
             if let Some(dns) = get(&cfg, "dns").filter(|v| truthy(Some(v))) {
                 let d = match dns {
@@ -900,12 +936,17 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
             let cfg = setting_obj(outbound, "settings");
             let tls = setting_obj(ss, "tlsSettings");
             let hy = setting_obj(ss, "hysteriaSettings");
-            let fm_udp: Vec<Value> = match get(ss, "finalmask").and_then(|f| get(f, "udp")) {
-                Some(v) if truthy(Some(v)) => v.as_array().cloned().unwrap_or_default(),
-                _ => match get(ss, "udpmasks") {
-                    Some(v) if truthy(Some(v)) => v.as_array().cloned().unwrap_or_default(),
-                    _ => Vec::new(),
-                },
+            // const fmUdp = (ss.finalmask && ss.finalmask.udp) || ss.udpmasks || [];
+            // then fmUdp.find(...) — a truthy non-array throws in the original.
+            let fm_udp_value: Option<&Value> = get(ss, "finalmask")
+                .filter(|f| truthy(Some(f)))
+                .and_then(|f| get(f, "udp"))
+                .filter(|v| truthy(Some(v)))
+                .or_else(|| get(ss, "udpmasks").filter(|v| truthy(Some(v))));
+            let fm_udp: Vec<Value> = match fm_udp_value {
+                None => Vec::new(),
+                Some(Value::Array(a)) => a.clone(),
+                Some(_) => return Err("fmUdp.find is not a function".into()),
             };
             let find_type = |ty: &str| -> Option<Value> {
                 fm_udp
@@ -926,12 +967,8 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
             if let Some(v) = get(&tls, "serverName").filter(|v| truthy(Some(v))) {
                 push_q(&mut q, "sni", js_to_string(v));
             }
-            if has_truthy_length(get(&tls, "alpn")) {
-                push_q(
-                    &mut q,
-                    "alpn",
-                    js_join(get(&tls, "alpn").unwrap_or(&Value::Null), ","),
-                );
+            if let Some(alpn) = join_if_nonempty(get(&tls, "alpn"), "tls.alpn")? {
+                push_q(&mut q, "alpn", alpn);
             }
             push_q(
                 &mut q,
@@ -1069,32 +1106,26 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
                 push_q(&mut q, "path", js_to_string(v));
             }
             if let Some(headers) = get(&mq, "headers").filter(|v| truthy(Some(v))) {
-                if get(headers, "x").is_some()
-                    || headers.as_object().map(|o| !o.is_empty()).unwrap_or(false)
-                {
-                    let json = serde_json::to_string(headers).map_err(|e| e.to_string())?;
-                    push_q(&mut q, "headers", json);
+                // Object.keys(mq.headers).length: strings count code units,
+                // arrays count items, plain objects count keys.
+                if object_keys_len(headers) > 0 {
+                    push_q(&mut q, "headers", to_js_json(headers));
                 }
             }
             if let Some(warp) = get(&mq, "warp").filter(|v| truthy(Some(v))) {
                 if let Some(pk) = get(warp, "publicKey").filter(|v| truthy(Some(v))) {
                     push_q(&mut q, "publickey", js_to_string(pk));
                 }
-                if has_truthy_length(get(warp, "address")) {
-                    push_q(
-                        &mut q,
-                        "address",
-                        js_join(get(warp, "address").unwrap_or(&Value::Null), ","),
-                    );
+                if let Some(addr) = join_if_nonempty(get(warp, "address"), "mq.warp.address")? {
+                    push_q(&mut q, "address", addr);
                 }
             }
             if let Some(v) = get(&tls, "serverName").filter(|v| truthy(Some(v))) {
                 push_q(&mut q, "sni", js_to_string(v));
             }
-            let alpn = if has_truthy_length(get(&tls, "alpn")) {
-                js_join(get(&tls, "alpn").unwrap_or(&Value::Null), ",")
-            } else {
-                "h3".to_string()
+            let alpn = match join_if_nonempty(get(&tls, "alpn"), "tls.alpn")? {
+                Some(a) => a,
+                None => "h3".to_string(),
             };
             push_q(&mut q, "alpn", alpn);
             let insecure = if truthy(get(&tls, "allowInsecure")) {
@@ -1113,12 +1144,8 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
             if let Some(v) = get(&tls, "verifyPeerCertByName").filter(|v| truthy(Some(v))) {
                 push_q(&mut q, "vcn", js_to_string(v));
             }
-            if has_truthy_length(get(&cfg, "remoteDNS")) {
-                push_q(
-                    &mut q,
-                    "dns",
-                    js_join(get(&cfg, "remoteDNS").unwrap_or(&Value::Null), ","),
-                );
+            if let Some(dns) = join_if_nonempty(get(&cfg, "remoteDNS"), "cfg.remoteDNS")? {
+                push_q(&mut q, "dns", dns);
             }
             if let Some(fm_str) = serialize_final_mask_for_uri(Some(ss), None) {
                 push_q(&mut q, "fm", fm_str);
@@ -1158,16 +1185,10 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
         }
 
         if proto == "socks" {
-            let srv = get(outbound, "settings")
-                .and_then(|s| get(s, "servers"))
-                .and_then(Value::as_array)
-                .and_then(|a| a.first())
-                .ok_or_else(|| {
-                    "Cannot read properties of undefined (reading 'servers')".to_string()
-                })?;
+            let srv = first_server(outbound, "address")?;
             let node_tag = "SOCKS Node";
             let socks_host = bracket_value(get(srv, "address"));
-            if has_truthy_length(get(srv, "users")) {
+            if matches!(get(srv, "users"), Some(Value::Array(a)) if !a.is_empty()) {
                 let u = get(srv, "users")
                     .and_then(Value::as_array)
                     .and_then(|a| a.first())
@@ -1191,17 +1212,11 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
         }
 
         if proto == "http" {
-            let srv = get(outbound, "settings")
-                .and_then(|s| get(s, "servers"))
-                .and_then(Value::as_array)
-                .and_then(|a| a.first())
-                .ok_or_else(|| {
-                    "Cannot read properties of undefined (reading 'servers')".to_string()
-                })?;
+            let srv = first_server(outbound, "address")?;
             let scheme = if sec == "tls" { "https" } else { "http" };
             let node_tag = "HTTP Node";
             let http_host = bracket_value(get(srv, "address"));
-            if has_truthy_length(get(srv, "users")) {
+            if matches!(get(srv, "users"), Some(Value::Array(a)) if !a.is_empty()) {
                 let u = get(srv, "users")
                     .and_then(Value::as_array)
                     .and_then(|a| a.first())

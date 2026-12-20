@@ -269,7 +269,10 @@ fn run_helper(name: &str, args: &Value) -> Value {
             );
             Value::Array(rules)
         }
-        "decodeBase64" => json!(decode_base64(arg(0).as_str().unwrap_or(""))),
+        "decodeBase64" => match decode_base64(arg(0).as_str().unwrap_or("")) {
+            Ok(s) => json!(s),
+            Err(_) => json!({ "__error": true }),
+        },
         "tryDecodeBase64" => match try_decode_base64(arg(0).as_str().unwrap_or("")) {
             Some(s) => json!(s),
             None => Value::Null,
@@ -304,6 +307,14 @@ fn run_helper_with_id(id: &str, name: &str, args: &Value) -> Value {
         let mut ctx = ConvertContext::new();
         if id == "_resolveProcessUids/pc" {
             ctx.is_pc = true;
+        } else if id.starts_with("_resolveProcessUids/special/") {
+            ctx.packages = vec![
+                ("com.a".to_string(), 10123),
+                ("com.dup".to_string(), 1),
+                ("com.dup".to_string(), 2),
+                ("__proto__".to_string(), 123),
+            ];
+            ctx.user_uid_cache.insert("com.c@10".to_string(), 1010345);
         } else {
             ctx.packages = vec![("com.a".to_string(), 10123), ("com.b".to_string(), 10234)];
             ctx.user_uid_cache.insert("com.c@10".to_string(), 1010345);
@@ -389,6 +400,110 @@ fn truncate(s: &str) -> String {
     }
 }
 
+/// Shows the first differing line of two (possibly multi-line) strings with
+/// a little context, so failures in large JSON documents are readable.
+fn first_diff(expected: &str, actual: &str) -> String {
+    let e: Vec<&str> = expected.lines().collect();
+    let a: Vec<&str> = actual.lines().collect();
+    let mut idx = None;
+    for i in 0..e.len().max(a.len()) {
+        if e.get(i) != a.get(i) {
+            idx = Some(i);
+            break;
+        }
+    }
+    let Some(i) = idx else {
+        return "strings differ only in line endings".to_string();
+    };
+    let from = i.saturating_sub(2);
+    let mut out = String::new();
+    for j in from..=(i + 2).min(e.len().max(a.len()).saturating_sub(1)) {
+        let ev = e.get(j).copied().unwrap_or("<missing>");
+        let av = a.get(j).copied().unwrap_or("<missing>");
+        if j == i {
+            out.push_str(&format!(
+                "  line {} expected: {}\n  line {} actual:   {}\n",
+                j + 1,
+                trim_long(ev),
+                j + 1,
+                trim_long(av)
+            ));
+        }
+    }
+    out
+}
+
+fn trim_long(s: &str) -> String {
+    if s.chars().count() > 220 {
+        format!("{}…", s.chars().take(220).collect::<String>())
+    } else {
+        s.to_string()
+    }
+}
+
+#[test]
+fn profile_functions_match_oracle() {
+    use mv2r_core::profiles::{
+        build_node_key, cyrb53, extract_uris_from_text, hash_node_id, is_group_node,
+        parse_proxy_uri, parse_sub_userinfo,
+    };
+    let oracle = load_oracle();
+    let cases = oracle["fixtures"]["profiles"]
+        .as_array()
+        .expect("profiles array");
+    let mut failures: Vec<String> = Vec::new();
+    for case in cases {
+        let id = case["id"].as_str().unwrap_or("");
+        let fn_name = case["fn"].as_str().unwrap_or("");
+        let arg = &case["args"][0];
+        let expected = &case["expected"];
+        let actual: Value = match fn_name {
+            "parseProxyUri" => parse_proxy_uri(arg.as_str().unwrap_or("")).unwrap_or(Value::Null),
+            "extractUrisFromText" => json!(extract_uris_from_text(arg.as_str().unwrap_or(""))),
+            "parseSubUserinfo" => match parse_sub_userinfo(Some(arg)) {
+                Some(u) => u.to_json(),
+                None => Value::Null,
+            },
+            "buildNodeKey" => json!(build_node_key(arg)),
+            "_cyrb53" => mv2r_core::util::number_value(cyrb53(arg.as_str().unwrap_or(""))),
+            "_hashNodeId" => {
+                let taken: Vec<String> = arg["taken"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                json!(hash_node_id(&arg["node"], &taken))
+            }
+            "_isGroupNode" => json!(is_group_node(arg)),
+            other => panic!("oracle profile fn `{}` is not wired", other),
+        };
+        if actual != *expected {
+            failures.push(format!(
+                "{id}: expected {}, got {}",
+                truncate(&expected.to_string()),
+                truncate(&actual.to_string())
+            ));
+        }
+    }
+    if !failures.is_empty() {
+        panic!(
+            "{} of {} profile fixtures differ:\n{}",
+            failures.len(),
+            cases.len(),
+            failures
+                .iter()
+                .take(30)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+    assert!(cases.len() > 50);
+}
+
 #[test]
 fn convert_uri_matches_oracle() {
     let oracle = load_oracle();
@@ -409,11 +524,7 @@ fn convert_uri_matches_oracle() {
         let actual = convert_uri_to_xray_json(uri, settings, is_nonroot, &ctx);
         let expected = case["expected"].as_str().unwrap_or("");
         if actual != expected {
-            failures.push(format!(
-                "### {id}\n--- expected:\n{}\n--- actual:\n{}",
-                truncate(expected),
-                truncate(&actual)
-            ));
+            failures.push(format!("### {id}\n{}", first_diff(expected, &actual)));
         }
     }
     if !failures.is_empty() {

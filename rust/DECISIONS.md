@@ -53,7 +53,7 @@ Status: accepted (2026-12-20)
 Context: The Go PC edition serves the WebUI, exposes the REST API (`RemoteApi` contract), starts
 and supervises the core, and provides tray/browser launching. It is ~1 900 lines.
 Decision: Rewrite it 1:1 as `mv2r-desktop` with `tokio` + `axum` (or equivalent), preserving flags,
-routes, status codes and JSON shapes. The engine command defaults to the Rust `xray-rs` binary and
+routes, status codes and JSON shapes. The engine command defaults to the Rust `xray-rust` binary (built by `core/xray-rs` package `xray-cli`) and
 is overridable with `--xray`.
 Consequences: One less Go toolchain; desktop and Android remote mode share the same API handler
 crate.
@@ -94,3 +94,25 @@ by the original in Node, with documented exceptions only after user approval. Fo
 is equal HTTP status/headers-that-matter/body shapes. For helper, parity is equal control-pipe
 protocol, status words, exit codes and xtables image bytes in tests.
 Consequences: Ports keep observable quirks first; cleanups come later as separate approved rules.
+
+## ADR-009: Reproduce JavaScript's observable quirks exactly
+Status: accepted (2026-12-20)
+Context: An independent fidelity review of `mv2r-core` against `helper.js` found differences the
+first fixture corpus missed: `parseInt` radix/truncation/number-to-string rules, JS property
+enumeration order (integer-index keys first), plain-object `__proto__` assignment semantics,
+`Object.prototype` lookups for `activeGroupId` without an own-property guard, browser `atob`
+forgiveness plus helper.js's pad-before-atob behavior, `+port || default` treating port 0 as absent,
+`Number([])`/`Number([443])` array coercion, `localeCompare` ordering in `parseHostsEntries`, and
+regexp syntax acceptance differing between JS `RegExp` and Rust regex engines.
+Decision: Keep observable behavior, quirks included, and encode each as a golden fixture. All JSON
+output goes through `util::to_js_json_pretty` / `to_js_json`, which emit objects in JS enumeration
+order. `decode_base64` models the WebView (browser) path: helper.js pads by string length before
+`atob`; invalid characters or non-UTF-8 output are errors. Known non-contract differences are
+limited to cross-engine exception *wording* for JSON.parse (Node/V8/Chrome phrase it differently)
+and `Object.prototype` members on data controlled only by trusted local settings; both are
+documented in tests/HANDOFF. `bpfToken` persistence requires callers to pre-seed a valid token via
+`bpf_flow_token(&mut settings)` because the Rust API takes `&Value`.
+Consequences: Golden corpus grew from 760 to 1 126 fixtures. Regexp-validity for `regexp:` hosts
+keys uses `fancy-regex` plus a JS group-syntax scan and Annex-B sanitizer; exotic JS regex corners
+may still be accepted/rejected differently.
+

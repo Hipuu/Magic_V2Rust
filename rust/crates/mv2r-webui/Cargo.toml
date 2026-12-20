@@ -1,0 +1,24 @@
+[package]
+name = "mv2r-webui"
+description = "Magic V2Rust Web UI logic, compiled to WebAssembly (replaces webroot/*.js)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mv2r-core = { path = "../mv2r-core" }
+serde_json.workspace = true
+base64.workspace = true
+wasm-bindgen = "0.2"
+
+[dependencies.js-sys]
+version = "0.3"
+
+[dependencies.serde-wasm-bindgen]
+version = "0.6"

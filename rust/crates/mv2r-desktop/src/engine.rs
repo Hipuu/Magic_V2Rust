@@ -1,0 +1,855 @@
+//! Engine supervisor (`engine.go`): patch the WebUI config for a self-managed
+//! TUN, start/stop the engine binary, detect early exits, keep the process
+//! state and capture its output in a ring buffer.
+
+use crate::json::{go_marshal_compact, go_marshal_pretty};
+use crate::net::TUN_NAME;
+use crate::paths::Paths;
+use crate::ring::Ring;
+use crate::util::{b64_std_decode, write_file_mode};
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::process::Command;
+use tokio::sync::{oneshot, watch};
+
+pub const XRAY_START_WAIT: Duration = Duration::from_millis(700);
+pub const XRAY_STOP_WAIT: Duration = Duration::from_secs(5);
+const CHILD_POLL_INTERVAL: Duration = Duration::from_millis(10);
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+pub type CommandBuilder = Arc<dyn Fn(&Path) -> Command + Send + Sync>;
+pub type StringProvider = Arc<dyn Fn() -> String + Send + Sync>;
+pub type BoolProvider = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// Builds the engine command: `<xray_bin> run -c <config>` with
+/// `XRAY_LOCATION_ASSET=<geo dir>`, no console window on Windows and standard
+/// streams pointed at the null device (callers override stdout/stderr when
+/// they want to capture them, like `xrayCmd` + `c.Stdout = &log` in Go).
+pub fn default_command_builder(xray_bin: PathBuf, geo_dir: PathBuf) -> CommandBuilder {
+    Arc::new(move |config: &Path| {
+        let mut cmd = Command::new(&xray_bin);
+        cmd.arg("run").arg("-c").arg(config);
+        cmd.env("XRAY_LOCATION_ASSET", &geo_dir);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd
+    })
+}
+
+#[derive(Default)]
+pub struct EngineOptions {
+    pub command_builder: Option<CommandBuilder>,
+    pub iface_provider: Option<StringProvider>,
+    pub ipv6_provider: Option<BoolProvider>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Stopped,
+    Running,
+    Crashed,
+}
+
+impl State {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            State::Stopped => "stopped",
+            State::Running => "running",
+            State::Crashed => "crashed",
+        }
+    }
+
+    /// Code used by `/api/proxy/status`: running 0, stopped 1, crashed 2.
+    pub fn status_code(self) -> i64 {
+        match self {
+            State::Running => 0,
+            State::Stopped => 1,
+            State::Crashed => 2,
+        }
+    }
+}
+
+struct Inner {
+    iface: String,
+    state: State,
+    current: Option<u64>,
+    cancel: Option<oneshot::Sender<()>>,
+    next_id: u64,
+    exit_seq: u64,
+}
+
+pub struct Engine {
+    paths: Paths,
+    command_builder: CommandBuilder,
+    iface_provider: StringProvider,
+    ipv6_provider: BoolProvider,
+    log: Arc<Ring>,
+    inner: Arc<Mutex<Inner>>,
+    op_lock: tokio::sync::Mutex<()>,
+    exit_tx: watch::Sender<u64>,
+}
+
+impl Engine {
+    pub fn new(paths: Paths) -> Self {
+        Self::with_options(paths, EngineOptions::default())
+    }
+
+    pub fn with_options(paths: Paths, options: EngineOptions) -> Self {
+        let command_builder = options
+            .command_builder
+            .unwrap_or_else(|| default_command_builder(paths.xray_bin.clone(), paths.geo_dir()));
+        let iface_provider = options
+            .iface_provider
+            .unwrap_or_else(|| Arc::new(crate::net::physical_iface));
+        let ipv6_provider = options.ipv6_provider.unwrap_or_else(|| Arc::new(has_ipv6));
+        let (exit_tx, _) = watch::channel(0u64);
+        Self {
+            paths,
+            command_builder,
+            iface_provider,
+            ipv6_provider,
+            log: Arc::new(Ring::new()),
+            inner: Arc::new(Mutex::new(Inner {
+                iface: String::new(),
+                state: State::Stopped,
+                current: None,
+                cancel: None,
+                next_id: 0,
+                exit_seq: 0,
+            })),
+            op_lock: tokio::sync::Mutex::new(()),
+            exit_tx,
+        }
+    }
+
+    pub fn paths(&self) -> &Paths {
+        &self.paths
+    }
+
+    pub fn ring(&self) -> Arc<Ring> {
+        self.log.clone()
+    }
+
+    pub fn command_builder(&self) -> CommandBuilder {
+        self.command_builder.clone()
+    }
+
+    pub fn physical(&self) -> String {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iface
+            .clone()
+    }
+
+    pub fn status(&self) -> State {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).state
+    }
+
+    pub fn status_str(&self) -> &'static str {
+        self.status().as_str()
+    }
+
+    /// Start the engine. Returns `Ok(())` when it is already running or stays
+    /// alive for the early-exit window (700 ms); returns the Go error string
+    /// when config building fails, spawn fails, or the child exits right away.
+    pub async fn start(&self) -> Result<(), String> {
+        let _op = self.op_lock.lock().await;
+        if self.status() == State::Running {
+            return Ok(());
+        }
+        let cfg = build_run_config_with(&self.paths, (self.ipv6_provider)())?;
+        let iface = (self.iface_provider)();
+        {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.iface = iface;
+        }
+
+        let mut cmd = (self.command_builder)(&cfg);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+
+        let out_task = child
+            .stdout
+            .take()
+            .map(|s| spawn_reader(s, self.log.clone()));
+        let err_task = child
+            .stderr
+            .take()
+            .map(|s| spawn_reader(s, self.log.clone()));
+
+        let (cancel_tx, cancel_rx) = oneshot::channel::<()>();
+        let mut exit_rx = self.exit_tx.subscribe();
+        let id = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.next_id = inner.next_id.saturating_add(1);
+            let id = inner.next_id;
+            inner.state = State::Running;
+            inner.current = Some(id);
+            inner.cancel = Some(cancel_tx);
+            id
+        };
+
+        {
+            let inner = self.inner.clone();
+            let exit_tx = self.exit_tx.clone();
+            tokio::spawn(async move {
+                run_supervisor(
+                    child,
+                    cancel_rx,
+                    out_task,
+                    err_task,
+                    inner.clone(),
+                    exit_tx.clone(),
+                    id,
+                )
+                .await;
+            });
+        }
+
+        let deadline = tokio::time::Instant::now() + XRAY_START_WAIT;
+        loop {
+            {
+                let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                if inner.current != Some(id) || inner.state != State::Running {
+                    return Err("xray exited, see the Xray log".to_string());
+                }
+            }
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return Ok(());
+            }
+            tokio::select! {
+                changed = exit_rx.changed() => {
+                    if changed.is_err() {
+                        tokio::time::sleep_until(deadline).await;
+                        return Ok(());
+                    }
+                }
+                _ = tokio::time::sleep_until(deadline) => return Ok(()),
+            }
+        }
+    }
+
+    /// Stop the engine: mark it stopped immediately, ask the child to die,
+    /// wait for its output readers, and do not return before it has exited
+    /// (with the same 5 s wait window as Go).
+    pub async fn stop(&self) {
+        let _op = self.op_lock.lock().await;
+        let (cancel, had_process, seq_before) = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let had = inner.current.is_some() || inner.cancel.is_some();
+            let seq = inner.exit_seq;
+            let cancel = inner.cancel.take();
+            inner.current = None;
+            inner.state = State::Stopped;
+            (cancel, had, seq)
+        };
+        let Some(cancel) = cancel else {
+            return;
+        };
+        if !had_process {
+            return;
+        }
+        let mut exit_rx = self.exit_tx.subscribe();
+        let _ = cancel.send(());
+        if *exit_rx.borrow() == seq_before {
+            let wait_for_exit = async {
+                while *exit_rx.borrow() == seq_before {
+                    if exit_rx.changed().await.is_err() {
+                        break;
+                    }
+                }
+            };
+            if tokio::time::timeout(XRAY_STOP_WAIT, wait_for_exit)
+                .await
+                .is_err()
+            {
+                // The supervisor already called start_kill when it received
+                // the cancel signal; wait for it to finish reaping.
+                while *exit_rx.borrow() == seq_before {
+                    if exit_rx.changed().await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn run_supervisor(
+    mut child: tokio::process::Child,
+    mut cancel_rx: oneshot::Receiver<()>,
+    out_task: Option<tokio::task::JoinHandle<()>>,
+    err_task: Option<tokio::task::JoinHandle<()>>,
+    inner: Arc<Mutex<Inner>>,
+    exit_tx: watch::Sender<u64>,
+    id: u64,
+) {
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {}
+            Err(_) => break,
+        }
+        tokio::select! {
+            _ = &mut cancel_rx => {
+                let _ = child.start_kill();
+                let _ = child.wait().await;
+                break;
+            }
+            _ = tokio::time::sleep(CHILD_POLL_INTERVAL) => {}
+        }
+    }
+    if let Some(h) = out_task {
+        let _ = h.await;
+    }
+    if let Some(h) = err_task {
+        let _ = h.await;
+    }
+    {
+        let mut inner = inner.lock().unwrap_or_else(|e| e.into_inner());
+        if inner.current == Some(id) {
+            if inner.state == State::Running {
+                inner.state = State::Crashed;
+            }
+            inner.current = None;
+            inner.cancel = None;
+        }
+        inner.exit_seq = inner.exit_seq.saturating_add(1);
+    }
+    exit_tx.send_modify(|v| *v = v.saturating_add(1));
+}
+
+fn spawn_reader<R: AsyncRead + Unpin + Send + 'static>(
+    mut reader: R,
+    ring: Arc<Ring>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut buf = [0u8; 32 * 1024];
+        loop {
+            match reader.read(&mut buf).await {
+                Ok(0) => break,
+                Ok(n) => {
+                    ring.write(&buf[..n]);
+                }
+                Err(_) => break,
+            }
+        }
+    })
+}
+
+/// `startByUser`: start and leave the autoconnect marker when it succeeded.
+pub async fn start_by_user(engine: &Engine, paths: &Paths) -> Result<(), String> {
+    engine.start().await?;
+    let _ = write_file_mode(&paths.marker(), b"", 0o600);
+    Ok(())
+}
+
+/// `stopByUser`: remove the marker and stop the engine.
+pub async fn stop_by_user(engine: &Engine, paths: &Paths) {
+    let _ = std::fs::remove_file(paths.marker());
+    engine.stop().await;
+}
+
+/// `readSettings`: decode `settings.base64` into a JSON object (empty map on
+/// any error).
+pub fn read_settings(paths: &Paths) -> Map<String, Value> {
+    let raw = match std::fs::read(paths.settings_file()) {
+        Ok(b) => b,
+        Err(_) => return Map::new(),
+    };
+    let text = String::from_utf8_lossy(&raw);
+    let trimmed = text.trim();
+    let Ok(dec) = b64_std_decode(trimmed) else {
+        return Map::new();
+    };
+    match serde_json::from_slice::<Value>(&dec) {
+        Ok(Value::Object(m)) => m,
+        _ => Map::new(),
+    }
+}
+
+/// `buildRunConfig`: read `config.v3.json`, patch it for a self-managed TUN
+/// and write `config.run.json`.
+pub fn build_run_config(paths: &Paths) -> Result<PathBuf, String> {
+    build_run_config_with(paths, has_ipv6())
+}
+
+pub fn build_run_config_with(paths: &Paths, ipv6: bool) -> Result<PathBuf, String> {
+    let raw = std::fs::read(paths.config_v3())
+        .map_err(|_| "no config yet: select a node first".to_string())?;
+    let mut excluded: Vec<String> = Vec::new();
+    if matches!(
+        read_settings(paths).get("excludeApps"),
+        Some(Value::Bool(true))
+    ) {
+        if let Ok(list) = std::fs::read(paths.data_path("excludelist.txt")) {
+            let text = String::from_utf8_lossy(&list).replace('\r', "");
+            excluded = text.split_whitespace().map(str::to_string).collect();
+        }
+    }
+    let out = patch_config_with(&raw, &excluded, ipv6)?;
+    let p = paths.config_run();
+    write_file_mode(&p, &out, 0o600).map_err(|e| e.to_string())?;
+    Ok(p)
+}
+
+/// `patchConfig`: turn the WebUI's config (written for a TUN whose routes
+/// Android sets up) into one where Xray manages the routes itself.
+/// `config.v3.json` is left untouched.
+pub fn patch_config(raw: &[u8], excluded: &[String]) -> Result<Vec<u8>, String> {
+    patch_config_with(raw, excluded, has_ipv6())
+}
+
+pub fn patch_config_with(raw: &[u8], excluded: &[String], ipv6: bool) -> Result<Vec<u8>, String> {
+    let mut cfg = match serde_json::from_slice::<Value>(raw) {
+        Ok(Value::Object(m)) => Value::Object(m),
+        Ok(Value::Null) => return Err("the config has no tun inbound".to_string()),
+        Ok(_) => {
+            return Err(
+                "json: cannot unmarshal value into Go value of type map[string]interface {}"
+                    .to_string(),
+            )
+        }
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut tun_tag = String::new();
+    if let Some(Value::Array(inbounds)) = cfg.get_mut("inbounds") {
+        for v in inbounds.iter_mut() {
+            let Some(in_map) = v.as_object_mut() else {
+                continue;
+            };
+            if in_map.get("protocol").and_then(Value::as_str) != Some("tun") {
+                continue;
+            }
+            tun_tag = in_map
+                .get("tag")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if !matches!(in_map.get("settings"), Some(Value::Object(_))) {
+                in_map.insert("settings".to_string(), Value::Object(Map::new()));
+            }
+            let Some(Value::Object(s)) = in_map.get_mut("settings") else {
+                continue;
+            };
+            s.insert("name".to_string(), Value::String(TUN_NAME.to_string()));
+            // Two halves instead of /0: they win over an existing default
+            // route whatever its metric.
+            let mut gateway = vec![Value::String("198.18.0.1/16".to_string())];
+            let mut routes = vec![
+                Value::String("0.0.0.0/1".to_string()),
+                Value::String("128.0.0.0/1".to_string()),
+            ];
+            if ipv6 {
+                // Adding v6 addresses fails on hosts with IPv6 disabled.
+                gateway.push(Value::String("fdfe:dcba:9876::1/64".to_string()));
+                routes.push(Value::String("::/1".to_string()));
+                routes.push(Value::String("8000::/1".to_string()));
+            }
+            s.insert("gateway".to_string(), Value::Array(gateway));
+            s.insert(
+                "dns".to_string(),
+                Value::Array(vec![Value::String("1.1.1.1".to_string())]),
+            );
+            s.insert("autoSystemRoutingTable".to_string(), Value::Array(routes));
+            s.insert(
+                "autoOutboundsInterface".to_string(),
+                Value::String("auto".to_string()),
+            );
+            s.insert(
+                "autoSystemWfpBlockLeak".to_string(),
+                Value::Array(vec![
+                    Value::String("dns".to_string()),
+                    Value::String("misconfigtun".to_string()),
+                ]),
+            );
+        }
+    }
+    if tun_tag.is_empty() {
+        return Err("the config has no tun inbound".to_string());
+    }
+    if !excluded.is_empty() {
+        let Some(cfg_map) = cfg.as_object_mut() else {
+            return Err("the config has no tun inbound".to_string());
+        };
+        if !matches!(cfg_map.get("routing"), Some(Value::Object(_))) {
+            cfg_map.insert("routing".to_string(), Value::Object(Map::new()));
+        }
+        let Some(Value::Object(rt)) = cfg_map.get_mut("routing") else {
+            return Err("invalid routing".to_string());
+        };
+        let mut rules: Vec<Value> = match rt.get("rules") {
+            Some(Value::Array(a)) => a.clone(),
+            _ => Vec::new(),
+        };
+        let rule = json!({
+            "type": "field",
+            "inboundTag": [tun_tag],
+            "process": excluded,
+            "outboundTag": "direct"
+        });
+        // After the DNS hijack rules, so excluded apps still resolve.
+        let mut i = 0;
+        while i < rules.len() {
+            let Some(m) = rules[i].as_object() else {
+                break;
+            };
+            match m.get("port") {
+                None | Some(Value::Null) => break,
+                Some(p) if is_port_53(p) => i += 1,
+                Some(_) => break,
+            }
+        }
+        rules.insert(i, rule);
+        rt.insert("rules".to_string(), Value::Array(rules));
+    }
+    Ok(go_marshal_pretty(&cfg).into_bytes())
+}
+
+pub fn has_ipv6() -> bool {
+    std::net::TcpListener::bind("[::1]:0").is_ok()
+}
+
+fn is_port_53(v: &Value) -> bool {
+    match v {
+        Value::String(s) => s == "53",
+        Value::Number(n) => n.to_string() == "53",
+        _ => false,
+    }
+}
+
+/// `bindOutbounds`: make a probe engine dial through the real interface so
+/// the running TUN does not capture it.
+pub fn bind_outbounds(raw: &[u8], iface: &str) -> Vec<u8> {
+    if iface.is_empty() {
+        return raw.to_vec();
+    }
+    let mut cfg = match serde_json::from_slice::<Value>(raw) {
+        Ok(Value::Object(m)) => m,
+        Ok(Value::Null) => return b"null".to_vec(),
+        _ => return raw.to_vec(),
+    };
+    if let Some(Value::Array(outs)) = cfg.get_mut("outbounds") {
+        for v in outs.iter_mut() {
+            let Some(o) = v.as_object_mut() else {
+                continue;
+            };
+            if matches!(
+                o.get("protocol").and_then(Value::as_str),
+                Some("blackhole" | "loopback" | "dns")
+            ) {
+                continue;
+            }
+            if !matches!(o.get("streamSettings"), Some(Value::Object(_))) {
+                o.insert("streamSettings".to_string(), Value::Object(Map::new()));
+            }
+            let Some(Value::Object(ss)) = o.get_mut("streamSettings") else {
+                continue;
+            };
+            if !matches!(ss.get("sockopt"), Some(Value::Object(_))) {
+                ss.insert("sockopt".to_string(), Value::Object(Map::new()));
+            }
+            let Some(Value::Object(so)) = ss.get_mut("sockopt") else {
+                continue;
+            };
+            let set_interface = match so.get("dialerProxy") {
+                None | Some(Value::Null) => true,
+                Some(Value::String(s)) if s.is_empty() => true,
+                _ => false,
+            };
+            if set_interface {
+                so.insert("interface".to_string(), Value::String(iface.to_string()));
+            }
+        }
+    }
+    go_marshal_compact(&Value::Object(cfg)).into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::util::b64_std_encode;
+    use tempfile::tempdir;
+
+    #[test]
+    fn patch_config_matches_go_engine_test() {
+        let input = r#"{"inbounds":[{"tag":"tun-in","protocol":"tun","settings":{"mtu":1350}}],
+	"routing":{"rules":[{"port":"53","outboundTag":"dns-out"},{"outboundTag":"proxy"}]}}"#;
+        let out = patch_config_with(input.as_bytes(), &["game.exe".to_string()], false).unwrap();
+        let c: Value = serde_json::from_slice(&out).unwrap();
+        let settings = &c["inbounds"][0]["settings"];
+        assert_eq!(settings["autoOutboundsInterface"], "auto");
+        assert_eq!(settings["mtu"], 1350);
+        assert_eq!(settings["name"], "xraytun0");
+        assert_eq!(settings["gateway"], json!(["198.18.0.1/16"]));
+        assert_eq!(settings["dns"], json!(["1.1.1.1"]));
+        assert_eq!(
+            settings["autoSystemRoutingTable"],
+            json!(["0.0.0.0/1", "128.0.0.0/1"])
+        );
+        assert_eq!(
+            settings["autoSystemWfpBlockLeak"],
+            json!(["dns", "misconfigtun"])
+        );
+        let rules = c["routing"]["rules"].as_array().unwrap();
+        assert_eq!(rules.len(), 3);
+        assert_eq!(rules[0]["outboundTag"], "dns-out");
+        assert_eq!(rules[1]["outboundTag"], "direct");
+        assert_eq!(rules[1]["inboundTag"], json!(["tun-in"]));
+        assert_eq!(rules[1]["process"], json!(["game.exe"]));
+        assert_eq!(rules[1]["type"], "field");
+        assert_eq!(rules[2]["outboundTag"], "proxy");
+    }
+
+    #[test]
+    fn patch_config_ipv6_gateway_and_sorted_pretty_output() {
+        let input = r#"{"inbounds":[{"tag":"t","protocol":"tun"}],"routing":{"rules":[{"port":53},{"port":"53","x":1},{"port":"54","x":2}]}}"#;
+        let out = patch_config_with(input.as_bytes(), &["a.exe".to_string()], true).unwrap();
+        let text = String::from_utf8(out.clone()).unwrap();
+        assert!(!text.ends_with('\n'));
+        assert!(text.starts_with("{\n  \"inbounds\": [\n"));
+        let c: Value = serde_json::from_slice(&out).unwrap();
+        let settings = &c["inbounds"][0]["settings"];
+        assert_eq!(
+            settings["gateway"],
+            json!(["198.18.0.1/16", "fdfe:dcba:9876::1/64"])
+        );
+        assert_eq!(
+            settings["autoSystemRoutingTable"],
+            json!(["0.0.0.0/1", "128.0.0.0/1", "::/1", "8000::/1"])
+        );
+        let rules = c["routing"]["rules"].as_array().unwrap();
+        // Both leading port-53 rules are skipped; inserted before the port 54 rule.
+        assert_eq!(rules.len(), 4);
+        assert_eq!(rules[2]["outboundTag"], "direct");
+        assert_eq!(rules[3]["port"], "54");
+    }
+
+    #[test]
+    fn patch_config_preserves_existing_settings_and_only_touches_tun() {
+        let input = r#"{"inbounds":[{"protocol":"socks","tag":"s","settings":{"x":1}},{"protocol":"tun","tag":"tun1","settings":{"mtu":9000}},{"protocol":"tun","tag":"tun2"}],"routing":{"rules":[{"port":"53"},{"port":"53"}]}}"#;
+        let out = patch_config_with(input.as_bytes(), &[], false).unwrap();
+        let c: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(c["inbounds"][0]["settings"], json!({"x": 1}));
+        assert_eq!(c["inbounds"][1]["settings"]["mtu"], 9000);
+        assert_eq!(
+            c["inbounds"][1]["settings"]["autoOutboundsInterface"],
+            "auto"
+        );
+        assert_eq!(c["inbounds"][2]["settings"]["name"], "xraytun0");
+        // With no excluded apps the routing section is left untouched.
+        assert_eq!(c["routing"]["rules"].as_array().unwrap().len(), 2);
+        // go_marshal_pretty sorts keys like Go's json.MarshalIndent of a map.
+        assert_eq!(String::from_utf8(out).unwrap(), go_marshal_pretty(&c));
+    }
+
+    #[test]
+    fn patch_config_sets_interface_after_leading_port53_rules_only() {
+        let input = r#"{"inbounds":[{"tag":"t","protocol":"tun"}],"routing":{"rules":[{"port":"53"},{"port":"443"},"not-a-map",{"port":"53"}]}}"#;
+        let out = patch_config_with(input.as_bytes(), &["x".into()], false).unwrap();
+        let c: Value = serde_json::from_slice(&out).unwrap();
+        let rules = c["routing"]["rules"].as_array().unwrap();
+        assert_eq!(rules.len(), 5);
+        assert_eq!(rules[0]["port"], "53");
+        assert_eq!(rules[1]["outboundTag"], "direct");
+        assert_eq!(rules[2]["port"], "443");
+        assert_eq!(rules[3], "not-a-map");
+        assert_eq!(rules[4]["port"], "53");
+    }
+
+    #[test]
+    fn patch_config_without_routing_creates_it() {
+        let input = r#"{"inbounds":[{"tag":"t","protocol":"tun"}]}"#;
+        let out = patch_config_with(input.as_bytes(), &["x".into()], false).unwrap();
+        let c: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(c["routing"]["rules"][0]["outboundTag"], "direct");
+    }
+
+    #[test]
+    fn patch_config_rejects_missing_tun_and_bad_json() {
+        assert_eq!(
+            patch_config_with(br#"{"inbounds":[{"protocol":"socks"}]}"#, &[], false).unwrap_err(),
+            "the config has no tun inbound"
+        );
+        assert!(patch_config_with(b"{not json", &[], false).is_err());
+        assert_eq!(
+            patch_config_with(b"null", &[], false).unwrap_err(),
+            "the config has no tun inbound"
+        );
+    }
+
+    #[test]
+    fn patch_config_tag_missing_counts_as_no_tun() {
+        // Go's `tunTag, _ = in["tag"].(string)` leaves tunTag empty, and the
+        // later `if tunTag == ""` returns "the config has no tun inbound".
+        let err =
+            patch_config_with(br#"{"inbounds":[{"protocol":"tun"}]}"#, &[], false).unwrap_err();
+        assert_eq!(err, "the config has no tun inbound");
+    }
+
+    #[test]
+    fn is_port_53_matches_go_json_representation() {
+        assert!(is_port_53(&json!("53")));
+        assert!(is_port_53(&json!(53)));
+        assert!(!is_port_53(&json!(53.0)));
+        assert!(!is_port_53(&json!("54")));
+        assert!(!is_port_53(&json!(null)));
+        assert!(!is_port_53(&json!(["53"])));
+        assert!(!is_port_53(&json!({"x": "53"})));
+    }
+
+    #[test]
+    fn build_run_config_reads_settings_and_excludelist() {
+        let dir = tempdir().unwrap();
+        let paths = Paths::new(
+            dir.path().join("w"),
+            dir.path().join("data"),
+            dir.path().join("xray-rs"),
+        );
+        std::fs::create_dir_all(&paths.data_dir).unwrap();
+        std::fs::write(
+            paths.config_v3(),
+            r#"{"inbounds":[{"tag":"tun-in","protocol":"tun","settings":{}}],"routing":{"rules":[{"port":"53"},{"outboundTag":"proxy"}]}}"#,
+        )
+        .unwrap();
+        // No settings -> no excludes.
+        let p = build_run_config_with(&paths, false).unwrap();
+        assert_eq!(p, paths.config_run());
+        let c: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        assert_eq!(c["routing"]["rules"].as_array().unwrap().len(), 2);
+
+        // excludeApps false -> excludelist ignored.
+        let settings = json!({"excludeApps": false});
+        write_file_mode(
+            &paths.settings_file(),
+            b64_std_encode(settings.to_string().as_bytes()).as_bytes(),
+            0o600,
+        )
+        .unwrap();
+        std::fs::write(
+            paths.data_path("excludelist.txt"),
+            "game.exe\r\nother.exe\n",
+        )
+        .unwrap();
+        let p = build_run_config_with(&paths, false).unwrap();
+        let c: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        assert_eq!(c["routing"]["rules"].as_array().unwrap().len(), 2);
+
+        // excludeApps true -> fields added after port 53 rule.
+        let settings = json!({"excludeApps": true});
+        write_file_mode(
+            &paths.settings_file(),
+            b64_std_encode(settings.to_string().as_bytes()).as_bytes(),
+            0o600,
+        )
+        .unwrap();
+        let p = build_run_config_with(&paths, false).unwrap();
+        let c: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        let rules = c["routing"]["rules"].as_array().unwrap();
+        assert_eq!(rules.len(), 3);
+        assert_eq!(rules[1]["process"], json!(["game.exe", "other.exe"]));
+    }
+
+    #[test]
+    fn build_run_config_errors_when_config_missing() {
+        let dir = tempdir().unwrap();
+        let paths = Paths::new(
+            dir.path().join("w"),
+            dir.path().join("data"),
+            dir.path().join("xray-rs"),
+        );
+        std::fs::create_dir_all(&paths.data_dir).unwrap();
+        assert_eq!(
+            build_run_config_with(&paths, false).unwrap_err(),
+            "no config yet: select a node first"
+        );
+    }
+
+    #[test]
+    fn read_settings_handles_bad_base64_and_invalid_json() {
+        let dir = tempdir().unwrap();
+        let paths = Paths::new(
+            dir.path().join("w"),
+            dir.path().join("data"),
+            dir.path().join("xray-rs"),
+        );
+        std::fs::create_dir_all(&paths.data_dir).unwrap();
+        assert!(read_settings(&paths).is_empty());
+        write_file_mode(&paths.settings_file(), b"not base64!", 0o600).unwrap();
+        assert!(read_settings(&paths).is_empty());
+        let settings = json!({"excludeApps": true, "mtu": 1400});
+        let encoded = b64_std_encode(settings.to_string().as_bytes());
+        write_file_mode(
+            &paths.settings_file(),
+            format!("  {encoded}\r\n").as_bytes(),
+            0o600,
+        )
+        .unwrap();
+        let got = read_settings(&paths);
+        assert_eq!(got.get("excludeApps"), Some(&Value::Bool(true)));
+        assert_eq!(got.get("mtu"), Some(&json!(1400)));
+    }
+
+    #[test]
+    fn bind_outbounds_ports_go_feature_test() {
+        let out = bind_outbounds(
+            br#"{"outbounds":[{"protocol":"vless"},{"protocol":"vless","streamSettings":{"sockopt":{"dialerProxy":"x"}}}]}"#,
+            "eth9",
+        );
+        let text = String::from_utf8(out.clone()).unwrap();
+        assert_eq!(text.matches(r#""interface":"eth9""#).count(), 1);
+        let c: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(
+            c["outbounds"][0]["streamSettings"]["sockopt"]["interface"],
+            "eth9"
+        );
+        assert_eq!(
+            c["outbounds"][1]["streamSettings"]["sockopt"]["dialerProxy"],
+            "x"
+        );
+        assert!(c["outbounds"][1]["streamSettings"]["sockopt"]
+            .get("interface")
+            .is_none());
+    }
+
+    #[test]
+    fn bind_outbounds_edge_cases() {
+        let raw = br#"{"outbounds":[{"protocol":"blackhole"},{"protocol":"loopback"},{"protocol":"dns"},{"protocol":"trojan","streamSettings":{"sockopt":{"dialerProxy":""}}},{"protocol":"ss"}]}"#;
+        let out = bind_outbounds(raw, "eth0");
+        let c: Value = serde_json::from_slice(&out).unwrap();
+        assert!(c["outbounds"][0].get("streamSettings").is_none());
+        assert!(c["outbounds"][1].get("streamSettings").is_none());
+        assert!(c["outbounds"][2].get("streamSettings").is_none());
+        assert_eq!(
+            c["outbounds"][3]["streamSettings"]["sockopt"]["interface"],
+            "eth0"
+        );
+        assert_eq!(
+            c["outbounds"][4]["streamSettings"]["sockopt"]["interface"],
+            "eth0"
+        );
+
+        // Empty iface or invalid JSON returns the input unchanged.
+        assert_eq!(bind_outbounds(raw, ""), raw.to_vec());
+        assert_eq!(bind_outbounds(b"not json", "eth0"), b"not json".to_vec());
+        assert_eq!(bind_outbounds(b"[]", "eth0"), b"[]".to_vec());
+        assert_eq!(bind_outbounds(b"null", "eth0"), b"null".to_vec());
+        // Output is compact, sorted JSON.
+        assert_eq!(
+            String::from_utf8(bind_outbounds(br#"{"outbounds":[],"z":1,"a":2}"#, "eth0")).unwrap(),
+            r#"{"a":2,"outbounds":[],"z":1}"#
+        );
+    }
+}

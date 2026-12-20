@@ -1,6 +1,8 @@
 //! Custom Hosts / `dns.hosts` logic ported from `helper.js` and `vars.js`.
 
-use crate::util::{get, is_ip_addr, js_to_string, js_trim, split_lines_js, sv, truthy};
+use crate::util::{
+    get, is_ip_addr, is_js_whitespace, js_to_string, js_trim, split_lines_js, sv, truthy,
+};
 use fancy_regex::Regex as FancyRegex;
 use indexmap::IndexMap;
 use regex::Regex;
@@ -156,14 +158,26 @@ fn hosts_key_prefix_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?i)^(domain|full|keyword|regexp|geosite|ext):").unwrap())
 }
 
-fn split_hosts_tokens_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"[\s,]+").unwrap())
+/// JS `split(/[\s,]+/)` with ECMAScript whitespace semantics (includes
+/// U+FEFF, excludes U+0085); empty fields are dropped like `.filter(Boolean)`.
+fn split_hosts_tokens(text: &str) -> Vec<String> {
+    text.split(|c: char| is_js_whitespace(c) || c == ',')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .collect()
 }
 
-fn whitespace_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\s+").unwrap())
+/// JS `split(/\s+/)` with ECMAScript whitespace semantics.
+fn split_whitespace(text: &str) -> Vec<&str> {
+    text.split(is_js_whitespace)
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// JS plain-object assignment `obj["__proto__"] = value` never creates an own
+/// property, so hosts keyed `__proto__` never appear in `dns.hosts`.
+fn is_proto_key(k: &str) -> bool {
+    k == "__proto__"
 }
 
 /// `normalizeHostKey(key)`: trim, lowercase and drop one trailing dot,
@@ -204,12 +218,13 @@ pub fn normalize_host_value(value: Option<&Value>) -> Option<HostValue> {
             .map(|x| js_trim(&js_to_string(x)).to_string())
             .filter(|x| !x.is_empty())
             .collect(),
-        other => js_to_string(other)
-            .split(',')
-            .flat_map(|chunk| split_hosts_tokens_re().split(chunk).map(|s| s.to_string()))
-            .map(|s| js_trim(&s).to_string())
-            .filter(|s| !s.is_empty())
-            .collect(),
+        other => {
+            let text = js_to_string(other);
+            text.split(|c: char| is_js_whitespace(c) || c == ',')
+                .map(|s| js_trim(s).to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        }
     };
     if parts.is_empty() {
         return None;
@@ -238,14 +253,6 @@ pub struct ParsedHosts {
     pub errors: Vec<String>,
 }
 
-fn split_hosts_tokens(text: &str) -> Vec<String> {
-    split_hosts_tokens_re()
-        .split(text)
-        .map(|s| s.to_string())
-        .filter(|s| !s.is_empty())
-        .collect()
-}
-
 /// Removes `(^|\s)#.*$` and trims (text-format comments need whitespace or
 /// line start before `#`).
 fn strip_comment_needing_space(line: &str) -> &str {
@@ -254,7 +261,7 @@ fn strip_comment_needing_space(line: &str) -> &str {
             let after_space = line[..i]
                 .chars()
                 .next_back()
-                .map(|p| p.is_whitespace())
+                .map(is_js_whitespace)
                 .unwrap_or(false);
             if i == 0 || after_space {
                 return js_trim(&line[..i]);
@@ -296,10 +303,22 @@ pub fn parse_custom_hosts(input: Option<&Value>) -> ParsedHosts {
         None => return out,
     };
 
+    // typeof raw === "object": plain objects and arrays (index keys) both take
+    // this branch in JS (`Object.entries`).
     if let Value::Object(map) = &raw {
         for (k, v) in map {
             let key = normalize_host_key(k);
-            if key.is_empty() {
+            if key.is_empty() || is_proto_key(&key) {
+                continue;
+            }
+            out.hosts.insert(key, normalize_host_value(Some(v)));
+        }
+        return out;
+    }
+    if let Value::Array(items) = &raw {
+        for (i, v) in items.iter().enumerate() {
+            let key = normalize_host_key(&i.to_string());
+            if key.is_empty() || is_proto_key(&key) {
                 continue;
             }
             out.hosts.insert(key, normalize_host_value(Some(v)));
@@ -316,7 +335,7 @@ pub fn parse_custom_hosts(input: Option<&Value>) -> ParsedHosts {
         }
         if line.starts_with('!') || line.starts_with('-') {
             let key = normalize_host_key(&line[1..]);
-            if !key.is_empty() {
+            if !key.is_empty() && !is_proto_key(&key) {
                 out.hosts.insert(key, None);
             }
             continue;
@@ -330,7 +349,7 @@ pub fn parse_custom_hosts(input: Option<&Value>) -> ParsedHosts {
             let ip = parts[0].clone();
             for name in &parts[1..] {
                 let key = normalize_host_key(name);
-                if key.is_empty() {
+                if key.is_empty() || is_proto_key(&key) {
                     continue;
                 }
                 let mut prev: Vec<String> = match out.hosts.get(&key) {
@@ -348,6 +367,9 @@ pub fn parse_custom_hosts(input: Option<&Value>) -> ParsedHosts {
                 out.errors.push(format!("L{}: \"{}\"", i + 1, line));
                 continue;
             }
+            if is_proto_key(&key) {
+                continue;
+            }
             let value_parts: Vec<Value> = parts[1..].iter().map(|p| sv(p.clone())).collect();
             out.hosts
                 .insert(key, normalize_host_value(Some(&Value::Array(value_parts))));
@@ -360,9 +382,27 @@ pub fn parse_custom_hosts(input: Option<&Value>) -> ParsedHosts {
 pub fn merge_dns_hosts(base: &[(String, HostValue)], custom: &CustomHosts) -> HostsMap {
     let mut out: HostsMap = IndexMap::new();
     for (k, v) in base {
-        out.insert(k.clone(), v.clone());
+        if !is_proto_key(k) {
+            out.insert(k.clone(), v.clone());
+        }
     }
     for (k, v) in custom {
+        if is_proto_key(k) {
+            // `delete out["__proto__"]` / `out["__proto__"] = v` hit the
+            // prototype accessor unless an own data key already exists (spread
+            // of a base with an own __proto__ would create one).
+            if out.contains_key(k) {
+                match v {
+                    None => {
+                        out.shift_remove(k);
+                    }
+                    Some(val) => {
+                        out.insert(k.clone(), val.clone());
+                    }
+                }
+            }
+            continue;
+        }
         match v {
             None => {
                 out.shift_remove(k);
@@ -447,8 +487,218 @@ fn is_hosts_name(k: &str) -> bool {
     true
 }
 
+/// Scans the pattern for group syntax that JS `RegExp` (no flags) rejects but
+/// Rust/fancy regex accepts: inline flags `(?i)`, Python names `(?P<n>a)`,
+/// comments `(?#...)`, etc. JS only knows `(?:`, `(?=`, `(?!`, `(?<=`, `(?<!`
+/// and `(?<name>`.
+fn js_group_syntax_ok(pattern: &str) -> bool {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut i = 0;
+    let mut in_class = false;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' {
+            i += 2;
+            continue;
+        }
+        if in_class {
+            if c == ']' {
+                in_class = false;
+            }
+            i += 1;
+            continue;
+        }
+        if c == '[' {
+            in_class = true;
+            i += 1;
+            continue;
+        }
+        if c == '(' && chars.get(i + 1) == Some(&'?') {
+            let Some(&n) = chars.get(i + 2) else {
+                return false;
+            };
+            match n {
+                ':' | '=' | '!' => {
+                    i += 3;
+                    continue;
+                }
+                '<' => {
+                    let Some(&m) = chars.get(i + 3) else {
+                        return false;
+                    };
+                    if m == '=' || m == '!' {
+                        i += 4;
+                        continue;
+                    }
+                    if !(m.is_ascii_alphabetic() || m == '_' || m == '$') {
+                        return false;
+                    }
+                    let mut j = i + 4;
+                    while j < chars.len()
+                        && (chars[j].is_ascii_alphanumeric() || chars[j] == '_' || chars[j] == '$')
+                    {
+                        j += 1;
+                    }
+                    if chars.get(j) != Some(&'>') {
+                        return false;
+                    }
+                    i = j + 1;
+                    continue;
+                }
+                _ => return false,
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Rewrites Annex-B-only JS regex syntax (identity escapes such as `\q`,
+/// control escapes `\cA`, backreferences to nonexistent groups / legacy octal
+/// escapes) into fancy-regex syntax. Used only as a retry after the direct
+/// compile failed.
+fn sanitize_js_regex(pattern: &str) -> Option<String> {
+    let chars: Vec<char> = pattern.chars().collect();
+    // Count capturing groups (escapes and classes skipped).
+    let mut groups = 0usize;
+    let mut in_class = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' {
+            i += 2;
+            continue;
+        }
+        if in_class {
+            if c == ']' {
+                in_class = false;
+            }
+            i += 1;
+            continue;
+        }
+        if c == '[' {
+            in_class = true;
+            i += 1;
+            continue;
+        }
+        if c == '(' {
+            if chars.get(i + 1) == Some(&'?') {
+                if chars.get(i + 2) == Some(&'<')
+                    && !matches!(chars.get(i + 3), Some('=') | Some('!'))
+                {
+                    groups += 1;
+                }
+            } else {
+                groups += 1;
+            }
+        }
+        i += 1;
+    }
+
+    let mut out = String::with_capacity(pattern.len() + 8);
+    let mut in_class = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c != '\\' {
+            if in_class {
+                if c == ']' {
+                    in_class = false;
+                }
+            } else if c == '[' {
+                in_class = true;
+            }
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        let Some(&n) = chars.get(i + 1) else {
+            out.push('\\');
+            break;
+        };
+        // \cX control escape (X an ASCII letter) -> \xHH
+        if n == 'c'
+            && chars
+                .get(i + 2)
+                .map(|x| x.is_ascii_alphabetic())
+                .unwrap_or(false)
+        {
+            let x = chars[i + 2];
+            out.push_str(&format!("\\x{:02x}", (x as u32) % 32));
+            i += 3;
+            continue;
+        }
+        if n.is_ascii_digit() {
+            let mut j = i + 1;
+            let mut num = 0usize;
+            while j < chars.len() && chars[j].is_ascii_digit() {
+                num = num * 10 + chars[j].to_digit(10).unwrap_or(0) as usize;
+                j += 1;
+                if num > 1_000_000 {
+                    break;
+                }
+            }
+            if !in_class && n != '0' && num <= groups && num > 0 {
+                // Real backreference: keep the single-digit form (fancy-regex
+                // resolves \1..\9; multi-digit refs are rare in hosts keys).
+                out.push('\\');
+                out.push(n);
+                i += 2;
+                continue;
+            }
+            if n == '8' || n == '9' {
+                out.push(n);
+                i += 2;
+                continue;
+            }
+            // Legacy octal escape (outside a class only digits 0-7, max 3 digits, <= 0o377)
+            let mut val = 0u32;
+            let mut k = i + 1;
+            let mut count = 0;
+            while k < chars.len() && count < 3 && ('0'..='7').contains(&chars[k]) {
+                let next = val * 8 + chars[k].to_digit(8).unwrap_or(0);
+                if next > 0o377 {
+                    break;
+                }
+                val = next;
+                k += 1;
+                count += 1;
+            }
+            out.push_str(&format!("\\x{{{:x}}}", val));
+            i = k;
+            continue;
+        }
+        // Escapes that both engines understand stay untouched.
+        let keep = matches!(
+            n,
+            'd' | 'D' | 's' | 'S' | 'w' | 'W' | 'b' | 'B' | 'f' | 'n' | 'r' | 't' | 'v' | 'x' | 'u'
+        ) || !n.is_ascii_alphanumeric();
+        if keep {
+            out.push('\\');
+            out.push(n);
+        } else {
+            // JS identity escape (\q, \p, \k, \e, ...): the backslash is dropped.
+            out.push(n);
+        }
+        i += 2;
+    }
+    Some(out)
+}
+
+/// JS-compatible `new RegExp(pattern)` validity check (no flags).
 fn js_regexp_valid(pattern: &str) -> bool {
-    FancyRegex::new(pattern).is_ok()
+    if !js_group_syntax_ok(pattern) {
+        return false;
+    }
+    if FancyRegex::new(pattern).is_ok() {
+        return true;
+    }
+    if let Some(sanitized) = sanitize_js_regex(pattern) {
+        if sanitized != pattern && FancyRegex::new(&sanitized).is_ok() {
+            return true;
+        }
+    }
+    false
 }
 
 /// `isUsableHostsKey`: whether a normalized hosts key can be emitted into
@@ -484,11 +734,85 @@ fn strip_comment_any(line: &str) -> &str {
     }
 }
 
-fn split_whitespace(text: &str) -> Vec<&str> {
-    whitespace_re()
-        .split(text)
-        .filter(|s| !s.is_empty())
-        .collect()
+/// ICU `en-US` primary weights for the characters legal in normalized hosts
+/// keys (UCA order: space, `_`, `-`, punctuation, `$`, digits, letters),
+/// followed by an uppercase-before-lowercase tertiary pass. Mirrors
+/// `String.prototype.localeCompare` used by `parseHostsEntries`.
+fn collation_rank(c: char) -> u32 {
+    match c {
+        ' ' => 1,
+        '_' => 2,
+        '-' => 3,
+        ',' => 4,
+        ';' => 5,
+        ':' => 6,
+        '!' => 7,
+        '?' => 8,
+        '.' => 9,
+        '\'' => 10,
+        '"' => 11,
+        '(' => 12,
+        ')' => 13,
+        '[' => 14,
+        ']' => 15,
+        '{' => 16,
+        '}' => 17,
+        '@' => 18,
+        '*' => 19,
+        '/' => 20,
+        '\\' => 21,
+        '&' => 22,
+        '#' => 23,
+        '%' => 24,
+        '`' => 25,
+        '^' => 26,
+        '+' => 27,
+        '<' => 28,
+        '=' => 29,
+        '>' => 30,
+        '|' => 31,
+        '~' => 32,
+        '$' => 33,
+        '0'..='9' => 40 + (c as u32 - '0' as u32),
+        'a'..='z' => 60 + (c as u32 - 'a' as u32),
+        'A'..='Z' => 60 + (c as u32 - 'A' as u32),
+        _ => 200 + (c as u32),
+    }
+}
+
+fn locale_compare_en(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let mut ia = a.chars();
+    let mut ib = b.chars();
+    loop {
+        match (ia.next(), ib.next()) {
+            (None, None) => break,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(ca), Some(cb)) => {
+                let ra = collation_rank(ca);
+                let rb = collation_rank(cb);
+                if ra != rb {
+                    return ra.cmp(&rb);
+                }
+            }
+        }
+    }
+    // Tertiary level: uppercase sorts before lowercase.
+    for (ca, cb) in a.chars().zip(b.chars()) {
+        if ca != cb {
+            let ua = ca.is_ascii_uppercase();
+            let ub = cb.is_ascii_uppercase();
+            if ua != ub {
+                return if ua {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                };
+            }
+        }
+    }
+    Ordering::Equal
 }
 
 /// `parseStandardHostsFile`: parses a real hosts file into
@@ -510,7 +834,7 @@ pub fn parse_standard_hosts_file(text: &str) -> IndexMap<String, HostValue> {
         }
         for name in &parts[1..] {
             let key = normalize_host_key(name);
-            if key.is_empty() || !is_usable_hosts_key(&key) {
+            if key.is_empty() || is_proto_key(&key) || !is_usable_hosts_key(&key) {
                 continue;
             }
             match hosts.get_mut(&key) {
@@ -578,7 +902,7 @@ pub fn parse_hosts_entries(text: &str) -> Vec<(String, Vec<String>)> {
         }
     }
     let mut entries: Vec<(String, Vec<String>)> = map.into_iter().collect();
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries.sort_by(|a, b| locale_compare_en(&a.0, &b.0));
     entries
 }
 

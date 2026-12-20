@@ -3,7 +3,8 @@
 
 use crate::context::ConvertContext;
 use crate::util::{
-    arr, get, is_false, is_true, js_to_string, js_trim, obj, parse_int_str_i64, sv, truthy,
+    arr, get, is_false, is_true, js_number_to_string, js_to_string, js_trim, obj, parse_int_str,
+    sv, truthy,
 };
 use regex::Regex;
 use serde_json::Value;
@@ -56,7 +57,7 @@ pub fn resolve_process_uids(tokens: &[String], ctx: &ConvertContext) -> Vec<Stri
     }
     let mut out: Vec<String> = Vec::new();
     let mut plain: Vec<String> = Vec::new();
-    let mut inst: Vec<(String, String, i64)> = Vec::new(); // (token, pkg, user)
+    let mut inst: Vec<(String, String, f64)> = Vec::new(); // (token, pkg, user)
     let mut unknown = false;
 
     for tk in tokens {
@@ -70,10 +71,12 @@ pub fn resolve_process_uids(tokens: &[String], ctx: &ConvertContext) -> Vec<Stri
         }
         if let Some(c) = inst_re().captures(tk) {
             let pkg = c.get(1).map(|m| m.as_str()).unwrap_or("").to_string();
+            // JS parseInt(<digits>, 10): may exceed 2^53 or i64; arithmetic below
+            // is IEEE-754 double arithmetic like the original.
             let user = c
                 .get(2)
-                .and_then(|m| parse_int_str_i64(m.as_str()))
-                .unwrap_or(0);
+                .and_then(|m| parse_int_str(m.as_str()))
+                .unwrap_or(0.0);
             inst.push((tk.clone(), pkg, user));
         } else {
             plain.push(tk.clone());
@@ -88,27 +91,19 @@ pub fn resolve_process_uids(tokens: &[String], ctx: &ConvertContext) -> Vec<Stri
         push_unique(&mut wanted, pkg.clone());
     }
     if !wanted.is_empty() {
-        let mut uid_by_pkg: Vec<(String, i64)> = Vec::new();
-        for p in &wanted {
-            if let Some(uid) = ctx.package_uid(p) {
-                if let Some(slot) = uid_by_pkg.iter_mut().find(|(n, _)| n == p) {
-                    slot.1 = uid;
-                } else {
-                    uid_by_pkg.push((p.clone(), uid));
-                }
-            }
-        }
-        let uid_of = |p: &str| uid_by_pkg.iter().find(|(n, _)| n == p).map(|(_, u)| *u);
         for p in &plain {
-            if let Some(uid) = uid_of(p) {
+            if let Some(uid) = ctx.package_uid(p) {
                 push_unique(&mut out, uid.to_string());
             }
         }
         for (tk, pkg, user) in &inst {
-            if let Some(uid) = uid_of(pkg) {
-                let derived = user * ANDROID_PER_USER_RANGE + (uid % ANDROID_PER_USER_RANGE);
-                push_unique(&mut out, derived.to_string());
-            } else if *user != 0 {
+            if let Some(uid) = ctx.package_uid(pkg) {
+                // Same appId in every user: uid = user * 100000 + appId, in
+                // IEEE-754 doubles like the JS original (huge users do not wrap).
+                let derived =
+                    user * ANDROID_PER_USER_RANGE as f64 + (uid % ANDROID_PER_USER_RANGE) as f64;
+                push_unique(&mut out, js_number_to_string(derived));
+            } else if *user != 0.0 {
                 if let Some(uid) = ctx.user_uid_cache.get(tk) {
                     push_unique(&mut out, uid.to_string());
                 }

@@ -1,0 +1,168 @@
+# Magic V2Rust — feature parity checklist
+
+The fork must keep **every feature of the original Magic V2Ray v7.1.6** while the
+implementation moves to Rust. This file is the feature-level view; `MAP.md` is the
+unit-level plan. A feature is only `[x]` when its Rust code is merged and covered by
+tests (host parity tests where the feature is platform-independent).
+
+Legend: `[ ]` open · `[~]` in progress · `[x]` done (Rust, tested) · `[!]` needs a
+decision because the original relies on a non-Rust third-party binary.
+
+## 1. Config generation & node model (U1, `mv2r-core`)
+
+- [x] Node URI parsing for all schemes: `vless://` (TLS/REALITY/Vision/encryption,
+      tcp/ws/httpupgrade/xhttp/h2/grpc/kcp/xdrive, tcp-http header), `trojan://`,
+      `vmess://` (all transports, ECH/VCN/pinning), `ss://`/`shadowsocks://`
+      (SIP002, legacy whole-base64, plain, extended transports, v2ray-plugin),
+      `wg://`/`wireguard://` (reserved, MTU, addresses), `hy2://`/`hysteria2://`
+      (salamander/gecko obfs, brutal congestion, port hopping, pinSHA256),
+      `masque://` (WARP + basic auth, headers, DNS), `socks://`/`socks5://`,
+      `http://`/`https://`, `freedom://`, `chain://` (hopList + legacy hop1/hop2).
+- [x] FinalMask (`fm` / `finalmask`) extraction, merge (tcp/udp/quicParams passthrough)
+      and URI serialization.
+- [x] Proxy chains (2..16 hops, dialerProxy wiring, tagged rule/policy-group chains).
+- [x] Custom DNS hosts parsing (JSON / legacy text / real hosts file), validation,
+      entries UI helpers, serialization, default pins (`gateway.local` alias, DoH pins).
+- [x] DNS engine options, legacy vs Local DNS mode, FakeDNS pools (non-ULA v6 pool),
+      outbound-resolve servers, per-upstream routing rules, query strategy migration.
+- [x] Exposed SOCKS5 inbound (auth/noauth, IPv6 dual-stack bind).
+- [x] Custom routing rules (domain/ip/port/source/sourcePort/network/protocol/process),
+      process UID resolution (Android multi-user `pkg@user`, UID cache, unknown apps,
+      PC pass-through), rule-node outbounds, ext outbounds, policy groups/balancers
+      (random/roundRobin/leastPing/leastLoad + observatory), active group switch.
+- [x] Root engine selection in config: `tun` vs `bpf2socks` (flow token, socks tun-in,
+      IPv6-off block rule), WireGuard `noKernelTun`, mux/fragment, sniffing overrides.
+- [x] Reverse conversion `convert_outbound_to_uri` for all supported outbounds.
+- [x] 1 219 oracle fixtures pass byte-for-byte/structurally against `helper.js` + `main.js`
+      reference functions (638 convert, 53 chain, 272 helpers, 93 profiles, 163 reverse).
+
+## 2. Profiles, subscriptions, settings storage (WebUI logic → Rust)
+
+- [x] `advSettings` defaults, DNS/Traffic setting key tables & reset snapshots, LAN bypass
+      CIDR table, file-name constants (`mv2r-core::settings`, generated from `vars.js`).
+- [x] `settings.base64` / `profiles.base64` encode/decode helpers (`utoa(JSON.stringify)` ↔
+      `JSON.parse(decodeBase64)`).
+- [~] Profile/node CRUD, categories/folders, active node selection (`active_config.txt`):
+      parsing/dedup/stable-id logic is Rust (`profiles.rs`); UI flows still in JS.
+- [~] Subscription import: URI extraction, base64 blob decoding, import text classification,
+      `Subscription-Userinfo` parsing are Rust; fetch through `ksu.httpRequest`, auto-reload
+      markers and the hourly hand-off files are still JS/daemon.
+- [ ] Migration routines (`migrateDnsSettings`, `migrateLanBypassSetting`, `_migrateNodeIds`,
+      settings load merge) — pure parts not yet ported.
+- [ ] Node probing flows (TCPing, real delay / Check HTTP, IP check) wiring.
+- [ ] Policy group & chain editing UI flows, routing tab presets/drag-drop, process picker,
+      DNS modals, Traffic Monitor tab, Latency tab, IP hunter.
+- [ ] Backup/restore by scope (`settingsio.js`), export logs with UUID masking
+      (`exportlogs.js`), app settings, theming, back navigation, update check, geo asset
+      management.
+- [ ] i18n: all 6 languages (en, vi, ru, zh-CN, zh-HK, zh-TW) with key-completeness check.
+- [ ] CI security invariants carried over: no interpolated shell, no `escapeAttr`,
+      no `curl` from WebUI, no unconditional `allowInsecureTls`.
+
+## 3. Web UI (U8/U9, `mv2r-webui`, Rust → WebAssembly)
+
+- [ ] All tabs: Dashboard, Traffic Settings, Network Settings, Exclude Apps,
+      Access permissions, Routing Settings, Custom Hosts, Xray Log, Network Latency,
+      Traffic Monitor, App Settings, About, proxy-info tab.
+- [ ] Host bridge `window.ksu`: `exec`, `httpRequest`, `httpDownload`, `listPackages`,
+      `getPackagesInfo`, `mode`, `moddir/datadir/stubdir/overrideDir`, `socksLoopback`,
+      external-session hooks, provider hooks, `users` helpers.
+- [ ] Remote/browser mode shims (`remote-shim.js`, remote login, override, remotewebui).
+- [ ] Deep links / external session UI (`external.js`) and provider website category
+      browser.
+
+## 4. Native root daemon & applets (U3–U7, `mv2r-helper`)
+
+- [ ] Applets: `service`, `proxy_control` (FIFO protocol, `REQ <reply> <verb>`, all verbs),
+      `openxtun`, `vpnrun` (SCM_RIGHTS tun fd), `dnsjson`, `tcping`, `obsprobe`,
+      `runas`, `get_randport`, `curl` replacement.
+- [ ] `xhuskydg_helper` integrity check (`MV_XRAY_SHA256` against the `xray-rs` binary).
+- [ ] Boot sequencer, runtime dir (STUB_DIR) prep, `service --stop`, legacy path cleanup,
+      graceful shutdown, live upgrade/self-heal, OOM guard settings.
+- [ ] Control FIFO loop with queue + executor thread, immediate `status` /
+      `latency_heartbeat` replies, logging to `proxy_control.log`.
+- [ ] Xray lifecycle: start/stop/reload/restart, root tun creation (TUNSETIFF, addresses,
+      MTU, ula), uid/gid drop (9999), ambient caps, in-RAM log ring buffer, proc tracking
+      and reaping, exact status words (`running`/`stopped`/`crashed`).
+- [x] Native xtables engine (`IPT_SO_*`), atomic table replace, counter preservation,
+      mac/quota matches, fallthrough handling, xtables lock flock (U5 done, 37 tests),
+      including traffic chain image helpers & device block/quota control state.
+- [ ] Netlink engine: `ip rule/route/addr/link`, `ip monitor` (U6).
+- [ ] Routing/firewall: PROXY_MARK bit 30, table 100 + blackhole metric 4000, uid 9999
+      rules (pref 1000/31500), LAN bypass, bypass interfaces, network modes, hotspot
+      PREROUTING/NAT DNS/MSS clamp, filter-table inbound protection, HOLD rules, IPv6
+      handling, ULA decoy, IP hunter, DNS NAT chain, `root_direct_window`.
+- [ ] Interface selection: `GetRealInterface` (app_process) bridge, caching, fallback
+      upstream, upstream pinning (auto / named).
+- [ ] Exclude Apps chain + inotify monitor, app UID lookup.
+- [ ] Traffic Monitor: chains MV2R_HS_UP/DN, neighbour learning, counters, atomic
+      `run/traffic` writes, readonly poll, reset, on/off persistence, device control
+      chains (block / limit / limit_all / reset_mac, `traffic_ctl` file).
+- [ ] Latency monitor (SOCKS5 probe to generate_204, heartbeat file), subscription
+      auto-update worker (direct then via SOCKS), DNS refresh, remote WebUI supervisor,
+      sysdns socket (`MV_DNS_SYSTEM_FD` protocol), log daemon.
+- [!] `bpf2socks` root engine (eBPF/tc bridge, fake ICMP echo) — upstream used a C
+      eBPF project (`native/bpf2socks` + `tether.c` + `bpf.c`). Needs either a Rust
+      eBPF/tc reimplementation or an explicit user decision to retire the engine.
+- [ ] Stub/module scripts: `module/{customize,service,action,uninstall}.sh` + `module.prop`
+      (or Rust replacements), `stub/` installer, `build.sh`/`build-stub.sh` → `cargo xtask`.
+
+## 5. Android app (U10–U15, `mv2r-android`)
+
+- [ ] `MainActivity` WebView host, welcome/setup screens, Terms, native UI screens
+      (ADB pair, provider browser, external prompt/access screens), theme/insets.
+- [ ] `KsuBridge` (`window.ksu` full surface) + `HttpBridge` (HTTP request/download with
+      limits/timeouts/redirects), `RootShell` (pooled root shells, script files),
+      `MiniJson` equivalent.
+- [ ] `ModuleInstaller` (root check, install from APK payload into MODDIR, app.apk copy,
+      native binaries list, live update from versionCode 176), `AlwaysOn`, `OomGuard`,
+      `AppPrefs`, `RunMode`.
+- [ ] Non-root `MagicVpnService` (VpnService.establish, addDisallowedApplication,
+      excludeRoute, IPv6 drop, tun fd to `vpnrun`, settings, notifications),
+      `VpnController` (`proxy_control` verbs intercepted in-process), `NonRootEnv`
+      layout + runtime config pinning, `UidLookupServer`, `CoreTileService`,
+      `ProxyNotifier`, `TrafficMeter`, `LocalProxy`.
+- [ ] External API (API level 1–4): `ExternalApi` (info + state events), `ExternalSession`
+      (connect/disconnect, caller identity, trust, overrides, temporary settings),
+      `ExternalNodes`, `ExternalAssets`, `ExternalAppLog`, `ExternalApiProvider`,
+      `ExternalControlReceiver`, `ExternalHeadless[Service]`, `ExternalPromptActivity`,
+      `ExternalNodeAccessActivity`, deep links (`magicv2ray://`).
+- [ ] Remote WebUI on Android: `RemoteWebServer`, `RemoteApi`, `RemoteAuth` (PBKDF2,
+      sessions, CSRF), `RemoteConfig`, `RemoteEngine`/`RemoteRootEngine`, `RemoteWebMain`,
+      `RemoteWebService`, `RemoteWebSettings`, `RemotePackages`, `RemoteProbes`,
+      `RemoteReflect`, login page + remote shims.
+- [ ] Hotspot without root: `ShizukuHotspot`, `HotspotService` (+ AIDL contract),
+      `HotspotMain`, `HotspotBinderProvider/Receiver`, ADB pairing identity
+      (`AdbBridge`, `AdbHelper`, `AdbPairActivity`, `AdbPairingService`,
+      `AdbPairReplyReceiver`, `AdbPorts`, `AdbCert`).
+- [ ] DNS/logs/update: `DnsRefresh`/`DnsRefreshMain`, `GetRealInterface`,
+      `LogExporter`, `UpdateChecker`/`UpdateJobService`, `ApkInstaller`/`ApkInstallReceiver`,
+      `GeoAssets`, `NetInfo`, `BatteryOpt`, `Terms`, `SystemUi`, `HiddenApi`,
+      `LatencyProbe`, `UsersMain`, `SystemDnsMain`/`SystemDnsServer`.
+- [ ] Android manifest/resources/strings (6 locales), launcher icons, tile service,
+      providers, AIDL → generated shim + Rust; APK packaging via `cargo xtask`/gradle
+      bridge as decided.
+
+## 6. PC edition (U2, `mv2r-desktop`)
+
+- [x] CLI flags, defaults, help (Go-`flag`-compatible), version, engine default `xray-rs`.
+- [x] Browser guard (Host/cookie/CSRF/body limits), static WebUI serving + shim injection.
+- [x] REST API routes and JSON shapes identical to `desktop/api.go` (99 tests, clippy clean).
+- [x] Engine supervisor (start/stop/restart/status/log ring, early exit, crash state),
+      config building/patching, geo seeding, subscription loop, observatory/SOCKS probes,
+      interface detection, loopback browser launch.
+- [ ] **U2b (feature gap):** native Windows WebView2 window, tray icon/menu (Start/Stop,
+      Start with Windows, Exit), single-instance mutex, autostart scheduled task, MessageBox
+      error dialogs — currently the Rust build opens the system browser on loopback instead.
+- [ ] Unix graceful stop (SIGINT before kill); conditional/range requests in static server;
+      Windows NSIS installer script reuse.
+
+## 7. Engine (`core/xray-rs`)
+
+- [ ] Submodule `core/xray-rs` = `vincentng295/xray-rust` (branch `huskydg/xhuskydg`,
+      commit `cc0eb98…`) added; binary name/output wired into helper, desktop and
+      Android packaging; `XRAY_LOCATION_ASSET` handling; integrity hash updated.
+- [ ] Feature gaps of `xray-rs` vs Go Xray-core are tracked here once verified
+      (TUN inbound, `localdns` `MV_DNS_SYSTEM_FD`, DNS purpose routing, XDrive/MASQUE/
+      Hysteria/WireGuard protocol coverage, observatory, bpf pieces).
+

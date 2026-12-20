@@ -3,18 +3,44 @@
 Read `MAP.md` first, then this file. Skill for the next session: `rust-anything` (whole-app
 workflow), plus `references/original-architecture.md` for the upstream layout.
 
-## Where the port stands (updated 2026-12-20)
+## Where the port stands (updated 2026-12-20 23:40)
 
-- Workspace: `rust/`, single Cargo workspace (see `Cargo.toml`).
+- Workspace: `rust/`, single Cargo workspace. Members now: `mv2r-core`, `mv2r-helper`,
+  `mv2r-webui`, `mv2r-desktop`.
 - Fork: `Hipuu/Magic_V2Rust` (fork of `vincentng295/Magic_V2Ray`, branch `alpha`, base `4c566da`
-  v7.1.6). Local clone: `C:\Magic_V2Rust`.
-- Upstream facts discovered during setup: upstream branch `xray-rs` (PR #27) adds a Rust core
-  submodule `core/xray-rs` -> `https://github.com/vincentng295/xray-rust` (branch
-  `huskydg/xhuskydg`), a fork of `aimalygin/xray-rust`. ADR-002 adopts it.
-- Units done: (none yet — update as gates pass).
-- Claimed: **U1 config-core** in `rust/crates/mv2r-core` (session 2026-12-20 22:05).
-- Next units after U1: U2 desktop, U5 helper-xtables, U3 helper-applets, then the rest of the
-  helper, then WebUI (WASM), then Android.
+  v7.1.6). Local clone: `C:\Magic_V2Rust`. Pushed commits: `b1e13ae` (mv2r-core first pass) and
+  later checkpoints.
+- Engine: git submodule `core/xray-rs` → `vincentng295/xray-rust` @ `cc0eb98` (branch
+  `huskydg/xhuskydg`); engine binary is `xray-rust` (package `xray-cli`). ADR-002.
+- Feature parity checklist: `rust/PARITY.md` — the user explicitly asked that the fork keep **all
+  features of the original**; update it whenever a unit lands.
+- **U1 config-core: done.** `mv2r-core` passes 1 126 Node-oracle fixtures generated from
+  browser-faithful `helper.js`; independent review findings folded in (ADR-009). `cargo test -p
+  mv2r-core` / clippy clean.
+- **U5 helper-xtables: done.** `mv2r-helper::xtables`: port of `ipt.c/.h` + traffic image helpers,
+  37 tests ported from `test_ipt/test_counters/test_fallthrough/test_traffic`, Linux backend
+  compiles for `aarch64-linux-android` (`cargo check`). `xhuskydg_helper` binary is still a
+  placeholder — applets and the rest of the service are U3/U4/U6/U7.
+- **U8a webui-helper-bridge: done.** `mv2r-webui` wraps every `helper.js` export with
+  `wasm-bindgen` (same global names, same JS argument shapes, `window.ksu` / localStorage /
+  `hostsFileText` context). `cargo check -p mv2r-webui --target wasm32-unknown-unknown` passes
+  (needs `rust/.cargo/config.toml` `getrandom_backend="wasm_js"` flag), host tests + clippy pass.
+  Still missing: wasm-bindgen CLI build step + page loader replacing `helper.js` in `index.html`.
+- **U8b settings-profiles-core: done** (inside `mv2r-core`): `settings.rs` (advSettings defaults
+  from `defaults.json`, DNS/Traffic snapshots, LAN CIDR table, base64 settings load/save) and
+  `profiles.rs` (`extractUrisFromText`, `classify_import_text`, `parseSubUserinfo`,
+  `buildNodeKey`, `parseProxyUri`, `cyrb53`, `hash_node_id`, `deduplicate_nodes`). 93 profile
+  fixtures are extracted directly from `main.js` by `rust/tools/helper-oracle.mjs`.
+- **U2 desktop: done** (`mv2r-desktop`, 99 tests, clippy clean). Default engine is `xray-rs[.exe]`
+  per ADR-002. Known parity gap → **U2b**: native Windows WebView2 window, tray menu, autostart
+  scheduled task, single-instance mutex and MessageBox dialogs are NOT ported yet; the Rust build
+  serves the WebUI on loopback and opens the system browser instead. Unix engine stop sends kill
+  rather than SIGINT. Range/conditional HTTP requests not implemented in the static server.
+- Whole workspace gate at 2026-12-21 00:00: `cargo clippy --workspace --all-targets -- -D
+  warnings` clean, `cargo test --workspace` = 150 tests pass (plus 1 doc test).
+- Next: helper applets + service core (U3/U4/U6/U7) — the biggest remaining native block;
+  wasm-bindgen page wiring + DOM modules (U9) and the Android crate (U10–U15); then `cargo xtask`
+  (U16) and U2b.
 
 ## Tools available on this machine
 

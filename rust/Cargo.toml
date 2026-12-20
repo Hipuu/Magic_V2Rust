@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/mv2r-core"]
+members = ["crates/mv2r-core", "crates/mv2r-helper", "crates/mv2r-webui", "crates/mv2r-desktop"]
 
 [workspace.package]
 version = "7.1.6"
@@ -11,13 +11,14 @@ repository = "https://github.com/Hipuu/Magic_V2Rust"
 authors = ["Magic V2Rust contributors"]
 
 [workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 indexmap = { version = "2", features = ["serde"] }
 base64 = "0.22"
 url = "2"
 regex = "1"
 fancy-regex = "0.16"
-getrandom = "0.3"
+getrandom = { version = "0.3", features = ["wasm_js"] }
 
 [profile.release]
 opt-level = "s"

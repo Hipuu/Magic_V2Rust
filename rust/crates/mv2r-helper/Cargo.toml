@@ -1,0 +1,22 @@
+[package]
+name = "mv2r-helper"
+description = "Magic V2Rust native helper: xtables engine and (in progress) daemon applets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+name = "mv2r_helper"
+path = "src/lib.rs"
+
+[[bin]]
+name = "xhuskydg_helper"
+path = "src/main.rs"
+
+[dependencies]
+
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+libc = "0.2"

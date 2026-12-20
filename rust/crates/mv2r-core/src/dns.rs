@@ -4,7 +4,7 @@
 
 use crate::util::{
     arr, as_str, get, is_false, is_true, js_to_string, js_trim, number_value, obj, or_str,
-    parse_int, sv, truthy, unwrap_ipv6,
+    parse_int_radix, sv, truthy, unwrap_ipv6,
 };
 use regex::Regex;
 use serde_json::Value;
@@ -74,7 +74,7 @@ pub fn build_dns_engine_options(settings: Option<&Value>) -> Value {
     }
     if !disable_cache && is_true(get(s, "dnsServeStale")) {
         o.insert("serveStale".into(), Value::Bool(true));
-        if let Some(ttl) = parse_int(get(s, "dnsServeExpiredTTL")) {
+        if let Some(ttl) = parse_int_radix(get(s, "dnsServeExpiredTTL"), 10) {
             if ttl > 0.0 {
                 o.insert("serveExpiredTTL".into(), number_value(ttl));
             }
@@ -258,7 +258,7 @@ pub fn build_exposed_socks_inbounds(settings: Option<&Value>, sniffing: Value) -
     if !is_true(get(s, "exposeSocks")) {
         return Vec::new();
     }
-    let Some(port) = parse_int(get(s, "exposeSocksPort")) else {
+    let Some(port) = parse_int_radix(get(s, "exposeSocksPort"), 10) else {
         return Vec::new();
     };
     if !(1024.0..=65535.0).contains(&port) {

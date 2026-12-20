@@ -1,0 +1,5 @@
+# getrandom 0.3 on wasm32-unknown-unknown needs the browser crypto backend
+# selected at compile time (used by mv2r-core's BPF flow-token generator in
+# the WebUI build).
+[target.wasm32-unknown-unknown]
+rustflags = ['--cfg', 'getrandom_backend="wasm_js"']

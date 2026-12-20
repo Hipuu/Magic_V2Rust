@@ -1,0 +1,401 @@
+{
+ "advSettings": {
+  "loglevel": "info",
+  "sniffing": true,
+  "routeOnly": false,
+  "domainStrategy": "AsIs",
+  "enableIPv6": false,
+  "enableIPv6ULA": false,
+  "queryStrategy": "UseIPv4",
+  "networkMode": 0,
+  "allowTether": true,
+  "rootEngine": "tun",
+  "bpfToken": "",
+  "shizukuShareWifi": true,
+  "shizukuShareUsb": false,
+  "shizukuShareAuto": false,
+  "bypassVpnService": true,
+  "upstreamIface": "auto",
+  "lanProxyCidrs": "",
+  "excludeApps": false,
+  "excludeAutoApply": false,
+  "mux": false,
+  "mux_connections": 8,
+  "fragment": false,
+  "fragment_packets": "tlshello",
+  "fragment_length": "50-100",
+  "fragment_interval": "10-20",
+  "mtu": 1350,
+  "exposeSocks": false,
+  "exposeSocksPort": 10808,
+  "exposeSocksAuth": false,
+  "exposeSocksUser": "",
+  "exposeSocksPass": "",
+  "dnsViaProxy": true,
+  "hijackDns": true,
+  "dnsDisableCache": false,
+  "dnsServeStale": false,
+  "dnsServeExpiredTTL": 0,
+  "dnsDisableFallback": false,
+  "dnsDisableFallbackIfMatch": false,
+  "dnsParallelQuery": false,
+  "dnsUseSystemHosts": false,
+  "dnsSystemResolveOutbound": true,
+  "dnsOutboundDomain": "localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query",
+  "localDns": false,
+  "fakeDnsLocal": false,
+  "proMode": false,
+  "foreignDns": "https://one.one.one.one/dns-query, https://dns.google/dns-query",
+  "directDns": "quic+local://223.5.5.5",
+  "directDnsDomains": "geosite:cn, geosite:private",
+  "customHosts": "",
+  "policyGroups": [],
+  "routingRules": [
+   {
+    "remarks": "block exclude apps",
+    "locked": false,
+    "domain": "",
+    "ip": "",
+    "port": "",
+    "sourceIP": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10",
+    "sourcePort": "",
+    "process": "__unknown_apps__",
+    "protocol": "",
+    "outboundTag": "block",
+    "enabled": false
+   },
+   {
+    "remarks": "代理Google",
+    "locked": false,
+    "domain": "geosite:google",
+    "ip": "",
+    "port": "",
+    "protocol": "",
+    "network": "",
+    "outboundTag": "proxy",
+    "enabled": true
+   },
+   {
+    "remarks": "Gateway Magic domain",
+    "locked": false,
+    "domain": "domain:gateway-magic.huskydg.dpdns.org",
+    "ip": "",
+    "port": "",
+    "protocol": "",
+    "network": "",
+    "outboundTag": "direct",
+    "enabled": true
+   },
+   {
+    "remarks": "Gateway Magic IP",
+    "locked": false,
+    "domain": "",
+    "ip": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1",
+    "port": "",
+    "protocol": "",
+    "network": "",
+    "outboundTag": "direct",
+    "enabled": true
+   },
+   {
+    "remarks": "绕过局域网IP",
+    "locked": false,
+    "domain": "",
+    "ip": "geoip:private",
+    "port": "",
+    "protocol": "",
+    "network": "",
+    "outboundTag": "direct",
+    "enabled": true
+   },
+   {
+    "remarks": "绕过局域网域名",
+    "locked": false,
+    "domain": "geosite:private",
+    "ip": "",
+    "port": "",
+    "protocol": "",
+    "network": "",
+    "outboundTag": "direct",
+    "enabled": true
+   },
+   {
+    "remarks": "绕过中国公共DNSIP",
+    "locked": false,
+    "domain": "",
+    "ip": "223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30",
+    "port": "",
+    "protocol": "",
+    "network": "",
+    "outboundTag": "direct",
+    "enabled": false
+   },
+   {
+    "remarks": "绕过中国公共DNS域名",
+    "locked": false,
+    "domain": "domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net",
+    "ip": "",
+    "port": "",
+    "protocol": "",
+    "network": "",
+    "outboundTag": "direct",
+    "enabled": false
+   },
+   {
+    "remarks": "绕过中国IP",
+    "locked": false,
+    "domain": "",
+    "ip": "geoip:cn",
+    "port": "",
+    "protocol": "",
+    "network": "",
+    "outboundTag": "direct",
+    "enabled": false
+   },
+   {
+    "remarks": "绕过中国域名",
+    "locked": false,
+    "domain": "geosite:cn",
+    "ip": "",
+    "port": "",
+    "protocol": "",
+    "network": "",
+    "outboundTag": "direct",
+    "enabled": false
+   },
+   {
+    "remarks": "阻断udp443",
+    "locked": false,
+    "domain": "",
+    "ip": "",
+    "port": "443",
+    "protocol": "",
+    "network": "udp",
+    "outboundTag": "block",
+    "enabled": true
+   }
+  ]
+ },
+ "dnsSettingKeys": [
+  "localDns",
+  "dnsViaProxy",
+  "hijackDns",
+  "fakeDnsLocal",
+  "foreignDns",
+  "directDns",
+  "directDnsDomains",
+  "dnsOutboundDomain",
+  "dnsSystemResolveOutbound",
+  "dnsDisableCache",
+  "dnsServeStale",
+  "dnsServeExpiredTTL",
+  "dnsDisableFallback",
+  "dnsDisableFallbackIfMatch",
+  "dnsParallelQuery",
+  "dnsUseSystemHosts"
+ ],
+ "trafficSettingKeys": [
+  "loglevel",
+  "sniffing",
+  "routeOnly",
+  "queryStrategy",
+  "dnsViaProxy",
+  "hijackDns",
+  "mux",
+  "mux_connections",
+  "fragment",
+  "fragment_packets",
+  "fragment_length",
+  "fragment_interval",
+  "mtu",
+  "exposeSocks",
+  "exposeSocksPort",
+  "exposeSocksAuth",
+  "exposeSocksUser",
+  "exposeSocksPass",
+  "localDns",
+  "fakeDnsLocal",
+  "foreignDns",
+  "directDns",
+  "directDnsDomains",
+  "dnsDisableCache",
+  "dnsServeStale",
+  "dnsServeExpiredTTL",
+  "dnsDisableFallback",
+  "dnsDisableFallbackIfMatch",
+  "dnsParallelQuery",
+  "dnsUseSystemHosts"
+ ],
+ "dnsSettingsDefaults": {
+  "localDns": false,
+  "dnsViaProxy": true,
+  "hijackDns": true,
+  "fakeDnsLocal": false,
+  "foreignDns": "https://one.one.one.one/dns-query, https://dns.google/dns-query",
+  "directDns": "quic+local://223.5.5.5",
+  "directDnsDomains": "geosite:cn, geosite:private",
+  "dnsOutboundDomain": "localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query",
+  "dnsSystemResolveOutbound": true,
+  "dnsDisableCache": false,
+  "dnsServeStale": false,
+  "dnsServeExpiredTTL": 0,
+  "dnsDisableFallback": false,
+  "dnsDisableFallbackIfMatch": false,
+  "dnsParallelQuery": false,
+  "dnsUseSystemHosts": false
+ },
+ "trafficSettingsDefaults": {
+  "loglevel": "info",
+  "sniffing": true,
+  "routeOnly": false,
+  "queryStrategy": "UseIPv4",
+  "dnsViaProxy": true,
+  "hijackDns": true,
+  "mux": false,
+  "mux_connections": 8,
+  "fragment": false,
+  "fragment_packets": "tlshello",
+  "fragment_length": "50-100",
+  "fragment_interval": "10-20",
+  "mtu": 1350,
+  "exposeSocks": false,
+  "exposeSocksPort": 10808,
+  "exposeSocksAuth": false,
+  "exposeSocksUser": "",
+  "exposeSocksPass": "",
+  "localDns": false,
+  "fakeDnsLocal": false,
+  "foreignDns": "https://one.one.one.one/dns-query, https://dns.google/dns-query",
+  "directDns": "quic+local://223.5.5.5",
+  "directDnsDomains": "geosite:cn, geosite:private",
+  "dnsDisableCache": false,
+  "dnsServeStale": false,
+  "dnsServeExpiredTTL": 0,
+  "dnsDisableFallback": false,
+  "dnsDisableFallbackIfMatch": false,
+  "dnsParallelQuery": false,
+  "dnsUseSystemHosts": false
+ },
+ "lanBypassCidrs": [
+  {
+   "cidr": "10.0.0.0/8",
+   "v": 4,
+   "name": "Private (RFC 1918)"
+  },
+  {
+   "cidr": "100.64.0.0/10",
+   "v": 4,
+   "name": "Carrier-grade NAT (RFC 6598)"
+  },
+  {
+   "cidr": "169.254.0.0/16",
+   "v": 4,
+   "name": "Link-local"
+  },
+  {
+   "cidr": "172.16.0.0/12",
+   "v": 4,
+   "name": "Private (RFC 1918)"
+  },
+  {
+   "cidr": "192.0.0.0/24",
+   "v": 4,
+   "name": "IETF protocol assignments"
+  },
+  {
+   "cidr": "192.0.2.0/24",
+   "v": 4,
+   "name": "Documentation (TEST-NET-1)"
+  },
+  {
+   "cidr": "192.88.99.0/24",
+   "v": 4,
+   "name": "6to4 relay anycast (deprecated)"
+  },
+  {
+   "cidr": "192.168.0.0/16",
+   "v": 4,
+   "name": "Private (RFC 1918)"
+  },
+  {
+   "cidr": "198.51.100.0/24",
+   "v": 4,
+   "name": "Documentation (TEST-NET-2)"
+  },
+  {
+   "cidr": "203.0.113.0/24",
+   "v": 4,
+   "name": "Documentation (TEST-NET-3)"
+  },
+  {
+   "cidr": "224.0.0.0/4",
+   "v": 4,
+   "name": "Multicast"
+  },
+  {
+   "cidr": "240.0.0.0/4",
+   "v": 4,
+   "name": "Reserved (Class E)"
+  },
+  {
+   "cidr": "255.255.255.255/32",
+   "v": 4,
+   "name": "Limited broadcast"
+  },
+  {
+   "cidr": "::ffff:0:0/96",
+   "v": 6,
+   "name": "IPv4-mapped"
+  },
+  {
+   "cidr": "64:ff9b::/96",
+   "v": 6,
+   "name": "NAT64 well-known prefix"
+  },
+  {
+   "cidr": "100::/64",
+   "v": 6,
+   "name": "Discard-only"
+  },
+  {
+   "cidr": "2001::/32",
+   "v": 6,
+   "name": "Teredo"
+  },
+  {
+   "cidr": "2001:10::/28",
+   "v": 6,
+   "name": "ORCHID (deprecated)"
+  },
+  {
+   "cidr": "2001:20::/28",
+   "v": 6,
+   "name": "ORCHIDv2"
+  },
+  {
+   "cidr": "2001:db8::/32",
+   "v": 6,
+   "name": "Documentation"
+  },
+  {
+   "cidr": "2002::/16",
+   "v": 6,
+   "name": "6to4"
+  },
+  {
+   "cidr": "fc00::/7",
+   "v": 6,
+   "name": "Unique local (ULA)"
+  },
+  {
+   "cidr": "fe80::/10",
+   "v": 6,
+   "name": "Link-local"
+  },
+  {
+   "cidr": "ff00::/8",
+   "v": 6,
+   "name": "Multicast"
+  }
+ ]
+}

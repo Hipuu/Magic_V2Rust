@@ -4,9 +4,9 @@
 
 use crate::urlq::QueryParams;
 use crate::util::{
-    arr, as_str, assign, decode_base64, decode_uri_component, get, js_to_string, js_trim,
-    number_value, obj, or_str, parse_int_str_i64, set, sv, to_number, to_number_value, truthy,
-    try_decode_base64, unwrap_ipv6,
+    arr, as_str, decode_base64, decode_uri_component, get, js_number_to_string, js_object_assign,
+    js_to_string, js_trim, number_value, obj, or_str, parse_int_str, set, sv, to_number,
+    to_number_value, truthy, try_decode_base64, unwrap_ipv6,
 };
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -60,6 +60,27 @@ fn qstr<'a>(p: &'a QueryParams, key: &str) -> Option<&'a str> {
     p.get(key).filter(|s| !s.is_empty())
 }
 
+/// JS `+u.port || <default>`: an explicit port 0 is falsy and falls back too.
+fn url_port_or(u: &Url, default: i64) -> Value {
+    match u.port() {
+        Some(p) if p != 0 => num(p as i64),
+        _ => num(default),
+    }
+}
+
+/// JS `parseInt(s) || <default>` as a number.
+fn parse_port_default(s: &str, default: f64) -> f64 {
+    match parse_int_str(s) {
+        Some(n) if n != 0.0 && !n.is_nan() => n,
+        _ => default,
+    }
+}
+
+/// `.split(',').map(h => h.trim())` keeping empty entries (h2 host lists).
+fn trimmed_list(s: &str) -> Vec<String> {
+    s.split(',').map(|x| js_trim(x).to_string()).collect()
+}
+
 fn split_values(s: &str, sep: char) -> Vec<String> {
     s.split(sep).map(|x| x.to_string()).collect()
 }
@@ -90,9 +111,7 @@ pub fn build_xdrive_settings(p: &QueryParams) -> Value {
     ]);
     if let Some(extra) = qstr(p, "extra") {
         if let Ok(parsed) = serde_json::from_str::<Value>(extra) {
-            if parsed.is_object() {
-                assign(&mut xs, &parsed);
-            }
+            js_object_assign(&mut xs, &parsed);
         }
     }
     xs
@@ -175,7 +194,10 @@ pub fn merge_final_mask(stream_settings: &mut Value, user_mask: Option<&Value>) 
             };
             if let Some(add) = qp.as_object() {
                 for (k, v) in add {
-                    q.insert(k.clone(), v.clone());
+                    // `merged[k] = ...` never creates an own "__proto__" key.
+                    if k != "__proto__" {
+                        q.insert(k.clone(), v.clone());
+                    }
                 }
             }
             merged.insert("quicParams".to_string(), Value::Object(q));
@@ -183,7 +205,7 @@ pub fn merge_final_mask(stream_settings: &mut Value, user_mask: Option<&Value>) 
     }
 
     for (k, v) in user {
-        if k != "tcp" && k != "udp" && k != "quicParams" {
+        if k != "tcp" && k != "udp" && k != "quicParams" && k != "__proto__" {
             merged.insert(k.clone(), v.clone());
         }
     }
@@ -195,12 +217,6 @@ pub fn merge_final_mask(stream_settings: &mut Value, user_mask: Option<&Value>) 
 
 fn parse_json_js_like(s: &str) -> Result<Value, String> {
     serde_json::from_str::<Value>(s).map_err(|_| "Invalid JSON".to_string())
-}
-
-fn js_decode_base64_strict_uri(s: &str) -> Result<String, String> {
-    // decodeBase64 never throws in the Node / Buffer path; the browser path can
-    // throw for malformed input, but the helper wraps it in try/catch.
-    Ok(decode_base64(s))
 }
 
 fn unescape_userinfo(s: &str) -> Result<String, String> {
@@ -327,16 +343,14 @@ fn apply_transport(
             }
             if let Some(extra) = qstr(params, "extra") {
                 if let Ok(parsed) = serde_json::from_str::<Value>(extra) {
-                    if parsed.is_object() {
-                        assign(&mut x, &parsed);
-                    }
+                    js_object_assign(&mut x, &parsed);
                 }
             }
             set(ss, "xhttpSettings", x);
         }
         "h2" | "http" => {
             let host = match qstr(params, "host") {
-                Some(h) => arr(trimmed_nonempty(h).into_iter().map(sv).collect()),
+                Some(h) => arr(trimmed_list(h).into_iter().map(sv).collect()),
                 None => arr(vec![]),
             };
             set(
@@ -531,9 +545,7 @@ fn parse_vmess(uri: &str, settings: &Value) -> Result<Value, String> {
                     other => Some(other),
                 };
                 if let Some(p) = parsed {
-                    if p.is_object() {
-                        assign(&mut x, &p);
-                    }
+                    js_object_assign(&mut x, &p);
                 }
             }
             set(&mut ss, "xhttpSettings", x);
@@ -543,7 +555,7 @@ fn parse_vmess(uri: &str, settings: &Value) -> Result<Value, String> {
                 let h = get(&c, "host")
                     .and_then(as_str)
                     .ok_or_else(|| "c.host.split is not a function".to_string())?;
-                arr(trimmed_nonempty(h).into_iter().map(sv).collect())
+                arr(trimmed_list(h).into_iter().map(sv).collect())
             } else {
                 arr(vec![])
             };
@@ -605,10 +617,7 @@ fn parse_vless_trojan(uri: &str) -> Result<Value, String> {
     let p = QueryParams::from_url(&u);
     let user = unescape_userinfo(u.username())?;
     let host = unwrap_ipv6(u.host_str().unwrap_or("")).to_string();
-    let port = match u.port() {
-        Some(pt) => num(pt as i64),
-        None => num(443),
-    };
+    let port = url_port_or(&u, 443);
     let net = qstr(&p, "type").unwrap_or("tcp").to_string();
     let sec = qstr(&p, "security").unwrap_or("none").to_string();
 
@@ -657,10 +666,14 @@ fn parse_shadowsocks(uri: &str) -> Result<Value, String> {
         let after = &uri[scheme_end.min(uri.len())..];
         let no_frag = after.split('#').next().unwrap_or("");
         let whole_payload = no_frag.split('?').next().unwrap_or("");
-        let decoded = decode_base64(whole_payload);
-        if decoded.is_empty() || !decoded.contains('@') {
+        // try { decodedWhole = decodeBase64(payload) } catch {} — a throw falls
+        // through to the "missing @" error below.
+        let decoded = decode_base64(whole_payload)
+            .ok()
+            .filter(|d| d.contains('@'));
+        let Some(decoded) = decoded else {
             return Err("Invalid Shadowsocks URI: missing @".to_string());
-        }
+        };
         decoded_whole = Some(decoded);
     }
 
@@ -677,16 +690,16 @@ fn parse_shadowsocks(uri: &str) -> Result<Value, String> {
         method = m;
         password = pw;
         ss_host = unwrap_ipv6(h).to_string();
-        ss_port = parse_int_str_i64(pt)
-            .map(|x| x as f64)
-            .filter(|x| *x != 0.0)
-            .unwrap_or(443.0);
+        ss_port = parse_port_default(pt, 443.0);
         ss_query_str = String::new();
     } else {
         let at = at_idx.unwrap_or(0);
         let raw_user_part = &uri[scheme_end..at];
-        let decoded = js_decode_base64_strict_uri(raw_user_part)?;
-        let (m, pw) = if !decoded.is_empty() && decoded.contains(':') {
+        // try { decoded = decodeBase64(rawUserPart); if (!decoded || !decoded.includes(':')) throw } catch { plain }
+        let decoded = decode_base64(raw_user_part)
+            .ok()
+            .filter(|d| !d.is_empty() && d.contains(':'));
+        let (m, pw) = if let Some(decoded) = decoded {
             let ci = decoded.find(':').unwrap_or(0);
             (decoded[..ci].to_string(), decoded[ci + 1..].to_string())
         } else {
@@ -707,10 +720,7 @@ fn parse_shadowsocks(uri: &str) -> Result<Value, String> {
         method = m;
         password = pw;
         ss_host = unwrap_ipv6(h).to_string();
-        ss_port = parse_int_str_i64(pt)
-            .map(|x| x as f64)
-            .filter(|x| *x != 0.0)
-            .unwrap_or(443.0);
+        ss_port = parse_port_default(pt, 443.0);
         ss_query_str = query.to_string();
     }
 
@@ -812,10 +822,13 @@ fn parse_shadowsocks(uri: &str) -> Result<Value, String> {
     ]))
 }
 
+/// Mirrors the original `hostPort.substring(0, lastColon)` /
+/// `hostPort.substring(lastColon + 1)` pair: with no colon, `lastColon` is
+/// -1, so the host becomes "" and the whole string is parsed as the port.
 fn split_host_port(host_port: &str) -> (&str, &str) {
     match host_port.rfind(':') {
         Some(i) => (&host_port[..i], &host_port[i + 1..]),
-        None => (host_port, ""),
+        None => ("", host_port),
     }
 }
 
@@ -845,8 +858,8 @@ fn parse_wireguard(uri: &str, settings: &Value) -> Result<Value, String> {
     if let Some(psk) = p.get_or("presharedkey", "preshared_key") {
         set(&mut peer, "preSharedKey", sv(psk));
     }
-    let mtu = match parse_int_str_i64(p.get("mtu").unwrap_or("")) {
-        Some(n) if n != 0 => num(n),
+    let mtu = match parse_int_str(p.get("mtu").unwrap_or("")) {
+        Some(n) if n != 0.0 => number_value(n),
         _ => {
             if truthy(get(settings, "mtu")) {
                 get(settings, "mtu").cloned().unwrap_or(Value::Null)
@@ -871,9 +884,9 @@ fn parse_wireguard(uri: &str, settings: &Value) -> Result<Value, String> {
             Err(_) => Value::Array(
                 reserved
                     .split(',')
-                    .map(|x| match x.trim().parse::<f64>() {
-                        Ok(n) => number_value(n),
-                        Err(_) => Value::Null,
+                    .map(|x| match crate::util::parse_js_number(x) {
+                        Some(n) => number_value(n),
+                        None => Value::Null,
                     })
                     .collect(),
             ),
@@ -892,10 +905,7 @@ fn parse_hysteria2(uri: &str) -> Result<Value, String> {
     let u = Url::parse(&to_https_uri(uri)).map_err(|_| "Invalid URL".to_string())?;
     let p = QueryParams::from_url(&u);
     let hy_host = unwrap_ipv6(u.host_str().unwrap_or("")).to_string();
-    let port = match u.port() {
-        Some(pt) => num(pt as i64),
-        None => num(443),
-    };
+    let port = url_port_or(&u, 443);
     let hy2_settings = obj(vec![
         ("version", num(2)),
         ("address", sv(hy_host.clone())),
@@ -906,10 +916,10 @@ fn parse_hysteria2(uri: &str) -> Result<Value, String> {
         ("auth", sv(decode_uri_component(u.username())?)),
     ]);
     if let Some(raw_timeout) = qstr(&p, "udpIdleTimeout") {
-        if let Some(n) = parse_int_str_i64(raw_timeout) {
-            if n != 0 {
-                let clamped = n.clamp(2, 600);
-                set(&mut hy_settings, "udpIdleTimeout", num(clamped));
+        if let Some(n) = parse_int_str(raw_timeout) {
+            if n != 0.0 && !n.is_nan() {
+                let clamped = n.clamp(2.0, 600.0);
+                set(&mut hy_settings, "udpIdleTimeout", number_value(clamped));
             }
         }
     }
@@ -994,18 +1004,22 @@ fn parse_hysteria2(uri: &str) -> Result<Value, String> {
     {
         let mut settings = obj(vec![]);
         if obfs_type == "gecko" {
-            let min_p = match parse_int_str_i64(p.get("minPacketSize").unwrap_or("")) {
-                Some(n) if n != 0 => n,
-                _ => 512,
+            let min_p = match parse_int_str(p.get("minPacketSize").unwrap_or("")) {
+                Some(n) if n != 0.0 && !n.is_nan() => n,
+                _ => 512.0,
             };
-            let max_p = match parse_int_str_i64(p.get("maxPacketSize").unwrap_or("")) {
-                Some(n) if n != 0 => n,
-                _ => 1200,
+            let max_p = match parse_int_str(p.get("maxPacketSize").unwrap_or("")) {
+                Some(n) if n != 0.0 && !n.is_nan() => n,
+                _ => 1200.0,
             };
             set(
                 &mut settings,
                 "packetSize",
-                sv(format!("{}-{}", min_p.min(max_p), min_p.max(max_p))),
+                sv(format!(
+                    "{}-{}",
+                    js_number_to_string(min_p.min(max_p)),
+                    js_number_to_string(min_p.max(max_p))
+                )),
             );
         }
         set(&mut settings, "password", sv(obfs_password));
@@ -1015,16 +1029,17 @@ fn parse_hysteria2(uri: &str) -> Result<Value, String> {
         ]));
     }
     if let Some(mport) = qstr(&p, "mport") {
-        let interval = match parse_int_str_i64(p.get("hopInterval").unwrap_or("")) {
-            Some(n) if n != 0 => n,
-            _ => 30,
+        // String(parseInt(hopInterval) || 30)
+        let interval = match parse_int_str(p.get("hopInterval").unwrap_or("")) {
+            Some(n) if n != 0.0 && !n.is_nan() => js_number_to_string(n),
+            _ => "30".to_string(),
         };
         hy_udp.push(obj(vec![
             ("type", sv("udphop")),
             (
                 "settings",
                 obj(vec![
-                    ("interval", sv(interval.to_string())),
+                    ("interval", sv(interval)),
                     ("mode", sv("intervallocal,intervalremote")),
                     ("remotePorts", sv(mport)),
                 ]),
@@ -1050,10 +1065,7 @@ fn parse_masque(uri: &str) -> Result<Value, String> {
     let u = Url::parse(&to_https_uri(uri)).map_err(|_| "Invalid URL".to_string())?;
     let p = QueryParams::from_url(&u);
     let mq_host = unwrap_ipv6(u.host_str().unwrap_or("")).to_string();
-    let port = match u.port() {
-        Some(pt) => num(pt as i64),
-        None => num(443),
-    };
+    let port = url_port_or(&u, 443);
     let mut mq_settings = obj(vec![("address", sv(mq_host.clone())), ("port", port)]);
     let mq_dns = trimmed_nonempty(p.get("dns").unwrap_or(""));
     if !mq_dns.is_empty() {
@@ -1158,13 +1170,7 @@ fn parse_socks(uri: &str) -> Result<Value, String> {
     let u = Url::parse(&to_https_uri(uri)).map_err(|_| "Invalid URL".to_string())?;
     let mut server = obj(vec![
         ("address", sv(unwrap_ipv6(u.host_str().unwrap_or("")))),
-        (
-            "port",
-            match u.port() {
-                Some(pt) => num(pt as i64),
-                None => num(443),
-            },
-        ),
+        ("port", url_port_or(&u, 443)),
     ]);
     if !u.username().is_empty() {
         let user = decode_uri_component(u.username())?;
@@ -1190,10 +1196,7 @@ fn parse_http(uri: &str) -> Result<Value, String> {
     let u = Url::parse(uri).map_err(|_| "Invalid URL".to_string())?;
     let is_https = u.scheme() == "https";
     let host = unwrap_ipv6(u.host_str().unwrap_or("")).to_string();
-    let port = match u.port() {
-        Some(pt) => num(pt as i64),
-        None => num(if is_https { 443 } else { 80 }),
-    };
+    let port = url_port_or(&u, if is_https { 443 } else { 80 });
     let mut server = obj(vec![("address", sv(host.clone())), ("port", port)]);
     if !u.username().is_empty() {
         let user = decode_uri_component(u.username())?;
