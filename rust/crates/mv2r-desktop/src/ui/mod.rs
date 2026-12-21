@@ -27,12 +27,13 @@ pub use other::run_native;
 pub use windows::run_native;
 
 pub const APP_TITLE: &str = "Magic V2Ray";
-pub const APP_SCHEME: &str = "mv2r";
-/// Custom-protocol URL loaded by the WebView on Windows. wry maps
-/// `mv2r://localhost/...` to `https://mv2r.localhost/...` on WebView2 and
-/// reroutes it in-process, so no UI TCP port is opened (Go used the fake
-/// origin `https://magicv2ray.invalid/` the same way).
-pub const APP_URL: &str = "mv2r://localhost/index.html";
+pub const APP_SCHEME: &str = "magicv2ray";
+/// Custom-protocol URL loaded by the WebView on Windows. With
+/// `with_https_scheme(true)`, wry maps `magicv2ray://invalid/...` to
+/// `https://magicv2ray.invalid/...` on WebView2 and reroutes it in-process, so
+/// no UI TCP port is opened and the page origin is exactly Go's fake origin
+/// `https://magicv2ray.invalid/` (`.invalid` can never resolve on a network).
+pub const APP_URL: &str = "magicv2ray://invalid/index.html";
 pub const MUTEX_NAME: &str = "Local\\MagicV2RayPC";
 pub const WEBVIEW2_DOWNLOAD_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 pub const WEBVIEW2_REQUIRED_MESSAGE: &str =
@@ -175,6 +176,18 @@ mod tests {
             select_mode(&parsed(&["-port", "8970"]), false),
             RunMode::Loopback
         );
+    }
+
+    #[test]
+    fn webview_origin_matches_go_magicv2ray_invalid() {
+        // wry's WebView2 https workaround turns `<scheme>://<host>/...` into
+        // `https://<scheme>.<host>/...`; assert that equals Go's appOrigin.
+        assert_eq!(APP_SCHEME, "magicv2ray");
+        assert_eq!(APP_URL, "magicv2ray://invalid/index.html");
+        let after_scheme = APP_URL.split_once("://").unwrap().1;
+        let (authority, _) = after_scheme.split_once('/').unwrap();
+        let origin = format!("https://{}.{}", APP_SCHEME, authority);
+        assert_eq!(origin, "https://magicv2ray.invalid");
     }
 
     #[test]

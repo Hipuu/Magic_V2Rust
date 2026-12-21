@@ -177,7 +177,13 @@ impl Engine {
         cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+        let mut child = cmd.spawn().map_err(|e| {
+            format!(
+                "cannot start engine {}: {e} (build it with `cargo run -p xtask -- desktop` \
+                 or pass -xray <path>)",
+                self.paths.xray_bin.display()
+            )
+        })?;
 
         let out_task = child
             .stdout
@@ -304,8 +310,7 @@ async fn run_supervisor(
         }
         tokio::select! {
             _ = &mut cancel_rx => {
-                let _ = child.start_kill();
-                let _ = child.wait().await;
+                stop_child(&mut child, XRAY_STOP_WAIT).await;
                 break;
             }
             _ = tokio::time::sleep(CHILD_POLL_INTERVAL) => {}
@@ -329,6 +334,44 @@ async fn run_supervisor(
         inner.exit_seq = inner.exit_seq.saturating_add(1);
     }
     exit_tx.send_modify(|v| *v = v.saturating_add(1));
+}
+
+/// Stops a child process the way Go's `core.stop()` does: on Unix send SIGINT
+/// (`os.Interrupt`) so the engine can undo routes/DNS, wait up to `grace` for
+/// it to exit, then kill it; on Windows `os.Interrupt` cannot be delivered to
+/// a detached process (Go's Signal fails and falls back to Kill), so kill
+/// immediately. On Unix a failed SIGINT also falls back to kill right away.
+async fn stop_child(child: &mut tokio::process::Child, grace: Duration) {
+    #[cfg(unix)]
+    {
+        let signaled = match child.id() {
+            Some(pid) => {
+                // SAFETY: `pid` is the live child process this supervisor
+                // spawned; kill(2) with SIGINT has no memory-safety
+                // preconditions and errors (ESRCH) are handled by the fallback.
+                unsafe { libc::kill(pid as libc::pid_t, libc::SIGINT) == 0 }
+            }
+            None => false,
+        };
+        if signaled {
+            let deadline = tokio::time::Instant::now() + grace;
+            loop {
+                match child.try_wait() {
+                    Ok(Some(_)) => return,
+                    Ok(None) => {}
+                    Err(_) => break,
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    break;
+                }
+                tokio::time::sleep(CHILD_POLL_INTERVAL).await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = grace;
+    let _ = child.start_kill();
+    let _ = child.wait().await;
 }
 
 fn spawn_reader<R: AsyncRead + Unpin + Send + 'static>(
@@ -851,5 +894,32 @@ mod tests {
             String::from_utf8(bind_outbounds(br#"{"outbounds":[],"z":1,"a":2}"#, "eth0")).unwrap(),
             r#"{"a":2,"outbounds":[],"z":1}"#
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stop_child_uses_sigint_before_kill() {
+        let mut cmd = tokio::process::Command::new("sh");
+        cmd.args(["-c", "trap 'exit 0' INT; while true; do sleep 0.05; done"]);
+        let mut child = cmd.spawn().unwrap();
+        let started = tokio::time::Instant::now();
+        stop_child(&mut child, Duration::from_secs(5)).await;
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "SIGINT should stop a cooperative child quickly"
+        );
+        assert!(matches!(child.try_wait(), Ok(Some(_))));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stop_child_kills_after_grace_when_sigint_is_ignored() {
+        let mut cmd = tokio::process::Command::new("sh");
+        cmd.args(["-c", "trap '' INT; while true; do sleep 0.05; done"]);
+        let mut child = cmd.spawn().unwrap();
+        let started = tokio::time::Instant::now();
+        stop_child(&mut child, Duration::from_millis(150)).await;
+        assert!(started.elapsed() >= Duration::from_millis(120));
+        assert!(matches!(child.try_wait(), Ok(Some(_))));
     }
 }

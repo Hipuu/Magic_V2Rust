@@ -7,7 +7,7 @@ use mv2r_desktop::cli::{self, CliAction, Options};
 use mv2r_desktop::engine::{start_by_user, Engine};
 use mv2r_desktop::geo::seed_geo;
 use mv2r_desktop::net::{open_browser, physical_iface};
-use mv2r_desktop::paths::{rand_hex, Paths};
+use mv2r_desktop::paths::{rand_hex, validate_webroot, Paths};
 use mv2r_desktop::server::{guarded_router, AppState};
 use mv2r_desktop::subupdate::sub_loop;
 use mv2r_desktop::ui::{self, NativeOptions, RunMode};
@@ -47,15 +47,19 @@ fn main() {
 }
 
 fn run(opts: Options, mode: RunMode) -> Result<(), String> {
-    let geo_dir = opts.data_dir.join("location_assets");
-    create_dir_all_mode(&geo_dir, 0o700).map_err(|e| e.to_string())?;
-    let csrf = rand_hex()?;
-    let token = rand_hex()?;
     let paths = Paths::new(
         opts.webroot.clone(),
         opts.data_dir.clone(),
         opts.xray_bin.clone(),
     );
+    // Fail with actionable guidance (MessageBox in the native Windows UI,
+    // stderr elsewhere) before opening a WebView that would show a blank page
+    // or a 500 error because the webroot or its WASM bundle is missing.
+    validate_webroot(&paths.webroot)?;
+    let geo_dir = paths.geo_dir();
+    create_dir_all_mode(&geo_dir, 0o700).map_err(|e| e.to_string())?;
+    let csrf = rand_hex()?;
+    let token = rand_hex()?;
     seed_geo(&paths);
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

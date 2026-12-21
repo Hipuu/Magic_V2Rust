@@ -127,7 +127,9 @@ async fn engine_spawn_failure_keeps_state_and_updates_iface() {
 
     std::fs::write(env.paths.config_v3(), valid_tun_config()).unwrap();
     let err = engine.start().await.unwrap_err();
-    assert!(!err.is_empty());
+    assert!(err.contains("cannot start engine"), "{err}");
+    assert!(err.contains("xray-rs"), "{err}");
+    assert!(err.contains("xtask"), "{err}");
     // State stays stopped when spawn fails, but iface was already noted.
     assert_eq!(engine.status(), State::Stopped);
     assert_eq!(engine.physical(), "eth7");

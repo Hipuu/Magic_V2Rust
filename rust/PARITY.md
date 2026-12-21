@@ -238,9 +238,14 @@ decision because the original relies on a non-Rust third-party binary.
       `ui.palette` dynamic colors; root `app_process` apps/icon via system Context; root
       shell pooling (3 persistent `su` shells); `hotspot.info`/Shizuku reflective state with
       honest failures. 353 mv2r-android + 53 xtask tests, clippy + Linux-Android checks
-      clean. Remaining: Shizuku API/UserService binding, libadb pairing protocol,
-      NsdManager/tethering reflection (hotspot TUN fd still null), root-mode engine start
-      CLI mismatch (below), device pass of root mode.
+      clean. Batch 5: 30-class generated shim with manual Shizuku binder client
+      (`ShizukuProviderBridge`/`ShizukuBridge`, manifest permission/provider), full reference
+      `HotspotService` + `HotspotMain` + `HotspotBinderProvider/Receiver` + `HotspotBridge`,
+      hotspot bridge startup/poller/teardown in Rust+shim (354 mv2r-android + 60 xtask
+      tests; x86_64 APK 19.4 MiB; emulator: HotspotMain loads as root and delivers its
+      binder, Shizuku provider reachable without server). Remaining: live Shizuku/tethering
+      device test, ADB wireless-debugging pairing intentionally unimplemented (honest
+      screen), root-mode engine CLI mismatch (below).
 - [ ] `MainActivity` full UI: welcome/setup screens, Terms, native UI screens (ADB pair,
       external prompt/access actions, theme/insets) — current shim shows a WebView with the
       asset-loaded webroot; prompt screens are minimal info + Close.
@@ -280,13 +285,19 @@ decision because the original relies on a non-Rust third-party binary.
       fetch backend (request planning ported in `http_bridge`), `RemotePackages` list/icon
       rules ported (bitmap encoding open), APK-zip `AssetSource`, login page + remote JS
       shims as Rust/WASM.
-- [~] Hotspot without root: `AdbCert` DER/X.509 self-signed cert builder (RSA SHA256),
-      `AdbPorts`/pairing polling + reply helpers, `ShizukuHotspot`/`HotspotService` pure
-      protocol (info/state JSON, start-failure ordering, parseOptions, compat/status JSON,
-      `/proc/net/dev` counters, log ring, TUN spec, poller/teardown decisions) ported with
-      tests; service/AIDL Binder plumbing, tethering/TestNetworkManager calls, NsdManager,
-      libadb streams, `AdbBridge`/`AdbPairActivity`/`AdbPairingService` glue, `HotspotMain`,
-      `HotspotBinderProvider/Receiver` open.
+- [~] Hotspot without root (batch 5): `AdbCert` DER/X.509 + RSA signer, `AdbPorts`/pairing
+      polling helpers, `ShizukuHotspot`/`HotspotService` pure protocol, manual Shizuku binder
+      client in the generated shim (no Shizuku library: `ShizukuProviderBridge` provider,
+      `attachApplication` v13/v11, `IShizukuApplication`, getVersion/getUid/checkPermission/
+      requestPermission/addUserService/removeUserService, real `shizuku.state`/`uid`,
+      permission flow), full reference `HotspotService` (TestNetworkManager/tethering) +
+      `HotspotMain` (`app_process` launcher, root & Shizuku UserService nonce hand-over),
+      `HotspotBinderProvider/Receiver`, hotspot bridge startup (`config.hotspot.json`,
+      TUN fd hand-over to helper `vpnrun`, log pump, 3 s poller, helper-loss teardown),
+      honest `adb_connect_failed` when Shizuku/root unavailable. 354 mv2r-android tests.
+      Remaining: not exercised against a live Shizuku server or a tethering-capable device;
+      ADB Wireless-debugging pairing protocol (mDNS + TLS-PSK/SPAKE2 + ADB auth/streams) is
+      intentionally unimplemented — pairing screen says so; hotspot requires Shizuku or root.
 - [~] DNS/logs/update: `DnsRefresh`, `GetRealInterface` scoring, `LogExporter` text/redaction
       builders, `UpdateChecker` parsing/decision logic, `NetInfo`, `LatencyProbe`,
       `GeoAssets` validation, `ApkInstaller` entry state machine/mirror/package-signer
@@ -339,12 +350,25 @@ decision because the original relies on a non-Rust third-party binary.
       single-instance mutex + window restore, Go-exact scheduled-task autostart, WebView2
       runtime check, MessageBox dialogs, `-tray` hidden start + autoconnect marker.
       Manual smoke test passed (window, tray, no listening UI port, second instance restores).
-- [ ] Minor U2b deviations to revisit: WebView origin `https://mv2r.localhost/` vs Go's
-      `https://magicv2ray.invalid/`; WM_ENDSESSION exits without explicit engine stop;
-      scheduled-task registration only unit-tested (not run against Task Scheduler); window
-      size logical vs physical pixels.
-- [ ] Unix graceful stop (SIGINT before kill); conditional/range requests in static server;
-      Windows NSIS installer script reuse.
+- [x] U2b parity items closed: WebView origin is Go's `https://magicv2ray.invalid/`
+      (`magicv2ray://invalid/index.html` via wry), WM_ENDSESSION stops the engine before exit,
+      physical 1100×800 window, scheduled-task registration verified live against Windows
+      Task Scheduler (ignored test, passed), Unix SIGINT-before-kill graceful engine stop,
+      conditional/range static requests (304/206/multipart/416/If-Range), startup webroot
+      validation (`index.html`, `loader.js`, `pkg/` wasm bundle) with actionable errors,
+      engine spawn errors name the path/flag; crate README.
+- [x] PC packaging in Rust: `cargo xtask desktop [--release|--debug] [--skip-engine]
+      [--skip-webui] [--zip] [--rebuild-engine]` builds the desktop app + host `xray-rust`
+      (reusing cached engine; `--skip-engine` or build failure packages without it with a
+      hint), stages the webroot incl. `pkg/`, geo `.dat`, licenses/README and both engine
+      names (`xray-rust.exe` + `xray-rs.exe` alias) into
+      `rust/dist/magic_v2rust-pc-<triple>/` (+ `.zip`). Debug package built: 267 files,
+      ~40 MB zip, smoke-checked `--version/--help` and engine `config contract`. 145 desktop
+      tests + 60 xtask tests. Remaining: NSIS installer for the Rust layout, `wintun.dll`
+      staging/release package (only debug engine package built here).
+- [~] Engine host build currently needs the `xray-rs` fork fix for a Windows-only dead-code
+      lint (`tun_fd.rs` `MAX_IP_PACKET_SIZE` under `-Dwarnings`); being fixed in the engine
+      compatibility session.
 
 ## 7. Engine (`core/xray-rs`)
 

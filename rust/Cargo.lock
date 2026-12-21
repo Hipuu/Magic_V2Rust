@@ -2203,6 +2203,7 @@ dependencies = [
  "hyper-util",
  "ico",
  "if-addrs",
+ "libc",
  "md-5",
  "percent-encoding",
  "reqwest",

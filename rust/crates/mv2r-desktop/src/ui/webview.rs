@@ -120,7 +120,7 @@ mod tests {
     #[tokio::test]
     async fn get_index_serves_injected_page_with_no_store() {
         let (_dir, state) = test_state();
-        let res = serve_request(&state, CSRF, get("mv2r://localhost/index.html")).await;
+        let res = serve_request(&state, CSRF, get("magicv2ray://invalid/index.html")).await;
         assert_eq!(res.status(), 200);
         assert_eq!(
             res.headers().get(header::CACHE_CONTROL).unwrap(),
@@ -138,7 +138,7 @@ mod tests {
     #[tokio::test]
     async fn get_api_session_works_without_csrf() {
         let (_dir, state) = test_state();
-        let res = serve_request(&state, CSRF, get("mv2r://localhost/api/session")).await;
+        let res = serve_request(&state, CSRF, get("magicv2ray://invalid/api/session")).await;
         assert_eq!(res.status(), 200);
         assert_eq!(
             res.headers().get(header::CONTENT_TYPE).unwrap(),
@@ -154,7 +154,7 @@ mod tests {
         // POST without header.
         let req = Request::builder()
             .method("POST")
-            .uri("mv2r://localhost/api/proxy/stop")
+            .uri("magicv2ray://invalid/api/proxy/stop")
             .body(Vec::new())
             .unwrap();
         let res = serve_request(&state, CSRF, req).await;
@@ -169,7 +169,7 @@ mod tests {
         // Wrong header value.
         let req = Request::builder()
             .method("POST")
-            .uri("mv2r://localhost/api/proxy/stop")
+            .uri("magicv2ray://invalid/api/proxy/stop")
             .header("X-MV-CSRF", "wrong")
             .body(Vec::new())
             .unwrap();
@@ -180,7 +180,7 @@ mod tests {
         // HEAD is not GET in Go's check, so it also needs the CSRF header.
         let req = Request::builder()
             .method("HEAD")
-            .uri("mv2r://localhost/index.html")
+            .uri("magicv2ray://invalid/index.html")
             .body(Vec::new())
             .unwrap();
         assert_eq!(serve_request(&state, CSRF, req).await.status(), 403);
@@ -191,7 +191,7 @@ mod tests {
         let (_dir, state) = test_state();
         let req = Request::builder()
             .method("POST")
-            .uri("mv2r://localhost/api/proxy/stop")
+            .uri("magicv2ray://invalid/api/proxy/stop")
             .header("Content-Type", "application/json")
             .header("X-MV-CSRF", CSRF)
             .body(b"{}".to_vec())
@@ -226,7 +226,7 @@ mod tests {
         body.extend_from_slice(br#"{"content":"x"}"#);
         let req = Request::builder()
             .method("PUT")
-            .uri("mv2r://localhost/api/files/settings")
+            .uri("magicv2ray://invalid/api/files/settings")
             .header("X-MV-CSRF", CSRF)
             .body(body)
             .unwrap();
@@ -241,7 +241,7 @@ mod tests {
         body.extend_from_slice(br#"{"content":"x"}"#);
         let req = Request::builder()
             .method("PUT")
-            .uri("mv2r://localhost/api/files/settings")
+            .uri("magicv2ray://invalid/api/files/settings")
             .header("X-MV-CSRF", CSRF)
             .body(body)
             .unwrap();

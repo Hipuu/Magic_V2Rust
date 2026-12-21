@@ -24,14 +24,24 @@ impl CommandSpec {
     }
 }
 
+/// `autostartOn`: `schtasks /query /tn <task>` succeeds when the task exists.
+pub fn query_command_for(task: &str) -> CommandSpec {
+    CommandSpec::new("schtasks", &["/query", "/tn", task])
+}
+
+/// `setAutostart(false)`: `schtasks /delete /tn <task> /f`.
+pub fn disable_command_for(task: &str) -> CommandSpec {
+    CommandSpec::new("schtasks", &["/delete", "/tn", task, "/f"])
+}
+
 /// `autostartOn`: `schtasks /query /tn MagicV2Ray` succeeds when the task exists.
 pub fn query_command() -> CommandSpec {
-    CommandSpec::new("schtasks", &["/query", "/tn", TASK_NAME])
+    query_command_for(TASK_NAME)
 }
 
 /// `setAutostart(false)`: `schtasks /delete /tn MagicV2Ray /f`.
 pub fn disable_command() -> CommandSpec {
-    CommandSpec::new("schtasks", &["/delete", "/tn", TASK_NAME, "/f"])
+    disable_command_for(TASK_NAME)
 }
 
 /// PowerShell single-quoted string escaping (Go: `strings.ReplaceAll(exe, "'", "''")`).
@@ -39,26 +49,39 @@ pub fn ps_quote(s: &str) -> String {
     s.replace('\'', "''")
 }
 
-/// The PowerShell script run by `setAutostart(true)`, matching Go's
-/// `tray_windows.go` string byte for byte.
-pub fn enable_script(exe: &Path) -> String {
+/// The PowerShell registration script for a named task. `enable_script` uses
+/// the fixed `MagicV2Ray` name and matches Go's `tray_windows.go` string byte
+/// for byte; the named form lets tests exercise registration safely.
+pub fn enable_script_for(task: &str, exe: &Path) -> String {
     let exe = ps_quote(&exe.to_string_lossy());
+    let task = ps_quote(task);
     format!(
-        r#"$ErrorActionPreference='Stop'; $u="$env:USERDOMAIN\$env:USERNAME"; Register-ScheduledTask -Force -TaskName '{TASK_NAME}' -Action (New-ScheduledTaskAction -Execute '{exe}' -Argument '-tray') -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $u) -Principal (New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest) -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0)"#
+        r#"$ErrorActionPreference='Stop'; $u="$env:USERDOMAIN\$env:USERNAME"; Register-ScheduledTask -Force -TaskName '{task}' -Action (New-ScheduledTaskAction -Execute '{exe}' -Argument '-tray') -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $u) -Principal (New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest) -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0)"#
     )
 }
 
+/// The PowerShell script run by `setAutostart(true)`, matching Go's
+/// `tray_windows.go` string byte for byte.
+pub fn enable_script(exe: &Path) -> String {
+    enable_script_for(TASK_NAME, exe)
+}
+
 /// `setAutostart(true)`: `powershell -NoProfile -NonInteractive -Command <script>`.
-pub fn enable_command(exe: &Path) -> CommandSpec {
+pub fn enable_command_for(task: &str, exe: &Path) -> CommandSpec {
     CommandSpec {
         program: "powershell",
         args: vec![
             "-NoProfile".to_string(),
             "-NonInteractive".to_string(),
             "-Command".to_string(),
-            enable_script(exe),
+            enable_script_for(task, exe),
         ],
     }
+}
+
+/// `setAutostart(true)` for the production task name.
+pub fn enable_command(exe: &Path) -> CommandSpec {
+    enable_command_for(TASK_NAME, exe)
 }
 
 /// Go's message in `setAutostart` when the command fails.
@@ -181,5 +204,33 @@ mod tests {
             startup_task_error("exit status 1"),
             "Could not change the startup task: exit status 1"
         );
+    }
+
+    /// Live Task Scheduler registration test. Ignored by default because it
+    /// creates (and immediately removes) a real per-user scheduled task; run
+    /// with:
+    ///   cargo test -p mv2r-desktop autostart::tests::scheduled_task_registration_roundtrip -- --ignored
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "registers and deletes a real scheduled task"]
+    fn scheduled_task_registration_roundtrip() {
+        let task = format!("MagicV2RustTest-{}", std::process::id());
+        let exe = std::env::current_exe().unwrap();
+        struct Cleanup(String);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = run_hidden(&disable_command_for(&self.0));
+            }
+        }
+        let _cleanup = Cleanup(task.clone());
+        // The unique task must not exist before the test starts.
+        assert!(run_hidden(&query_command_for(&task)).is_err());
+        run_hidden(&enable_command_for(&task, &exe)).expect("Register-ScheduledTask failed");
+        assert!(
+            run_hidden(&query_command_for(&task)).is_ok(),
+            "registered task is not visible to schtasks /query"
+        );
+        run_hidden(&disable_command_for(&task)).expect("schtasks /delete failed");
+        assert!(run_hidden(&query_command_for(&task)).is_err());
     }
 }

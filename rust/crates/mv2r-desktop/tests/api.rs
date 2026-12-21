@@ -1,6 +1,7 @@
 mod common;
 
 use axum::body::Body;
+use axum::http::Request;
 use common::*;
 use mv2r_desktop::engine::EngineOptions;
 use mv2r_desktop::util::{b64_std_encode, write_file_mode};
@@ -1065,4 +1066,156 @@ async fn config_building_uses_settings_and_writes_private_run_file() {
     assert_eq!(run["inbounds"][0]["settings"]["mtu"], 1350);
     // The marker is written only after a successful start() (early exit -> no marker).
     assert!(!env.paths.marker().exists());
+}
+
+#[tokio::test]
+async fn static_wasm_mime_range_and_conditional_requests() {
+    let env = TestEnv::new();
+    let webroot = env.webroot();
+    std::fs::write(webroot.join("data.txt"), "0123456789").unwrap();
+    std::fs::create_dir_all(webroot.join("pkg")).unwrap();
+    std::fs::write(
+        webroot.join("pkg").join("mv2r-webui_bg.wasm"),
+        b"\0asm\x01\0\0\0",
+    )
+    .unwrap();
+    std::fs::write(webroot.join("pkg").join("mv2r-webui.js"), "export {};").unwrap();
+    let router = env.app_router();
+
+    // The post-cut-over bundle is served with web MIME types.
+    let r = send(&router, request("GET", "/pkg/mv2r-webui_bg.wasm")).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("application/wasm")
+    );
+    assert_eq!(r.bytes, b"\0asm\x01\0\0\0");
+    let r = send(&router, request("GET", "/pkg/mv2r-webui.js")).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("text/javascript; charset=utf-8")
+    );
+
+    let data_req = |method: &str, headers: &[(&str, &str)]| {
+        let mut b = Request::builder().method(method).uri("/data.txt");
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        b.body(Body::empty()).unwrap()
+    };
+
+    // Full response advertises byte ranges and Last-Modified.
+    let full = send(&router, request("GET", "/data.txt")).await;
+    assert_eq!(full.status, 200);
+    assert_eq!(full.header("accept-ranges").as_deref(), Some("bytes"));
+    assert_eq!(full.text, "0123456789");
+    let lm = full.header("last-modified").expect("last-modified");
+
+    // Single, suffix and open-ended ranges.
+    for (spec, range, body) in [
+        ("bytes=2-5", "bytes 2-5/10", "2345"),
+        ("bytes=-3", "bytes 7-9/10", "789"),
+        ("bytes=7-", "bytes 7-9/10", "789"),
+        ("bytes=0-99", "bytes 0-9/10", "0123456789"),
+    ] {
+        let r = send(&router, data_req("GET", &[("range", spec)])).await;
+        assert_eq!(r.status, 206, "{spec}");
+        assert_eq!(r.header("content-range").as_deref(), Some(range), "{spec}");
+        assert_eq!(r.header("accept-ranges").as_deref(), Some("bytes"));
+        assert_eq!(r.header("last-modified").as_deref(), Some(lm.as_str()));
+        assert_eq!(r.text, body, "{spec}");
+    }
+
+    // Multiple ranges become multipart/byteranges.
+    let r = send(&router, data_req("GET", &[("range", "bytes=0-1,8-9")])).await;
+    assert_eq!(r.status, 206);
+    let ctype = r.header("content-type").unwrap();
+    assert!(
+        ctype.starts_with("multipart/byteranges; boundary="),
+        "{ctype}"
+    );
+    assert!(
+        r.text.contains("Content-Range: bytes 0-1/10\r\n\r\n01"),
+        "{}",
+        r.text
+    );
+    assert!(
+        r.text.contains("Content-Range: bytes 8-9/10\r\n\r\n89"),
+        "{}",
+        r.text
+    );
+    assert!(r.text.starts_with("--"), "{}", r.text);
+    assert!(r.text.ends_with("--\r\n"), "{}", r.text);
+
+    // Unsatisfiable/invalid ranges are 416 with Content-Range: bytes */size.
+    for spec in ["bytes=20-", "bytes=5-2", "bytes=x-y"] {
+        let r = send(&router, data_req("GET", &[("range", spec)])).await;
+        assert_eq!(r.status, 416, "{spec}");
+        assert_eq!(r.header("content-range").as_deref(), Some("bytes */10"));
+        assert_eq!(r.text, "invalid range\n");
+        assert_eq!(
+            r.header("content-type").as_deref(),
+            Some("text/plain; charset=utf-8")
+        );
+    }
+
+    // HEAD with Range keeps the 206 headers but has no body.
+    let r = send(&router, data_req("HEAD", &[("range", "bytes=2-5")])).await;
+    assert_eq!(r.status, 206);
+    assert_eq!(r.header("content-range").as_deref(), Some("bytes 2-5/10"));
+    assert_eq!(r.header("content-length").as_deref(), Some("4"));
+    assert_eq!(r.text, "");
+
+    // If-Modified-Since: same/newer date -> 304 without body/type/length.
+    let r = send(
+        &router,
+        data_req("GET", &[("if-modified-since", lm.as_str())]),
+    )
+    .await;
+    assert_eq!(r.status, 304);
+    assert_eq!(r.text, "");
+    assert_eq!(r.header("last-modified").as_deref(), Some(lm.as_str()));
+    assert!(r.header("content-type").is_none(), "{:?}", r.headers);
+    // Go's writeNotModified drops Content-Length; axum's router adds `0` from
+    // the empty body's exact size hint, which is harmless (body is empty).
+    assert!(
+        matches!(r.header("content-length").as_deref(), None | Some("0")),
+        "{:?}",
+        r.headers
+    );
+    // Older date -> full 200.
+    let r = send(
+        &router,
+        data_req(
+            "GET",
+            &[("if-modified-since", "Thu, 01 Jan 1970 00:00:00 GMT")],
+        ),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.text, "0123456789");
+
+    // If-Range: matching date honors the range, mismatch returns the full file.
+    let r = send(
+        &router,
+        data_req("GET", &[("range", "bytes=2-5"), ("if-range", lm.as_str())]),
+    )
+    .await;
+    assert_eq!(r.status, 206);
+    assert_eq!(r.text, "2345");
+    let r = send(
+        &router,
+        data_req(
+            "GET",
+            &[
+                ("range", "bytes=2-5"),
+                ("if-range", "Thu, 01 Jan 1970 00:00:00 GMT"),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.text, "0123456789");
+    assert!(r.header("content-range").is_none());
 }

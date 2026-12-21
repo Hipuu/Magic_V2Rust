@@ -135,6 +135,48 @@ pub fn default_xray_bin() -> PathBuf {
     default_base_dir().join(default_xray_name())
 }
 
+/// Files the WebUI needs to boot after the WASM cut-over: `index.html` loads
+/// `loader.js` as a module, which imports the JS glue and the WebAssembly
+/// bundle from `pkg/`.
+pub const REQUIRED_WEBUI_FILES: &[&str] = &[
+    "index.html",
+    "loader.js",
+    "pkg/mv2r-webui.js",
+    "pkg/mv2r-webui_bg.wasm",
+];
+
+/// Checks that `webroot` contains the files needed to load the WebUI. Missing
+/// files return a user-facing message with instructions (shown in a MessageBox
+/// by the native Windows UI and on stderr otherwise) instead of letting the
+/// WebView open a blank/500 window.
+pub fn validate_webroot(webroot: &Path) -> Result<(), String> {
+    if !webroot.is_dir() {
+        return Err(format!(
+            "WebUI directory not found: {}\n\n\
+             Run `cargo run -p xtask -- desktop` to build the portable PC package, \
+             or pass `-webroot <dir>` pointing at a complete webroot (index.html, \
+             loader.js and pkg/mv2r-webui.js + pkg/mv2r-webui_bg.wasm).",
+            webroot.display()
+        ));
+    }
+    let missing: Vec<&str> = REQUIRED_WEBUI_FILES
+        .iter()
+        .copied()
+        .filter(|rel| !webroot.join(rel).is_file())
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "WebUI is incomplete in {}:\n  missing: {}\n\n\
+         Run `cargo run -p xtask -- webui` to stage the WASM bundle into the webroot, \
+         or `cargo run -p xtask -- desktop` to build the portable PC package, \
+         or pass `-webroot <dir>` pointing at a complete webroot.",
+        webroot.display(),
+        missing.join(", ")
+    ))
+}
+
 /// `randHex()`: 24 random bytes as 48 lowercase hex characters.
 pub fn rand_hex() -> Result<String, String> {
     let mut bytes = [0u8; 24];
@@ -180,5 +222,53 @@ mod tests {
         assert_eq!(p.marker(), PathBuf::from("/d/autoconnect"));
         assert_eq!(p.config_v3(), PathBuf::from("/d/config.v3.json"));
         assert_eq!(p.config_run(), PathBuf::from("/d/config.run.json"));
+    }
+
+    #[test]
+    fn default_webroot_and_engine_are_next_to_the_executable() {
+        let base = default_base_dir();
+        assert_eq!(default_webroot(), base.join("webroot"));
+        assert_eq!(default_xray_bin(), base.join(default_xray_name()));
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(parent) = exe.parent() {
+                assert_eq!(base, parent);
+                assert_eq!(default_webroot(), parent.join("webroot"));
+                assert_eq!(default_xray_bin(), parent.join(default_xray_name()));
+            }
+        }
+    }
+
+    #[test]
+    fn validate_webroot_reports_missing_dir_and_pkg_with_guidance() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing_dir = dir.path().join("nope");
+        let err = validate_webroot(&missing_dir).unwrap_err();
+        assert!(err.contains("WebUI directory not found"), "{err}");
+        assert!(err.contains("nope"), "{err}");
+        assert!(err.contains("xtask"), "{err}");
+
+        // Empty directory: all boot files are reported, including the WASM pkg.
+        let webroot = dir.path().join("webroot");
+        std::fs::create_dir_all(&webroot).unwrap();
+        let err = validate_webroot(&webroot).unwrap_err();
+        assert!(err.contains("WebUI is incomplete"), "{err}");
+        for rel in REQUIRED_WEBUI_FILES {
+            assert!(err.contains(rel), "missing {rel:?} in {err}");
+        }
+        assert!(err.contains("xtask -- webui"), "{err}");
+
+        // Page files present but pkg/ missing (the pre-cut-over layout).
+        std::fs::write(webroot.join("index.html"), "<html></html>").unwrap();
+        std::fs::write(webroot.join("loader.js"), "import './pkg/mv2r-webui.js';").unwrap();
+        let err = validate_webroot(&webroot).unwrap_err();
+        assert!(err.contains("pkg/mv2r-webui.js"), "{err}");
+        assert!(err.contains("pkg/mv2r-webui_bg.wasm"), "{err}");
+        assert!(!err.contains("index.html"), "{err}");
+
+        // Complete boot layout passes.
+        std::fs::create_dir_all(webroot.join("pkg")).unwrap();
+        std::fs::write(webroot.join("pkg").join("mv2r-webui.js"), "js").unwrap();
+        std::fs::write(webroot.join("pkg").join("mv2r-webui_bg.wasm"), b"\0asm").unwrap();
+        assert!(validate_webroot(&webroot).is_ok());
     }
 }

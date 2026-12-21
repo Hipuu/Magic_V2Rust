@@ -27,6 +27,9 @@ tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process"
 tower = { version = "0.5", features = ["util"] }
 url.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 ico = "0.6"
 tao = "0.37"

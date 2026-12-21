@@ -259,9 +259,42 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `dns.servers[].id`/`purpose` + `inbounds[tun].settings.mtu` that `xray-rust` rejects
   (`unsupported field ...`), and `mv2r-helper` launches xray as `run -c stdin: -format json`
   while xray-rust expects `run -config <cfg>` (root mode too). Fix before real use.
-- Next: fix the engine config schema / helper xray CLI mismatch (core/helper/webui);
-  rebuild APKs (`xtask android --abi all`); real proxied-traffic test; Shizuku/libadb/
-  tethering transports; release signing; desktop packaging (ship `pkg/`); delete reference
+- **Android glue batch 5: done 2026-12-22 02:10.** Manual Shizuku binder client in the
+  generated shim (no Shizuku library): `ShizukuProviderBridge` provider + `moe.shizuku.api.
+  BinderContainer`, `ShizukuBridge` (attachApplication v13/v11, IShizukuApplication,
+  getVersion/getUid/checkPermission/requestPermission/addUserService/removeUserService,
+  binder death), manifest Shizuku permission/provider/meta-data; real
+  `shizuku.state`/`shizuku.uid`, `hotspot.request_permission`. Full reference
+  `HotspotService` (tethering/TestNetworkManager) + `HotspotMain` (app_process) +
+  `HotspotBinderProvider/Receiver` + `HotspotBridge`, hotspot bridge startup
+  (`plan_hotspot_bridge`, `hotspot.start_bridge` TUN fd hand-over to helper vpnrun, log
+  pump, 3 s poller, helper-loss teardown), root-mode `HotspotMain` launch. ADB wireless
+  debugging pairing evaluated and intentionally not implemented (needs TLS-PSK/SPAKE2 +
+  Conscrypt keying material + ADB auth; pairing screen states it is unavailable and
+  points to Shizuku/root; `adb.paired` honest). 30-class shim; 354 mv2r-android + 60
+  xtask tests; clippy + android checks clean; x86_64 APK 19.4 MiB; emulator: HotspotMain
+  loads as root + delivers binder, Shizuku provider reachable, MainActivity launches.
+- **Desktop packaging + U2b parity: done 2026-12-22 02:15.** `xtask/src/desktop.rs`:
+  `cargo run -p xtask -- desktop [--release|--debug] [--skip-engine] [--skip-webui]
+  [--zip] [--rebuild-engine] [--dist <dir>]` builds mv2r-desktop + host xray-rust (cached
+  reuse, graceful hint if engine build fails), stages webroot incl. `pkg/`, geo `.dat`,
+  licenses/README, `magicv2ray-pc.exe`, `xray-rust.exe` + `xray-rs.exe` alias into
+  `rust/dist/magic_v2rust-pc-<triple>/` and optional `.zip` (debug package: 267 files,
+  40 MB zip, smoke-checked). U2b parity: Go-exact WebView origin
+  `https://magicv2ray.invalid/` (scheme `magicv2ray`), WM_ENDSESSION ends engine, physical
+  1100x800, live scheduled-task test passed (ignored), Unix SIGINT-before-kill, static
+  conditional/range (304/206/multipart/416/If-Range), webroot validation + clear
+  startup errors, crate README. 145 desktop + 60 xtask tests, clippy clean. Remaining:
+  NSIS installer for the Rust layout, `wintun.dll`, release package. Note: host
+  `xray-cli` build hits a Windows dead-code lint in core/xray-rs (reported to engine
+  session); a cached debug engine built with a lint workaround is in
+  `core/xray-rs/target/debug/xray-rust.exe`.
+- In flight 2026-12-22 02:15: engine compatibility fix in `core/xray-rs` fork
+  (`Hipuu/xray-rust`, branch `huskydg/xhuskydg`): CLI `-c`/`-format json`, DNS server
+  `id`/`purpose: ["outbound"]` parsing + semantics, fixture sweep of all WebUI configs,
+  Android rebuild + helper SHA refresh, host lint fix.
+- Next: verify/gate engine fix; rebuild `xtask android --abi all`; emulator end-to-end with
+  WebUI-generated config; release signing; NSIS/desktop release package; delete reference
   trees.
 
 ## Tools available on this machine

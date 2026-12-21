@@ -1,9 +1,9 @@
 //! Windows-native UI host (port of `app_windows.go` and `tray_windows.go`):
-//! a tao window with a wry/WebView2 child answering `mv2r://localhost/*`
-//! in-process through the same router as the loopback server (no UI TCP port
-//! is opened), plus a tray icon whose left click reopens the window and whose
-//! right click shows a fresh menu built from the current engine/autostart
-//! state.
+//! a tao window with a wry/WebView2 child answering `magicv2ray://invalid/*`
+//! in-process (origin `https://magicv2ray.invalid/` on WebView2, like Go)
+//! through the same router as the loopback server (no UI TCP port is opened),
+//! plus a tray icon whose left click reopens the window and whose right click
+//! shows a fresh menu built from the current engine/autostart state.
 
 use super::{
     autostart, dialogs, single_instance, tray, webview, webview2, NativeOptions, APP_SCHEME,
@@ -15,7 +15,7 @@ use crate::server::AppState;
 use crate::subupdate::sub_loop;
 use std::sync::Arc;
 use std::time::Duration;
-use tao::dpi::LogicalSize;
+use tao::dpi::PhysicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::WindowExtWindows;
@@ -27,8 +27,10 @@ use wry::{
     WebViewBuilderExtWindows,
 };
 
-const WINDOW_WIDTH: f64 = 1100.0;
-const WINDOW_HEIGHT: f64 = 800.0;
+// Go's CreateWindowExW(..., 1100, 800, ...) uses physical pixels, not DPI
+// scaled logical pixels, so the window has the same size at every scale.
+const WINDOW_WIDTH: u32 = 1100;
+const WINDOW_HEIGHT: u32 = 800;
 const APP_ICON: &[u8] = include_bytes!("../../assets/app.ico");
 const TRAY_ICON_SIZE: u32 = 32;
 const WINDOW_ICON_SIZE: u32 = 64;
@@ -228,7 +230,7 @@ pub fn run_native(options: NativeOptions) -> Result<(), String> {
     };
     let window = match WindowBuilder::new()
         .with_title(APP_TITLE)
-        .with_inner_size(LogicalSize::new(WINDOW_WIDTH, WINDOW_HEIGHT))
+        .with_inner_size(PhysicalSize::new(WINDOW_WIDTH, WINDOW_HEIGHT))
         .with_visible(false)
         .with_window_icon(Some(window_icon))
         .build(&event_loop)
@@ -257,10 +259,9 @@ pub fn run_native(options: NativeOptions) -> Result<(), String> {
         .build()
         .map_err(|e| format!("Cannot create the tray icon: {e}"))?;
 
-    // 4. WebView2 child: serves mv2r://localhost/* in-process (no TCP port),
-    //    with the same static files, injected shim and REST API as the
-    //    loopback server, and clipboard-read permission allowed (Go's
-    //    SetPermission(ClipboardRead, Allow)).
+    // 4. WebView2 child: serves magicv2ray://invalid/* in-process (origin
+    //    https://magicv2ray.invalid/, no TCP port), with the same static files,
+    //    REST API and clipboard-read permission as Go's serve().
     let mut web_context = WebContext::new(Some(paths.data_dir.join("webview2")));
     let proto_state = state.clone();
     let proto_csrf = csrf.clone();
@@ -285,6 +286,11 @@ pub fn run_native(options: NativeOptions) -> Result<(), String> {
         .with_url(APP_URL)
         .build(&window)
         .map_err(|e| format!("Cannot create the WebView2 view: {e}"))?;
+
+    // 4b. WM_ENDSESSION: tao's own window procedure exits the process directly
+    //     inside WM_ENDSESSION, so subclass the window to stop the engine
+    //     first (Go's wndProc: `if w != 0 { core.stop() }`).
+    install_end_session_hook(&window, state.clone(), runtime.clone());
 
     // 5. Startup: normal start shows the window; -tray stays hidden and
     //    reconnects only when the autoconnect marker is present.
@@ -334,6 +340,90 @@ pub fn run_native(options: NativeOptions) -> Result<(), String> {
             *control_flow = ControlFlow::ExitWithCode(0);
         }
     });
+}
+
+/// State for the `WM_ENDSESSION` window-procedure hook (one window per
+/// process, so a single static slot is enough; the callback itself cannot
+/// capture Rust values).
+#[cfg(windows)]
+struct EndSessionHook {
+    state: Arc<AppState>,
+    runtime: tokio::runtime::Handle,
+    prev_wndproc: windows_sys::Win32::UI::WindowsAndMessaging::WNDPROC,
+}
+
+#[cfg(windows)]
+static END_SESSION_HOOK: std::sync::Mutex<Option<EndSessionHook>> = std::sync::Mutex::new(None);
+
+/// Go's `case wmEndSession: if w != 0 { core.stop() }`.
+pub(crate) fn endsession_stops_engine(wparam: usize) -> bool {
+    wparam != 0
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn end_session_wndproc(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    msg: u32,
+    wparam: windows_sys::Win32::Foundation::WPARAM,
+    lparam: windows_sys::Win32::Foundation::LPARAM,
+) -> windows_sys::Win32::Foundation::LRESULT {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_ENDSESSION};
+
+    if msg == WM_ENDSESSION && endsession_stops_engine(wparam) {
+        let target = END_SESSION_HOOK
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|h| (h.state.clone(), h.runtime.clone())));
+        if let Some((state, runtime)) = target {
+            // Runs on the UI thread, like Go's core.stop() inside wndProc:
+            // block until the engine has stopped so routes/DNS are cleaned up
+            // before tao's procedure calls ExitProcess.
+            runtime.block_on(state.engine.stop());
+        }
+    }
+    let prev = END_SESSION_HOOK
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().and_then(|h| h.prev_wndproc));
+    match prev {
+        Some(proc) => proc(hwnd, msg, wparam, lparam),
+        None => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Subclasses the tao window procedure to intercept `WM_ENDSESSION`.
+#[cfg(windows)]
+fn install_end_session_hook(
+    window: &Window,
+    state: Arc<AppState>,
+    runtime: tokio::runtime::Handle,
+) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWLP_WNDPROC, WNDPROC,
+    };
+
+    let hwnd = window.hwnd() as _;
+    // SAFETY: `hwnd` is the live top-level window handle of this UI thread.
+    let prev_raw = unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) };
+    if prev_raw == 0 {
+        return;
+    }
+    // SAFETY: the value came from GWLP_WNDPROC of a live window, so it is a
+    // valid window procedure pointer.
+    let prev: WNDPROC = unsafe { std::mem::transmute::<isize, WNDPROC>(prev_raw) };
+    let new_proc: WNDPROC = Some(end_session_wndproc);
+    if let (Ok(mut guard), Some(new_proc)) = (END_SESSION_HOOK.lock(), new_proc) {
+        *guard = Some(EndSessionHook {
+            state,
+            runtime,
+            prev_wndproc: prev,
+        });
+        // SAFETY: `hwnd` is live, `new_proc` is our extern "system" function
+        // with the WNDPROC signature and lives for the rest of the process.
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_WNDPROC, new_proc as *const () as isize);
+        }
+    }
 }
 
 /// Builds a fresh context menu (Go's `trayMenu`) and returns the chosen item.
@@ -454,6 +544,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn endsession_wparam_matches_go() {
+        // WM_ENDSESSION wParam FALSE (shutdown canceled) does not stop the
+        // engine; TRUE stops it before tao exits.
+        assert!(!endsession_stops_engine(0));
+        assert!(endsession_stops_engine(1));
+        assert_eq!(WINDOW_WIDTH, 1100);
+        assert_eq!(WINDOW_HEIGHT, 800);
+    }
+
+    #[test]
     fn embedded_icon_decodes_to_requested_sizes() {
         let (rgba, w, h) = icon_rgba(32).unwrap();
         assert_eq!((w, h), (32, 32));
@@ -496,7 +596,7 @@ mod tests {
         let env = bridge_state();
         let req = wry::http::Request::builder()
             .method("GET")
-            .uri("mv2r://localhost/index.html")
+            .uri("magicv2ray://invalid/index.html")
             .body(Vec::new())
             .unwrap();
         let res = serve_wry_request(&env.state, "csrf-wry", req).await;
@@ -513,7 +613,7 @@ mod tests {
         // Non-GET without X-MV-CSRF -> 403, empty body, no content type.
         let req = wry::http::Request::builder()
             .method("POST")
-            .uri("mv2r://localhost/api/proxy/stop")
+            .uri("magicv2ray://invalid/api/proxy/stop")
             .header("Content-Type", "application/json")
             .body(b"{}".to_vec())
             .unwrap();
@@ -526,7 +626,7 @@ mod tests {
         // With the forwarded CSRF header the API handler runs.
         let req = wry::http::Request::builder()
             .method("POST")
-            .uri("mv2r://localhost/api/proxy/stop")
+            .uri("magicv2ray://invalid/api/proxy/stop")
             .header("Content-Type", "application/json")
             .header("X-MV-CSRF", "csrf-wry")
             .body(b"{}".to_vec())

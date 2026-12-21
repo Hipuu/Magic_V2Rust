@@ -113,10 +113,25 @@ fn server_smoke_guarded_browser_flow_with_single_dash_flags() {
     let dir = tempfile::tempdir().unwrap();
     let webroot = dir.path().join("webroot");
     let data = dir.path().join("data");
-    std::fs::create_dir_all(&webroot).unwrap();
+    std::fs::create_dir_all(webroot.join("pkg")).unwrap();
     std::fs::write(
         webroot.join("index.html"),
         "<html>\n<script type=\"module\" src=\"loader.js\"></script>\n</html>\n",
+    )
+    .unwrap();
+    std::fs::write(
+        webroot.join("loader.js"),
+        "import init from './pkg/mv2r-webui.js';\n",
+    )
+    .unwrap();
+    std::fs::write(
+        webroot.join("pkg").join("mv2r-webui.js"),
+        "export default {};\n",
+    )
+    .unwrap();
+    std::fs::write(
+        webroot.join("pkg").join("mv2r-webui_bg.wasm"),
+        b"\0asm\x01\0\0\0",
     )
     .unwrap();
     let probe_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -189,6 +204,32 @@ fn server_smoke_guarded_browser_flow_with_single_dash_flags() {
     assert!(resp.contains("src=\"loader.js\""), "{resp}");
     assert!(!resp.contains("remote-shim.js"));
 
+    // The WASM bundle is served from webroot/pkg with web MIME types.
+    let resp = raw_get(
+        port,
+        "/pkg/mv2r-webui_bg.wasm",
+        &host,
+        &format!("Cookie: mv={token}\r\n"),
+    );
+    assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+    assert!(
+        resp.to_ascii_lowercase()
+            .contains("content-type: application/wasm"),
+        "{resp}"
+    );
+    let resp = raw_get(
+        port,
+        "/pkg/mv2r-webui.js",
+        &host,
+        &format!("Cookie: mv={token}\r\n"),
+    );
+    assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+    assert!(
+        resp.to_ascii_lowercase()
+            .contains("content-type: text/javascript"),
+        "{resp}"
+    );
+
     // API session with cookie returns the CSRF token; without it 401.
     let resp = raw_get(
         port,
@@ -206,4 +247,53 @@ fn server_smoke_guarded_browser_flow_with_single_dash_flags() {
     assert!(data.join("location_assets").is_dir());
 
     drop(child);
+}
+
+#[test]
+fn missing_or_incomplete_webroot_exits_one_with_actionable_guidance() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let xray = dir.path().join("missing-xray-rs");
+
+    // Missing webroot directory.
+    let out = bin()
+        .args([
+            "-webroot",
+            &dir.path().join("nope").to_string_lossy(),
+            "-data",
+            &data.to_string_lossy(),
+            "-xray",
+            &xray.to_string_lossy(),
+            "-no-browser",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("WebUI directory not found"), "{stderr}");
+    assert!(stderr.contains("xtask"), "{stderr}");
+
+    // Pre-cut-over webroot without pkg/ (the WASM bundle).
+    let webroot = dir.path().join("webroot");
+    std::fs::create_dir_all(&webroot).unwrap();
+    std::fs::write(webroot.join("index.html"), "<html></html>").unwrap();
+    std::fs::write(webroot.join("loader.js"), "import './pkg/mv2r-webui.js';").unwrap();
+    let out = bin()
+        .args([
+            "-webroot",
+            &webroot.to_string_lossy(),
+            "-data",
+            &data.to_string_lossy(),
+            "-xray",
+            &xray.to_string_lossy(),
+            "-no-browser",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("WebUI is incomplete"), "{stderr}");
+    assert!(stderr.contains("pkg/mv2r-webui.js"), "{stderr}");
+    assert!(stderr.contains("pkg/mv2r-webui_bg.wasm"), "{stderr}");
+    assert!(stderr.contains("xtask -- webui"), "{stderr}");
 }

@@ -1324,12 +1324,196 @@ fn sniff_content_type(data: &[u8]) -> &'static str {
     }
 }
 
+fn set_last_modified(headers: &mut HeaderMap, modtime: Option<SystemTime>) {
+    if let Some(mtime) = modtime {
+        if let Ok(v) = HeaderValue::from_str(&http_date(mtime)) {
+            headers.insert(header::LAST_MODIFIED, v);
+        }
+    }
+}
+
+fn unix_secs(t: SystemTime) -> i64 {
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_secs() as i64,
+        Err(e) => -(e.duration().as_secs() as i64),
+    }
+}
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+fn valid_civil_date(year: i64, month: i64, day: i64) -> bool {
+    if !(1..=12).contains(&month) || year < 1 {
+        return false;
+    }
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=max_day).contains(&day)
+}
+
+fn parse_hms(s: &str) -> Option<(i64, i64, i64)> {
+    let mut parts = s.split(':');
+    let h: i64 = parts.next()?.parse().ok()?;
+    let m: i64 = parts.next()?.parse().ok()?;
+    let sec: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some()
+        || !(0..=23).contains(&h)
+        || !(0..=59).contains(&m)
+        || !(0..=59).contains(&sec)
+    {
+        return None;
+    }
+    Some((h, m, sec))
+}
+
+fn make_http_time(year: i64, month: i64, day: i64, h: i64, m: i64, sec: i64) -> Option<SystemTime> {
+    if !valid_civil_date(year, month, day) {
+        return None;
+    }
+    let secs = days_from_civil(year, month, day) * 86400 + h * 3600 + m * 60 + sec;
+    if secs >= 0 {
+        UNIX_EPOCH.checked_add(Duration::from_secs(secs as u64))
+    } else {
+        UNIX_EPOCH.checked_sub(Duration::from_secs(secs.unsigned_abs()))
+    }
+}
+
+fn month_from_name(name: &str) -> Option<i64> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    MONTHS
+        .iter()
+        .position(|m| m.eq_ignore_ascii_case(name))
+        .map(|i| i as i64 + 1)
+}
+
+/// Parses the HTTP-date forms accepted by Go's `http.ParseTime`: RFC 1123
+/// (the format `Last-Modified` is emitted in), RFC 850 and ANSI C asctime.
+fn parse_http_date(s: &str) -> Option<SystemTime> {
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    // RFC 1123: "Sun, 06 Nov 1994 08:49:37 GMT"
+    if let [_, day, mon, year, time, zone] = parts.as_slice() {
+        if zone.eq_ignore_ascii_case("GMT") || zone.eq_ignore_ascii_case("UTC") {
+            let day: i64 = day.parse().ok()?;
+            let month = month_from_name(mon)?;
+            let year: i64 = year.parse().ok()?;
+            let (h, m, sec) = parse_hms(time)?;
+            return make_http_time(year, month, day, h, m, sec);
+        }
+        return None;
+    }
+    // RFC 850: "Sunday, 06-Nov-94 08:49:37 GMT"
+    if let [_, date, time, zone] = parts.as_slice() {
+        if !(zone.eq_ignore_ascii_case("GMT") || zone.eq_ignore_ascii_case("UTC")) {
+            return None;
+        }
+        let date_parts: Vec<&str> = date.split('-').collect();
+        if date_parts.len() != 3 {
+            return None;
+        }
+        let d: i64 = date_parts[0].parse().ok()?;
+        let month = month_from_name(date_parts[1])?;
+        let mut year: i64 = date_parts[2].parse().ok()?;
+        if date_parts[2].len() == 2 {
+            year += if year >= 69 { 1900 } else { 2000 };
+        }
+        let (h, m, sec) = parse_hms(time)?;
+        return make_http_time(year, month, d, h, m, sec);
+    }
+    // ANSI C asctime: "Sun Nov  6 08:49:37 1994"
+    if let [_, mon, day, time, year] = parts.as_slice() {
+        let day: i64 = day.parse().ok()?;
+        let month = month_from_name(mon)?;
+        let year: i64 = year.parse().ok()?;
+        let (h, m, sec) = parse_hms(time)?;
+        return make_http_time(year, month, day, h, m, sec);
+    }
+    None
+}
+
+/// Parses a `Range: bytes=...` header into `(start, end)` half-open byte
+/// ranges for a resource of `size` bytes. Returns `Err(())` when the header is
+/// malformed or has no satisfiable range (Go's `parseRange` → 416).
+fn parse_range(header: &str, size: usize) -> Result<Vec<(usize, usize)>, ()> {
+    let Some(spec) = header.strip_prefix("bytes=") else {
+        return Err(());
+    };
+    let mut ranges = Vec::new();
+    for raw in spec.split(',') {
+        let ra = raw.trim();
+        if ra.is_empty() {
+            continue;
+        }
+        let Some((start_s, end_s)) = ra.split_once('-') else {
+            return Err(());
+        };
+        let start_s = start_s.trim();
+        let end_s = end_s.trim();
+        let all_digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        if start_s.is_empty() {
+            // Suffix form: last N bytes.
+            if !all_digits(end_s) {
+                return Err(());
+            }
+            let n: usize = end_s.parse().map_err(|_| ())?;
+            if n == 0 || size == 0 {
+                continue;
+            }
+            let start = size.saturating_sub(n);
+            ranges.push((start, size));
+        } else {
+            if !all_digits(start_s) {
+                return Err(());
+            }
+            let start: usize = start_s.parse().map_err(|_| ())?;
+            let end = if end_s.is_empty() {
+                size
+            } else {
+                if !all_digits(end_s) {
+                    return Err(());
+                }
+                let end_inclusive: usize = end_s.parse().map_err(|_| ())?;
+                if end_inclusive < start {
+                    return Err(());
+                }
+                if end_inclusive >= size {
+                    size
+                } else {
+                    end_inclusive + 1
+                }
+            };
+            if size == 0 || start >= size || end <= start {
+                continue;
+            }
+            ranges.push((start, end.min(size)));
+        }
+    }
+    if ranges.is_empty() {
+        return Err(());
+    }
+    Ok(ranges)
+}
+
 fn serve_file_bytes(
     path: &Path,
     meta: &std::fs::Metadata,
     name_hint: &str,
     method: &Method,
-    _req_headers: &HeaderMap,
+    req_headers: &HeaderMap,
     _from_index: bool,
 ) -> Response {
     let data = match std::fs::read(path) {
@@ -1354,6 +1538,121 @@ fn serve_file_bytes(
         }
     };
     let len = data.len();
+    let modtime = meta.modified().ok().filter(|t| !is_zero_time(*t));
+    let is_get_or_head = *method == Method::GET || *method == Method::HEAD;
+
+    // If-Modified-Since: modtime truncated to seconds <= header time -> 304
+    // (no body, no Content-Type/Length, Last-Modified kept, like Go's
+    // serveContent/writeNotModified).
+    if is_get_or_head {
+        if let Some(ims) = req_headers
+            .get(header::IF_MODIFIED_SINCE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_http_date)
+        {
+            if let Some(mt) = modtime {
+                if unix_secs(mt) <= unix_secs(ims) {
+                    let mut res = Response::new(Body::empty());
+                    *res.status_mut() = StatusCode::NOT_MODIFIED;
+                    set_last_modified(res.headers_mut(), modtime);
+                    return res;
+                }
+            }
+        }
+    }
+
+    // Range: honor If-Range only when its date matches Last-Modified.
+    let mut range_header = if is_get_or_head {
+        req_headers.get(header::RANGE).and_then(|v| v.to_str().ok())
+    } else {
+        None
+    };
+    if range_header.is_some() {
+        if let Some(ir) = req_headers
+            .get(header::IF_RANGE)
+            .and_then(|v| v.to_str().ok())
+        {
+            let honor = match (parse_http_date(ir), modtime) {
+                (Some(t), Some(mt)) => unix_secs(mt) == unix_secs(t),
+                _ => false,
+            };
+            if !honor {
+                range_header = None;
+            }
+        }
+    }
+    if let Some(rh) = range_header {
+        return match parse_range(rh, len) {
+            Ok(ranges) if ranges.len() == 1 => {
+                let (start, end) = ranges[0];
+                let slice = &data[start..end];
+                let mut res = Response::new(if *method == Method::HEAD {
+                    Body::empty()
+                } else {
+                    Body::from(slice.to_vec())
+                });
+                *res.status_mut() = StatusCode::PARTIAL_CONTENT;
+                let headers = res.headers_mut();
+                headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(ctype));
+                headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+                if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{}/{len}", end - 1)) {
+                    headers.insert(header::CONTENT_RANGE, v);
+                }
+                if let Ok(v) = HeaderValue::from_str(&(end - start).to_string()) {
+                    headers.insert(header::CONTENT_LENGTH, v);
+                }
+                set_last_modified(headers, modtime);
+                res
+            }
+            Ok(ranges) => {
+                let boundary = format!(
+                    "mv2r-{}",
+                    rand_hex().unwrap_or_else(|_| "boundary".to_string())
+                );
+                let mut body = Vec::new();
+                for (i, (start, end)) in ranges.iter().enumerate() {
+                    if i > 0 {
+                        body.extend_from_slice(b"\r\n");
+                    }
+                    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+                    body.extend_from_slice(format!("Content-Type: {ctype}\r\n").as_bytes());
+                    body.extend_from_slice(
+                        format!("Content-Range: bytes {}-{}/{len}\r\n\r\n", start, end - 1)
+                            .as_bytes(),
+                    );
+                    body.extend_from_slice(&data[*start..*end]);
+                }
+                body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+                let body_len = body.len();
+                let mut res = Response::new(if *method == Method::HEAD {
+                    Body::empty()
+                } else {
+                    Body::from(body)
+                });
+                *res.status_mut() = StatusCode::PARTIAL_CONTENT;
+                let headers = res.headers_mut();
+                if let Ok(v) =
+                    HeaderValue::from_str(&format!("multipart/byteranges; boundary={boundary}"))
+                {
+                    headers.insert(header::CONTENT_TYPE, v);
+                }
+                headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+                if let Ok(v) = HeaderValue::from_str(&body_len.to_string()) {
+                    headers.insert(header::CONTENT_LENGTH, v);
+                }
+                set_last_modified(headers, modtime);
+                res
+            }
+            Err(()) => {
+                let mut res = http_error("invalid range", 416);
+                if let Ok(v) = HeaderValue::from_str(&format!("bytes */{len}")) {
+                    res.headers_mut().insert(header::CONTENT_RANGE, v);
+                }
+                res
+            }
+        };
+    }
+
     let body = if *method == Method::HEAD {
         Body::empty()
     } else {
@@ -1366,13 +1665,7 @@ fn serve_file_bytes(
     if let Ok(v) = HeaderValue::from_str(&len.to_string()) {
         headers.insert(header::CONTENT_LENGTH, v);
     }
-    if let Ok(mtime) = meta.modified() {
-        if !is_zero_time(mtime) {
-            if let Ok(v) = HeaderValue::from_str(&http_date(mtime)) {
-                headers.insert(header::LAST_MODIFIED, v);
-            }
-        }
-    }
+    set_last_modified(headers, modtime);
     res
 }
 
@@ -1534,6 +1827,41 @@ mod tests {
         assert_eq!(http_date(UNIX_EPOCH), "Thu, 01 Jan 1970 00:00:00 GMT");
         let t = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         assert_eq!(http_date(t), "Tue, 14 Nov 2023 22:13:20 GMT");
+    }
+
+    #[test]
+    fn parse_http_date_roundtrips_rfc1123_and_accepts_legacy_forms() {
+        let t = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        assert_eq!(parse_http_date(&http_date(t)), Some(t));
+        assert_eq!(
+            parse_http_date("Thu, 01 Jan 1970 00:00:00 GMT"),
+            Some(UNIX_EPOCH)
+        );
+        // RFC 850 and ANSI C asctime, as accepted by Go's http.ParseTime.
+        assert_eq!(parse_http_date("Tuesday, 14-Nov-23 22:13:20 GMT"), Some(t));
+        assert_eq!(parse_http_date("Tue Nov 14 22:13:20 2023"), Some(t));
+        // Invalid dates/times are rejected.
+        assert_eq!(parse_http_date("not a date"), None);
+        assert_eq!(parse_http_date("Tue, 31 Feb 2023 22:13:20 GMT"), None);
+        assert_eq!(parse_http_date("Tue, 14 Nov 2023 24:00:00 GMT"), None);
+        assert_eq!(parse_http_date("Tue, 14 Nov 2023 22:13:20 PST"), None);
+    }
+
+    #[test]
+    fn parse_range_handles_single_suffix_open_and_multiple_ranges() {
+        assert_eq!(parse_range("bytes=0-3", 10), Ok(vec![(0, 4)]));
+        assert_eq!(parse_range("bytes=5-", 10), Ok(vec![(5, 10)]));
+        assert_eq!(parse_range("bytes=7-99", 10), Ok(vec![(7, 10)]));
+        assert_eq!(parse_range("bytes=-3", 10), Ok(vec![(7, 10)]));
+        assert_eq!(parse_range("bytes=-99", 10), Ok(vec![(0, 10)]));
+        assert_eq!(parse_range("bytes=0-1, 5-6", 10), Ok(vec![(0, 2), (5, 7)]));
+        // No overlap / malformed / wrong unit -> Err (416).
+        assert_eq!(parse_range("bytes=10-", 10), Err(()));
+        assert_eq!(parse_range("bytes=5-2", 10), Err(()));
+        assert_eq!(parse_range("bytes=0-", 0), Err(()));
+        assert_eq!(parse_range("bytes=-0", 10), Err(()));
+        assert_eq!(parse_range("bytes=abc-def", 10), Err(()));
+        assert_eq!(parse_range("items=0-1", 10), Err(()));
     }
 
     #[test]

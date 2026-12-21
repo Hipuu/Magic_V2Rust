@@ -13,10 +13,14 @@
 //!   module-scripts [--regen|--stub-zip]
 //!                     Generate/check the Magisk/KernelSU module entry scripts
 //!                     from Rust source-of-truth, or build the installer stub zip.
+//!   desktop [opts]    Build and assemble the portable PC edition package into
+//!                     `rust/dist/magic_v2rust-pc-<host-triple>/` (`cargo xtask
+//!                     desktop --help`).
 //!   build-all [opts]  Run the whole Rust packaging flow (module-scripts --regen,
 //!                     webui, native, android --module-zip).
 
 mod android;
+mod desktop;
 mod modscripts;
 mod native;
 
@@ -39,6 +43,9 @@ commands:
                       generate/check module/{customize,service,action,uninstall}.sh,
                       module/module.prop and stub/action.sh from Rust
                       (`--regen` rewrites, `--stub-zip` builds dist/*-stub.zip)
+  desktop [options]   build the portable PC edition package into
+                      rust/dist/magic_v2rust-pc-<host-triple>/
+                      (run `cargo xtask desktop --help` for options)
   build-all [options] run module-scripts --regen, webui, native, android --module-zip
                       (options: --abi <name> --debug --skip-native --skip-webui
                        --no-sign --stub-zip)
@@ -57,6 +64,7 @@ fn main() -> ExitCode {
         "android" => android::cmd_android(&rest),
         "native" => native::cmd_native(&rest),
         "module-scripts" => modscripts::cmd_module_scripts(&rest),
+        "desktop" => desktop::cmd_desktop(&rest),
         "build-all" => cmd_build_all(&rest),
         "help" | "--help" | "-h" => {
             print!("{USAGE}");
@@ -73,7 +81,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn workspace_root() -> Result<PathBuf, String> {
+pub(crate) fn workspace_root() -> Result<PathBuf, String> {
     // xtask lives at <workspace>/xtask.
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest_dir
@@ -82,7 +90,7 @@ fn workspace_root() -> Result<PathBuf, String> {
         .ok_or_else(|| "cannot locate workspace root from xtask manifest dir".to_string())
 }
 
-fn cmd_webui(args: &[String]) -> Result<(), String> {
+pub(crate) fn cmd_webui(args: &[String]) -> Result<(), String> {
     let mut debug = false;
     for arg in args {
         match arg.as_str() {
