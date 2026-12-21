@@ -1002,7 +1002,7 @@ pub mod web {
         apps
     }
 
-    async fn load_installed_apps() -> Vec<App> {
+    pub(crate) async fn load_installed_apps() -> Vec<App> {
         let names = ksu_call("listPackages", &[JsValue::from_str("all")]);
         if let Some(Value::Array(arr)) =
             names.filter(|v| v.as_array().is_some_and(|a| !a.is_empty()))

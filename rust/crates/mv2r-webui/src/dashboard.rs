@@ -547,7 +547,7 @@ pub(crate) mod web {
         h.into()
     }
 
-    fn mk_drag_handle_el() -> Option<Element> {
+    pub(crate) fn mk_drag_handle_el() -> Option<Element> {
         mk_drag_handle().dyn_into::<Element>().ok()
     }
 

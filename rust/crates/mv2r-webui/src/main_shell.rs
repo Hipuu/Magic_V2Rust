@@ -225,6 +225,26 @@ pub fn is_tab_dirty_js(tab_id: JsValue) -> bool {
     }
 }
 
+/// `_tabFormState(tabId)`: `{fields, extra}` snapshot used by the unsaved-tab
+/// guard (`saveAdvancedSettingsForm` / `saveNetworkSettingsForm`).
+#[wasm_bindgen(js_name = _tabFormState)]
+pub fn tab_form_state_js(tab_id: JsValue) -> JsValue {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let id = crate::dom::js_to_string(&tab_id);
+        let (json, _extra) = web::tab_form_state(&id);
+        match serde_json::from_str::<serde_json::Value>(&json) {
+            Ok(v) => crate::to_js(v),
+            Err(_) => JsValue::NULL,
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = tab_id;
+        JsValue::NULL
+    }
+}
+
 #[wasm_bindgen(js_name = closeAllMenus)]
 pub fn close_all_menus_js() {
     #[cfg(target_arch = "wasm32")]
@@ -916,7 +936,7 @@ pub(crate) mod web {
 
     // ---- unsaved-tab guard + switchTab ----------------------------------------------
 
-    fn tab_form_state(tab_id: &str) -> (String, Option<serde_json::Value>) {
+    pub(crate) fn tab_form_state(tab_id: &str) -> (String, Option<serde_json::Value>) {
         let mut fields = serde_json::Map::new();
         if let Some(root) = dom::el(tab_id) {
             let els = dom::query_all(&root, "input, select, textarea");
@@ -1394,6 +1414,33 @@ pub(crate) mod web {
         set_adv(&adv);
         sync_domain_strategy_form();
         let _ = call_or("persistRoutingRules", &[]);
+    }
+
+    pub(crate) fn clear_routing_persist_timer() {
+        if let Some(id) = routing_timer()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            let _ = dom::call_global("clearTimeout", &[JsValue::from_f64(id as f64)]);
+        }
+    }
+
+    pub(crate) fn schedule_routing_persist(ms: i32) {
+        clear_routing_persist_timer();
+        let cb = Closure::once_into_js(move || {
+            crate::routing_tab::persist_routing_rules_impl();
+        });
+        let func: &js_sys::Function = cb.unchecked_ref();
+        let id = dom::call_global(
+            "setTimeout",
+            &[JsValue::from(func.clone()), JsValue::from_f64(ms as f64)],
+        )
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0) as i32;
+        if id != 0 {
+            *routing_timer().lock().unwrap_or_else(|e| e.into_inner()) = Some(id);
+        }
     }
 
     pub fn drop_routing_rule(from: i64, to: i64) {

@@ -64,13 +64,14 @@ decision because the original relies on a non-Rust third-party binary.
 - [~] Backup/restore by scope (`settingsio`), export logs with UUID masking (`exportlogs`),
       app settings helpers (`appsettings`), theming (`theme`: palettes/schemes/LCH), back
       navigation state (`backnav`), update check (`updatecheck`), native clipboard shim:
-      ported to `mv2r-webui` with Node-oracle tests; DOM/click flows still run via the
-      transitional bridge to JS globals until `main.js` is ported.
+      ported to `mv2r-webui` with Node-oracle tests; DOM/click flows call wasm exports
+      through the transitional global bridge (removed at page cut-over).
 - [x] i18n: `t()`, language detection/resolution and all language tables extracted into
       `mv2r-webui/data/i18n.json` by `rust/tools/dump-i18n.mjs` (en, vi, ru, zh-CN, zh-HK,
       zh-TW), validated by Node-oracle fixtures; CI key-completeness script still applicable.
-- [~] Geo asset management (`geoassets`) and Exclude Apps tab (`excludeapps`) ported to
-      `mv2r-webui`; page bootstrap (`main.js` init/loadState callers) still JS.
+- [x] Geo asset management (`geoassets`), Exclude Apps tab (`excludeapps`) and page
+      bootstrap (`loadState` DOM-ready, visibility/pagehide hooks) ported to `mv2r-webui`;
+      pages still reference the old JS until the cut-over.
 - [ ] CI security invariants carried over: no interpolated shell, no `escapeAttr`,
       no `curl` from WebUI, no unconditional `allowInsecureTls`.
 
@@ -105,16 +106,22 @@ decision because the original relies on a non-Rust third-party binary.
       loading rows/context menus), copy payload/full config; `node_modal` — node add/edit
       modal, `_collectEditFormData`/`saveEditedNode`, subscription edit modal, proxy-chain
       modal. 122 unit + 38 oracle tests, wasm smoke OK.
-- [ ] Remaining `main.js` DOM flows: provider flows (`refreshProviderInfo`, provider
-      sites/shortcuts), add-category/provider/move/policy-group modals, Traffic/Network/
-      Routing/Latency/Traffic-monitor tabs & DNS modals (settings bind/save + DNS visibility
-      helpers ported), routing-rule modal/process picker/presets, probe pipelines
-      (TCPing/real delay/IP check/flags), Traffic/Latency monitor pollers/charts, proxy-info
-      panel, Shizuku share card, deep-link handlers, `importPendingSublist`, `applyRunModeUi`,
-      `generateWarpAccount`, `_startDragSort` pointer helper.
-- [ ] Host bridge `window.ksu` host side (in `KsuBridge` Rust dispatcher now; Android host
-      wiring open), provider website category browser; `index.html`/`login.html` cut-over to
-      the wasm bundle and deletion of reference JS files.
+- [~] Batch 5 `main.js` port: `core_exports` (all core helper globals exported),
+      `providers` (provider info checks/site/shortcut), `settings_tabs` (DNS modal,
+      traffic/network forms, run mode, LAN bypass, expose socks), `dns_flow`
+      (`_dnsjsonQuery`, `resolveOutboundViaSystemDns`, `finalizeConfigDns`,
+      `injectGatewayLocalHosts`/`injectLocalDnsHost`), `routing_tab` (rules render/modal/
+      presets/process picker/`_startDragSort`/move node/policy group), `probes` (test slot,
+      xray test inbound/probe script, tcping/obsprobe/real delay/IP check, flags lookup),
+      `monitors` (proxy info, traffic monitor pollers/charts/device control, latency
+      monitor, IP hunter, Shizuku share card, WARP account, pending sublist, deep links,
+      suspend/resume), `web_common`. **403/403 `main.js` functions exported**; every
+      `index.html` inline handler and transitional-bridge lookup resolves. 202 tests in
+      mv2r-webui (155 unit + 9 batch5 + 38 oracle), wasm smoke OK. DOM glue is oracle/
+      smoke-tested but not yet exercised in a real WebView.
+- [ ] Page cut-over: switch `index.html`/`login.html` from the classic script tags to the
+      WASM loader (`pkg/`), delete reference JS files, verify desktop/Android static serving
+      of `pkg/` (MIME for `.wasm`/module JS), then a real WebView/device pass.
 
 ## 4. Native root daemon & applets (U3–U7, `mv2r-helper`)
 

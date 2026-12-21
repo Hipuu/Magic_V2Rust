@@ -1209,7 +1209,7 @@ pub fn collect_dns_server_domains_js(cfg: JsValue) -> JsValue {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn page_system_dns_servers() -> Vec<String> {
+pub(crate) fn page_system_dns_servers() -> Vec<String> {
     use crate::dom;
     if !dom::ksu_has("getSystemDnsServers") {
         return Vec::new();
@@ -1226,7 +1226,7 @@ fn page_system_dns_servers() -> Vec<String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn page_system_dns_servers() -> Vec<String> {
+pub(crate) fn page_system_dns_servers() -> Vec<String> {
     Vec::new()
 }
 
@@ -1238,7 +1238,7 @@ pub fn get_system_dns_servers_js() -> JsValue {
 fn page_adv_settings() -> Value {
     #[cfg(target_arch = "wasm32")]
     {
-        crate::dom::lexical_json("JSON.stringify(advSettings)").unwrap_or_else(|| json!({}))
+        crate::app_state::adv()
     }
     #[cfg(not(target_arch = "wasm32"))]
     {

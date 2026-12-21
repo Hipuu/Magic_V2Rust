@@ -94,7 +94,7 @@ page:
 | `backnav.js` | `src/backnav.rs` | wrapped `window.switchTab`, `initBackNav` (bootstrap calls it; no original global) |
 | `native-shim.js` | `src/native_shim.rs` | installed by bootstrap (`navigator.clipboard` via `ksu.readClipboard`/`writeClipboard`) |
 | `vars.js` paths | `src/paths.rs` | `RunPaths` (`MODDIR`, `DATADIR`, `HOSTS_FILE`, `EXCLUDE_LIST_FILE`, `SETTINGS_FILE`, ...), `shQuote` |
-| `helper.js` (existing U8a) | `src/lib.rs` | every `helper.js` export, unchanged |
+| `helper.js` (existing U8a) | `src/lib.rs` | every `helper.js` export, unchanged (including `rememberUserUid`) |
 | `excludeapps.js` | `src/excludeapps.rs` | `onExcludeTabOpened`, `loadExcludePage`, `onExcludeListScroll`, `setExcludeUserFilter`, `setExcludeFilter`, `onExcludeSearchInput`, `excludeSelectVisible`, `onExcludeEnabledChange`, `onExcludeAutoApplyChange`, `applyExcludeChanges`; pure draft state machine / parsers host-tested |
 | `geoassets.js` | `src/geoassets.rs` | `geoImport`, `geoDownload`, `geoOpenDownload`, `geoCloseDownload`, `geoRefresh`; `switchTab` wrapper installed from bootstrap; pure formatting / validation / command builders / outcome classifiers |
 | `external.js` | `src/external.rs` | `extState`, `checkExternalRequest`, `endExternalSession`, `extReconcile`, `renderExtBanner`, `onExtSessionChanged`, `renderAccessTab`, `openAppLog`, `openAccessHelp`, `extRefreshBase`, `_extParsePolicyGroup`; pure URI/policygroup resolution, override merge/slim/log projection, warnings, bypass/exclude content, access helpers; `checkExternalRequest`/`endExternalSession`/`extReconcile` run on the wasm async executor |
@@ -107,19 +107,30 @@ page:
 | `main.js` bootstrap/plumbing | `src/main_shell.rs` | `applyI18n`, `changeLanguage`, `showLoading`/`asyncShowLoading`/`hideLoading`, `showToast`/`showConfirm`/`showChoice`, `execShell`/`execShellAsync`/`writeFileB64` (chunked base64 staging like the original), `switchTab`/`_switchTabNow` with unsaved-form guard (`markTabClean`, `isTabDirty`), menu open/close + keyboard nav (`closeAllMenus`, `toggleDashMenu`, `closeDashMenu`, `toggleTabMenu`, `closeTabMenu`, `toggleImportAddMenu`, `closeImportAddMenu`), About tab (`onAboutTabOpened`, `openExternalLink`), domain-strategy controls (`onDomainStrategyChange`, `syncDomainStrategyForm`, `_currentDomainStrategy`), `dropRoutingRule`, `dropCategory`, DOM-ready startup fallback when `main.js` is absent |
 | Xray Log tab | `src/logtab.rs` | exported `refreshLog`, `startLogAutoRefresh`, `stopLogAutoRefresh`, `toggleLogAutoRefresh`, `updateLogRefreshInterval`, `toggleLogTail`, `changeLogFontSize`, `toggleLogWrap`, `setLogFilter`, `clearLogView`, `copyLogToClipboard`, `_logClassifyLine`, `_logSlideOffset`, `_logRenderLines`; pure helpers `log_slide_offset`, `log_classify_line`, `log_tail_count`, `log_read_cmd`, `log_flush_cmd`, `log_font_size_clamp`, `log_count_text` |
 | Custom Hosts tab | `src/hoststab.rs` (pure data ops in `main_logic.rs`) | exported `initHostsFileIfNeeded`, `persistHostsEntries`, `reloadHostsFile`, `resetHostsList`, `onHostsTabOpened`, `onHostsSearchInput`, `loadHostsDomainList`, `onHostsListScroll`, `updateHostsEmptyState`, `loadHostsPage`, `renderHostsPage`, `buildHostRowEl`, `openAddHostModal`, `openEditHostModal`, `closeHostModal`, `saveHostEntry`, `deleteHostEntry`, `_mergeHostsText`, `importHostsFromFile`, `handleHostsFileImport`, `importHostsFromClipboard`, `exportHostsFile`, `clearAllHosts`; list DOM holds the paged rows (40 per page) and writes through the page's `writeFileB64` (overlay/remote wrappers preserved) |
-| State / save / apply / subscriptions (`main.js`) | `src/state_flow.rs` (+ wasm-only `src/app_state.rs` bridge) | exported `loadState`, `saveProfiles`, `syncProviderNodesToNative`, `_providerNodeList`, `saveActiveConfig`, `resolveXrayConfigChecked`, `_resolveXrayConfig`, `_forceRestart`, `applyActiveConfig`, `writeProConfigAndReload`, `bindProModeToFormView`, `updateProModeVisibility`, `toggleImportCard`, `validateCustomConfigUi`, `formatCustomConfig`, `loadCustomConfigTemplate`, `applyCustomConfig`, `toggleProMode`, `selectNode`, `selectDirectNode`, `removeCategory`, `deleteNode`, `deduplicateCategory`, `_refreshIfPolicyGroupsUsed`, `_validCategoryName`, `openAddCategoryModal`, `closeAddCategoryModal`, `saveNewCategory`, `_migrateNodeIds`, `syncAutocheckList`, `reloadCategory`, `fetchSubscription`, `processImport`, `importFromText`, `importFromClipboard`, `importFromFile`, `handleFileImport`, `parseAndAppendNodes`, `getActiveNodeLabel`, `_setStatusBadge`, `updateStatusDisplay`, `_markStatusPending`, `toggleService`, `bindSettingsToFormView`, `saveAdvancedSettingsForm`, `readExposeSocksForm`, `toggleSubSettingField`, `updateDnsGroupVisibility`, `updateDnsSummary`, `syncDnsEngineOptions`, `syncQueryStrategyHint`, `updateExposeSocksVisibility`, `_bridgeHttp`, `httpRequest`, `httpDownload`; pure state helpers (import plans, active-node label, provider node list, status badge, dedup/delete/category transitions, settings-form field mapping, `resolveXrayConfigChecked`) are host/oracle tested; `state_flow::init` registers the DOM-ready `loadState()` fallback + visibility/pagehide log hooks when the reference `main.js` is absent |
+| State / save / apply / subscriptions (`main.js`) | `src/state_flow.rs` (+ wasm-only `src/app_state.rs` bridge) | exported `loadState`, `saveProfiles`, `syncProviderNodesToNative`, `_providerNodeList`, `saveActiveConfig`, `resolveXrayConfigChecked`, `_resolveXrayConfig`, `_forceRestart`, `applyActiveConfig`, `writeProConfigAndReload`, `bindProModeToFormView`, `updateProModeVisibility`, `toggleImportCard`, `validateCustomConfigUi`, `formatCustomConfig`, `loadCustomConfigTemplate`, `applyCustomConfig`, `toggleProMode`, `selectNode`, `selectDirectNode`, `removeCategory`, `deleteNode`, `deduplicateCategory`, `_refreshIfPolicyGroupsUsed`, `_validCategoryName`, `openAddCategoryModal`, `closeAddCategoryModal`, `saveNewCategory`, `_migrateNodeIds`, `syncAutocheckList`, `reloadCategory`, `fetchSubscription`, `processImport`, `importFromText`, `importFromClipboard`, `importFromFile`, `handleFileImport`, `parseAndAppendNodes`, `getActiveNodeLabel`, `_setStatusBadge`, `updateStatusDisplay`, `_markStatusPending`, `toggleService`, `bindSettingsToFormView`, `saveAdvancedSettingsForm`, `readExposeSocksForm`, `toggleSubSettingField`, `updateDnsGroupVisibility`, `updateDnsSummary`, `syncDnsEngineOptions`, `syncQueryStrategyHint`, `updateExposeSocksVisibility`, `_bridgeHttp`, `httpRequest`, `httpDownload`; pure state helpers (import plans, active-node label, provider node list, status badge, dedup/delete/category transitions, settings-form field mapping, `resolveXrayConfigChecked`) are host/oracle tested; `state_flow::init` registers the DOM-ready `loadState()` startup + visibility/pagehide suspend/resume hooks when the reference `main.js` script tag is absent |
 | Dashboard & profiles pane (`main.js`) | `src/dashboard.rs` | exported `renderProfiles`, `_mkDirectNodeItem`, `_mkCategoryLoadingRow`, `_mkButton`, `_mkDragHandle`, `toggleCategoryExpand`, `toggleCategoryMenu`, `toggleNodeMenu`, `copyNodePayloadUrl`, `copyNodeFullConfig`, `_flagCode`, `_flagSrc`, `_mkFlagImg`, `_refreshFlagImg`; pure `profiles_view`/`direct_node_model`/`node_meta_line` mirror the category/node/menu DOM of the original and are compared against fake-DOM snapshots of the real JS `renderProfiles()`; category/node context menus call the ported actions (copy URI/full config via `_resolveXrayConfig`, edit/delete/dedup/reload/chain) and fall back to the still-JS probe/drag/move/provider hooks via globals |
 | Node add/edit, subscription edit & chain modals (`main.js`) | `src/node_modal.rs` | exported `openEditNodeModal`, `_populateEditCategory`, `openNewNodeModal`, `_populateEditModal`, `updateEditFormVisibility`, `closeEditNodeModal`, `_collectEditFormData`, `_updateHy2ObfsVisibility`, `saveEditedNode`, `openEditSubModal`, `closeEditSubModal`, `saveEditedSubscription`, `_getAllNodeOptions`, `_findNodeByKey`, `_findKeyByRawUri`, `_renderChainHops`, `addChainHop`, `removeChainHop`, `openProxyChainModal`, `closeProxyChainModal`, `saveProxyChain`, `openProxyChainEditModal`, `_setAlpnSelect`, `_parseXrayWgGenkey`, `_warpReservedFromClientId`; pure `collect_edit_form_data`, `edit_modal_details`/`populate_fields`, `edit_visibility`, `hy2_obfs_visibility`, `apply_node_edit`/`build_node_entry`, chain lookups; node details/serialization use `mv2r-core::node_config` |
+| `main.js` core helper exports | `src/core_exports.rs` | `extractUrisFromText`, `parseSubUserinfo`, `buildNodeKey`, `parseProxyUri`, `getFullNodeDetails`, `serializeNodeDetailsToUri`, `_normalizeFinalMask`, `_nodeRemark`, `_findNodeByRemark`, `_collectRouteNodeUris`, `dnsSettingsFor`, `dnsSetting`, `_dropMark255Text`, `_stripMark255`, `_stripSockoptMarks`, `_isGroupNode`, `_toGroup`, `_allPolicyGroups`, `_findPolicyGroup`, `_policyGroupNodes`, `_enabledGroupRuleIds`, `_collectPolicyGroupsResolved`, `_activeIsGroup`, `_migrateLegacyPolicyGroups`, `_cyrb53`, `_uniqueNodeId`, `_hashNodeId`, `_ruleHasProcess`, `_summarizeRoutingRule`, `_normalizeProcessInput`, `_rtSplitCsv`, `_rtToCsv`, `sanitizeExposeSocksPort`, `parseLocalAddrs`, `sanitizeUpstreamIface`, `sanitizeBypassIfaceList`, `sanitizeIpHunterPrefixes`, `parseDnsEntries`, `_normalizeProviderUrl`, `_iconMime`, `_normGeoIpSb`, `_normGeoIpWho`, `_geoComplete`, `_parseTraceLoc`, `fmtTrafficBytes`, `fmtTrafficRate`, `_tmonParse`, `parseAddrInfo`, `_shizukuFmtBytes`, `_nodeProbeTarget`, `shQuote`; thin wasm-bindgen wrappers over `mv2r-core` (`profiles`, `routing_ui`, `node_config`, `settings`, `settings_migrate`, `webui_misc`) |
+| Providers (`main.js`) | `src/providers.rs` | `openAddProviderModal`, `closeAddProviderModal`, `saveNewProvider`, `_createProvider`, `refreshProviderInfo` (DOMParser title/icon candidates + `httpRequest` through the local SOCKS hop), `checkProviderConnect`, `checkProviderInfo`, `checkProviderAdd`, `openProviderSite`, `pinProviderShortcut`, `checkProviderSync`; pure `provider_category_name`, `provider_title_clean`, `icon_link_rank`, `is_icon_rel`, `resolve_icon_candidate`, `icon_mime_from_body`, `is_valid_png_data_uri` |
+| Traffic/Network settings & DNS modal (`main.js`) | `src/settings_tabs.rs` | `applyRunModeUi`, `refreshSocksLoopbackUi`, `rerollSocksLoopbackUi`, `changeRunMode`, `refreshExposeSocksInfo`, `updateExposeSocksInfo`, `migrateDnsSettings`, `_DNS_SVG`, `openDnsModal`, `closeDnsModal`, `saveDnsModal`, `_buildDnsCard`, `_buildDnsItem`, `_dnsEl`, `_dnsIconBtn`, `resetTrafficSettings`, `saveNetworkSettingsForm`, `updateTetherOffloadWarning`, `refreshUpstreamIfaceOptions`, `migrateLanBypassSetting`, `renderLanBypassList`, `setLanBypassAll`, `updateLanBypassSummary`, `collectLanProxyCidrs`, `syncBypassIfaceState`, `applyBypassIfaceForm`; pure DNS draft ops, expose-SOCKS rows/port, upstream iface cmd/parser, bypass-iface state/plan, LAN bypass HTML, run-mode wiring |
+| DNS resolution & config injection (`main.js`) | `src/dns_flow.rs` | `_sleep`, `_socksIfRunning`, `_dnsjsonQuery`, `_resolveDomainViaServers`, `_resolveDomainCached`, `resolveOutboundViaSystemDns`, `finalizeConfigDns`, `getLocalAddresses`, `injectGatewayLocalHosts`, `injectLocalDnsHost`; pure `parse_dnsjson_output`, `config_host_keys`, `inject_gateway_local_hosts_pure`, `inject_local_dns_host_pure`, `apply_resolved_outbound_dns`, `finalize_dns_meta_from`, `parse_bridge_local_addresses` |
+| Routing tab UI, drag sort, policy groups (`main.js`) | `src/routing_tab.rs` | `renderRoutingRules`, `moveRoutingRule`, `_populateRuleOutboundSelect`, `openAddRoutingRuleModal`, `editRoutingRule`, `closeRoutingRuleModal`, `saveRoutingRule`, `addUnknownAppsToProcess`, `openProcessPicker`, `closeProcessPicker`, `confirmProcessPicker`, `setProcessPickerFilter`, `onProcessPickerSearch`, `renderProcessPicker`, `loadProcessPickerPage`, `onProcessPickerScroll`, `_buildProcessPickerRow`, `toggleRoutingRuleEnabled`, `deleteRoutingRule`, `persistRoutingRules`, `resetRoutingRulesToDefault`, `openImportRoutingModal`, `closeImportRoutingModal`, `fetchRoutingPresetFromUrl`, `importRoutingRulesFromJson`, `exportRoutingRulesToClipboard`, `_scrollParentOf`, `_startDragSort` (pointer-event drag/reorder with auto-scroll + rAF), `openMoveNodeModal`, `closeMoveNodeModal`, `confirmMoveNode`, `openPolicyGroupModal`, `closePolicyGroupModal`, `savePolicyGroup`; pure routing view/badges/outbound options, import/export/save-rule models, process picker rows/confirm, policy-group validation, move-node mutation |
+| Probe pipelines & flags (`main.js`) | `src/probes.rs` | `_acquireTestSlot`/`_releaseTestSlot` promise slot pool, `_resolveNodeConfigStr`, `_resolveDialHosts`, `_tcpPing`, `_buildXrayTestInbound`, `_pinProbeDns`, `_buildProbeScript`, `_startProbeXray`, `_stopProbeXray`, `_pingKey`, `_setPingResult`, `_restorePingResult`, `_runTcping`, `_runObsProbe`, `_runRealDelay`, `_runIpCheck`, `_execNodeProbe`, `_logDial`, `showTestLog`, `closeTestLog`, `copyTestLog`, `_pingCategory`, `runCategoryTest`, `runNodeTest`, `isAutoFlagEnabled`, `_fetchNodeLoc`, `_runFlagLookup`, `_needsFlag`, `fetchCategoryFlags`, `autoFetchFlags`, `runCategoryFlags`, `runNodeFlag`, `parallelWithLimit`; pure tcping/obsprobe parsing, probe-script/Xray probe-config builders, flag-needs-lookup, local dial-host resolution; remote overrides for `_pinProbeDns`/`_startProbeXray`/`_stopProbeXray`/`_runObsProbe` are honoured when `MV_REMOTE` is set |
+| Monitors, panels, Shizuku & deep links (`main.js`) | `src/monitors.rs` | `openProxyInfo`, `_pinfoSet`, `_pinfoState`, `_fetchGeoRace` (raced api.ip.sb/ipwho.is), `refreshProxyInfo`; Traffic Monitor `_activeTrafficTab`, `_isTrafficTabActive`, `_tmonSyncSubtabs`, `switchTrafficSub`, `_tmonVerb`, `startTrafficMonitor`, `startTrafficPolling`, `stopTrafficPolling`, `pollTraffic`, `pollTrafficNonRoot`, `pollTrafficIps`, `_tmonApplyTun`, `renderTrafficChart`, `_tmonGroups`, `_tmonApplyIps`, `renderTrafficIpList`, `_tmonDevState`, `_tmonDevActions`, `_tmonCtlRun`, `trafficBlockToggle`, `trafficSetLimit`, `trafficSetLimitAll`, `trafficResetDevice`, `_tmonSyncLimitAll`, `promptTrafficLimit`, `resetTrafficCounters`, `toggleTrafficCounting`; Latency Monitor `_isLatencyTabActive`, `startLatencyMonitor`, `stopLatencyMonitor`, `syncLatencyMonitorState`, `startLatencyPolling`, `stopLatencyPolling`, `_latencyProbeKeepAlive`, `_latencyProbeFresh`, `pollLatencyNonRoot`, `pollLatency`, `renderNetworkInterfaceInfo`, `updateLatencyStats`, `renderLatencyChart`; IP Hunter `syncIpHunterState`, `toggleIpHunter`, `onIpHunterInputChange`, `saveIpHunterPrefixes`; Shizuku `initShizukuShare`, `saveShizukuShareSettings`, `refreshShizukuShare`, `adbPairAction`, `shizukuShareAction`; `generateWarpAccount`, `importPendingSublist`, `checkDeepLink`, `_suspendBackgroundWork`, `_resumeBackgroundWork`; pure tmon groups/device state, limit parsing, latency stats/chart SVG, pinfo values, Shizuku view/errors, WARP registration fields |
+| wasm common helpers | `src/web_common.rs` (wasm32 only) | shared `tr/toast`, `helper_cmd`, `stub_dir`, `socks_if_running`, DOM property helpers, UTF-16 slices, `reference_main_present` (defers startup to reference `main.js` only while its classic script tag is on the page) |
 
 `webuiInit()` is the page bootstrap: it installs the remote shim (remote mode),
 remote overrides, native clipboard shim, loads/applies the theme, and
 initializes update check, export logs, settings I/O, app settings, main shell
-(menu keyboard/click handling, log timer visibility hooks, DOM-ready startup
-fallback when the reference `main.js` is not loaded), geo assets (`switchTab`
+(menu keyboard/click handling, log timer visibility hooks), state flow
+(DOM-ready `loadState()` startup + visibility/pagehide suspend/resume hooks
+when the reference `main.js` script tag is absent), geo assets (`switchTab`
 wrapper), external control (overlay write guard), back navigation, remote
-WebUI settings and the remote login page. Ordering matters in remote mode:
-`remote-shim` → `remote-override` → `external` guard (mirrors the original
-script order so the overlay guard wraps the remote `writeFileB64`).
+WebUI settings, the remote login page and the monitors init (hide IP Hunter
+in non-root mode, start the Shizuku card poller after load). Ordering matters
+in remote mode: `remote-shim` → `remote-override` → `external` guard (mirrors
+the original script order so the overlay guard wraps the remote
+`writeFileB64`).
 
 ### Transitional bridges to still-JS `main.js`
 
@@ -145,8 +156,9 @@ exactly like the original script's load-time replacement.
 
 ## Tests and oracle
 
-- `cargo test -p mv2r-webui` runs 122 host unit tests plus 38 integration tests
-  in `tests/oracle_fixtures.rs` that replay the golden fixtures under
+- `cargo test -p mv2r-webui` runs 155 host unit tests plus 38 integration tests
+  in `tests/oracle_fixtures.rs` and 9 batch-5 integration tests in
+  `tests/batch5_fixtures.rs` that replay the golden fixtures under
   `tests/fixtures/` (generated by `node rust/tools/webui-oracle.mjs` from the
   reference JS in Node; `TZ=UTC` is pinned in the oracle for geo `fmtDate`).
   - `i18n.json`: translations/fallbacks, `$` replacement-pattern quirks,
@@ -222,9 +234,12 @@ exactly like the original script's load-time replacement.
     (4 languages), `_shizukuErrorText`, log classify/slide, `escapeHtml`,
     About/external URL guards, `ABOUT_LINKS`, and log tail/count/font/command
     templates.
+  - `batch5.json`: reference `main.js` batch-5 flows captured from the full fake-DOM page: form/parse helpers (`sanitizeExposeSocksPort`, `sanitizeUpstreamIface`, `sanitizeBypassIfaceList`, `sanitizeIpHunterPrefixes`, `parseDnsEntries`, `parseLocalAddrs`, `parseAddrInfo`, `_normalizeProcessInput`, `_rtSplitCsv`/`_rtToCsv`, `_normalizeProviderUrl`, `_iconMime`, `_parseTraceLoc`, `fmtTrafficBytes`/`fmtTrafficRate`, `_shizukuFmtBytes`, `_summarizeRoutingRule`, `_ruleHasProcess`, `_nodeProbeTarget`, `_tmonParse`, geo normalisation), DNS icon SVG markup, LAN-bypass list HTML, `renderRoutingRules` row snapshots (disabled/warn/badge/node/group text, sdk/routeOnly matrix, en/vi), `_populateRuleOutboundSelect` option trees (integer-like categories, duplicate remarks, missing node/group), routing preset import/export JSON + `saveRoutingRule` field key order, `savePolicyGroup` edits/validation toasts, `confirmMoveNode` profiles/active/expanded transitions, latency stats + chart SVG markup, `_buildProbeScript` exact text + `_buildXrayTestInbound` socks/obs config strings, Shizuku share-card states/errors (en/vi), proxy-info panel values/states, provider category creation, and `injectGatewayLocalHosts`/`injectLocalDnsHost` config injection.
 - `node rust/tools/webui-wasm-smoke.mjs` loads `pkg/` in Node and compares the
-  actual WASM exports (including all U9/main.js export names and DOM-less
-  no-op calls of the log/hosts/shell flows), `t`, `MVTheme.lch/rgbToHex/hexToRgb/hexToLch`,
+  actual WASM exports (including all U9/main.js export names, the batch-5
+  provider/settings/DNS/routing/probe/monitor exports, pure batch-5 assertions,
+  `parallelWithLimit` and DOM-less no-op calls of the flows), `t`,
+  `MVTheme.lch/rgbToHex/hexToRgb/hexToLch`,
   `paletteFromSeed`, `paletteFromSystem`, `buildScheme`, `get`) against the
   reference `theme.js` / `i18n.js` evaluated in a vm, checks the remaining
   exports (including every U9 export name, `_extParsePolicyGroup`, `extState`
@@ -238,22 +253,21 @@ exactly like the original script's load-time replacement.
 
 ## Known gaps / not done in this pass
 
-- Still in reference JS: remaining `main.js` DOM/UI flows — provider-site
-  flows (`refreshProviderInfo`, `checkProvider*`, `openProviderSite`,
-  `pinProviderShortcut`), add-category/provider/move/policy-group modals,
-  settings/network/routing/latency/traffic tabs and DNS modals (only the
-  settings-form bind/save and DNS group visibility/summary helpers are in
-  Rust), routing rule modal/process picker/presets, probe pipelines
-  (TCPing/real delay/IP check/flags) and `autoFetchFlags`/`_restorePingResult`
-  hooks, traffic monitor pollers/charts/device control, latency monitor
-  pollers/chart, proxy-info panel, Shizuku share card, deep links,
-  `importPendingSublist`, `applyRunModeUi`, `generateWarpAccount`, the drag-sort
-  pointer helper (`_startDragSort`, called as a JS global from the rendered
-  drag handle), and the remaining `window.*` helpers. `vars.js`, `helper.js`
-  (logic already in `mv2r-core`), `i18n.js` and `index.html` wiring stay in JS
-  until cut-over; `index.html` and `login.html` still load the reference
-  scripts. `demo/loader.js` can load the WASM bundle and run `webuiInit` next
-  to them, but this was not smoke-tested in a WebView/device.
+- Cut-over still to do: every `main.js` global function (403 function /
+  const-arrow names, plus `_DNS_SVG` and helper.js `rememberUserUid`) now has
+  a wasm export, and every identifier called from inline `on*` handlers in
+  `index.html` resolves to a wasm export (or DOM builtin). `index.html` and
+  `login.html` still load the reference classic scripts and have no inline
+  `<script>` blocks; the remaining cut-over step is replacing those script
+  tags with a module loader (like `demo/loader.js`, which copies all exports
+  onto `window`, sets `window.MVTheme` before `webuiInit()`), shipping `pkg/`
+  with the WebUI assets, deleting the reference JS files, and running a
+  WebView/device pass. `state_flow::init` now detects the reference `main.js`
+  by its `<script src="...main.js">` tag, so with the tag removed it owns
+  the DOMContentLoaded → `loadState(callback)` startup and the
+  visibility/pagehide suspend/resume hooks; `main.js`'s own listener is
+  deferred to while present. `vars.js`, `helper.js` (logic already in
+  `mv2r-core`), `i18n.js` stay in JS only until that cut-over.
 - The new `state_flow`/`dashboard`/`node_modal` DOM glue compiles for wasm32
   and mirrors the reference DOM/flow, but is only covered by host/oracle tests
   on the pure state/view-model half and by DOM-less WASM smoke calls (including
@@ -269,8 +283,8 @@ exactly like the original script's load-time replacement.
   invalid/valid forms (`https://[::1`, `https://:80`, IPv6 brackets, ports).
 - `resolveXrayConfigChecked` / `_resolveXrayConfig` build the `ConvertContext`
   from the current settings/hosts/ksu bridge for the ported generator;
-  `extGroup` is read from the JS global `window._extGroup` while
-  external-session code still lives in JS.
+  `extGroup` is read from the global `window._extGroup`, which `external.rs`
+  sets (or clears) for an external-session policy group.
 - `saveEditedSubscription` keeps the original's settings write on rename and
   updates policy-group `pg.source` references; it does not call
   `syncProviderNodesToNative` beyond what `saveProfiles` already does.
@@ -284,12 +298,13 @@ exactly like the original script's load-time replacement.
   covered by host/oracle tests and the WASM smoke test (DOM-less). A real
   WebView pass is still needed to validate layout, timer ids and
   `window.ksu.exec`/`saveTextFile` callbacks on-device.
-- `main_shell::init` leaves the DOM-ready `loadState()` sequence to the
-  reference `main.js` while it is loaded; the Rust post-load fallback only runs
-  when `loadState` is absent. Likewise log auto-refresh visibility hooks defer
-  to `main.js`'s own suspend/resume handler while it exists. `changeLanguage`
-  writes `advSettings.lang`/`currentLang` through the transitional lexical
-  bridge and calls the still-JS summary/render hooks.
+- With the reference `main.js` script tag present, its DOMContentLoaded
+  listener still drives `loadState()` and the visibility/pagehide hooks; the
+  Rust startup (state_flow init: DOM-ready `loadState(run_post_load)`,
+  visibility suspend/resume + status refresh, pagehide latency stop) takes
+  over once the tag is removed. `changeLanguage` writes
+  `advSettings.lang`/`currentLang` through the transitional lexical bridge and
+  calls the summary/render globals (wasm exports once loaded).
 - `validateCustomConfig` returns the engine-specific JSON.parse error text as
   `{reason}` (V8 vs serde_json wording); the fixture pins the structural
   branches and i18n keys, with parse-error wording excluded like ADR-009's
@@ -314,6 +329,21 @@ exactly like the original script's load-time replacement.
   between the bootstrap-installed listeners (`geoassets` `switchTab` wrapper,
   external guard, remote shim) and the still-JS `main.js` should be checked in
   the WebView before cut-over.
+- Batch-5 wasm DOM glue (provider DOMParser icon scraping, DNS modal card
+  listeners, drag-sort pointer capture/rAF auto-scroll, process picker paging,
+  traffic chart polyline `toFixed(1)`, traffic pollers, latency counters/chart,
+  proxy-info race, Shizuku callbacks, WARP form fill, pending-sublist import,
+  deep links) compiles for wasm32 and is covered by host/oracle tests for the
+  pure config/model/DOM-view helpers and DOM-less smoke calls; it still needs
+  a real WebView/device pass (layout, timers, ksu callbacks, pointer events).
+- Some batch-5 approximations: `_iconMime(null)` returns null instead of
+  throwing a TypeError; policy-group filter validation uses `fancy-regex`
+  with `case_insensitive(true)` rather than full JS RegExp syntax (exotic
+  JS-only patterns may differ); WARP account group ids use base36 of
+  `Math.random()` with the same 6-char shape (uniqueness loop preserved);
+  JSON parse-error wording in `_buildXrayTestInbound` follows serde_json
+  (only the error branch is tested, like ADR-009's JSON.parse wording
+  exception).
 - Translation/format approximations: `locale_compare_base` (exclude app sort)
   and trusted-app label sort use case-insensitive matching rather than full
   ICU `localeCompare`; `ext_display_name`/`inst_suffix` caps truncate at a

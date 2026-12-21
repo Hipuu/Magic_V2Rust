@@ -201,12 +201,21 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   TUN fd, live notification text, applog persistence, full LogExporter, HTTP webpki roots/no
   VpnService.protect, root app_process app/icon fallbacks, MagicVpnService xray/helper
   hand-off, root-shell pooling, device/emulator run.
-- In flight at 2026-12-21 21:50: WebUI `main.js` batch 5 (`providers`, `routing_tab`,
-  `settings_tabs`, `dns_flow`, `probes`, `monitors`, `core_exports`, `web_common`; partial
-  work on disk, resumed after billing cutoff).
-- Next: verify/gate WebUI batch 5; WebUI `index.html`/`login.html` cut-over + delete old JS;
-  MagicVpnService xray/helper start hand-off; emulator/device run; BusyBox replacement;
-  replace module scripts; release signing; delete reference trees.
+- **WebUI `main.js` batch 5: done 2026-12-21 22:10.** New in `mv2r-webui`: `core_exports`
+  (all core helper globals), `providers`, `settings_tabs` (DNS modal, traffic/network forms,
+  run mode, LAN bypass, expose socks), `dns_flow`, `routing_tab` (rules UI, process picker,
+  `_startDragSort`, move node, policy group), `probes` (test slot, xray test inbound/script,
+  tcping/obsprobe/real delay/IP check, flags), `monitors` (proxy info, traffic/latency
+  monitors + charts + device control, IP hunter, Shizuku share, WARP account, pending
+  sublist, deep links, suspend/resume), `web_common`; `fancy-regex` dep; `state_flow::init`
+  now owns DOM-ready `loadState` when the reference `main.js` script tag is absent.
+  **403/403 `main.js` functions exported**, all index.html inline handlers resolve.
+  202 mv2r-webui tests (155 unit + 9 batch5 + 38 oracle), clippy + wasm check + `xtask webui`
+  + wasm smoke OK.
+- Next: WebUI `index.html`/`login.html` cut-over to the WASM loader + delete old JS (run
+  reference JS kept in git history; `rust/references/webroot`); MagicVpnService xray/helper
+  start hand-off; emulator/device run; BusyBox replacement; replace module scripts; release
+  signing; delete reference trees.
 
 ## Tools available on this machine
 

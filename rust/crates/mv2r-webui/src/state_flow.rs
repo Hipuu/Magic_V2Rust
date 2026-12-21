@@ -865,6 +865,24 @@ pub fn sync_provider_nodes_to_native_js() {
     web::sync_provider_nodes_to_native();
 }
 
+/// `_endSubFetch(category, render = true)`: drops a category from the
+/// in-flight subscription set and re-renders the profile list.
+#[wasm_bindgen(js_name = _endSubFetch)]
+pub fn end_sub_fetch_js(category: JsValue, render: JsValue) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let cat = crate::dom::js_to_string(&category);
+        let do_render = if render.is_undefined() {
+            true
+        } else {
+            render.is_truthy()
+        };
+        web::end_sub_fetch(&cat, do_render);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (category, render);
+}
+
 #[wasm_bindgen(js_name = _providerNodeList)]
 pub fn provider_node_list_js(cat: JsValue) -> JsValue {
     #[cfg(target_arch = "wasm32")]
@@ -2631,7 +2649,7 @@ pub(crate) mod web {
         }
     }
 
-    fn end_sub_fetch(category: &str, render: bool) {
+    pub(crate) fn end_sub_fetch(category: &str, render: bool) {
         sub_fetching()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -3521,28 +3539,44 @@ pub(crate) mod web {
 
     pub fn init() {
         // The reference main.js still owns the DOMContentLoaded startup while
-        // it is on the page (its own listener calls the exported loadState).
-        if st::has_global_fn("checkDeepLink") || !st::has_global_fn("loadState") {
+        // its classic script tag is on the page (its own listener calls the
+        // exported loadState). After cut-over the WASM bundle runs it.
+        if crate::web_common::reference_main_present() {
             return;
         }
         if let Some(doc) = dom::document() {
             let doc_vis = doc.clone();
             dom::add_listener(&doc, "visibilitychange", move |_| {
-                crate::logtab::visibility_changed(doc_vis.hidden());
+                if doc_vis.hidden() {
+                    crate::logtab::visibility_changed(true);
+                    crate::monitors::web::suspend_background_work();
+                } else {
+                    crate::logtab::visibility_changed(false);
+                    crate::monitors::web::resume_background_work();
+                    update_status_display_impl(None);
+                }
             });
             if let Some(win) = dom::window() {
                 let target: &web_sys::EventTarget = win.unchecked_ref();
                 dom::add_listener(target, "pagehide", |_| {
-                    crate::logtab::stop_log_auto_refresh();
+                    crate::monitors::web::suspend_background_work();
+                    if crate::monitors::web::is_latency_tab_active() {
+                        let cmd = crate::web_common::helper_cmd("stop_monitor_latency");
+                        dom::exec_shell(&cmd, |_o, _e, _n| {});
+                    }
                 });
             }
+            let start = || {
+                let cb = Closure::once_into_js(run_post_load);
+                load_state(cb);
+            };
             if doc.ready_state() == "loading" {
-                dom::add_listener(&doc, "DOMContentLoaded", |_| {
-                    let cb = Closure::once_into_js(run_post_load);
+                dom::add_listener(&doc, "DOMContentLoaded", move |_| {
+                    let cb = Closure::once_into_js(start);
                     let _ = dom::call_global("setTimeout", &[cb, JsValue::from_f64(0.0)]);
                 });
             } else {
-                let cb = Closure::once_into_js(run_post_load);
+                let cb = Closure::once_into_js(start);
                 let _ = dom::call_global("setTimeout", &[cb, JsValue::from_f64(0.0)]);
             }
         }

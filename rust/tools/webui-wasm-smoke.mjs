@@ -449,6 +449,290 @@ await wasm.fetchSubscription('Manual', 'https://none.invalid/sub');
 assertEq(await wasm.removeCategory('Missing'), undefined, 'removeCategory no-op');
 await new Promise((r) => setTimeout(r, 20));
 
+// ---- U9 batch 5: providers, settings tabs/DNS modal, routing tab, probes,
+// traffic/latency monitors, proxy info, Shizuku card, deep links ----
+const batch5Fns = [
+  'extractUrisFromText', 'parseSubUserinfo', 'buildNodeKey', 'parseProxyUri', 'getFullNodeDetails',
+  'serializeNodeDetailsToUri', '_normalizeFinalMask', '_nodeRemark', '_findNodeByRemark',
+  '_collectRouteNodeUris', 'dnsSettingsFor', 'dnsSetting', '_dropMark255Text', '_stripMark255',
+  '_stripSockoptMarks', '_isGroupNode', '_toGroup', '_allPolicyGroups', '_findPolicyGroup',
+  '_policyGroupNodes', '_enabledGroupRuleIds', '_collectPolicyGroupsResolved', '_activeIsGroup',
+  '_migrateLegacyPolicyGroups', '_cyrb53', '_uniqueNodeId', '_hashNodeId', '_ruleHasProcess',
+  '_summarizeRoutingRule', '_normalizeProcessInput', '_rtSplitCsv', '_rtToCsv',
+  'sanitizeExposeSocksPort', 'parseLocalAddrs', 'sanitizeUpstreamIface', 'sanitizeBypassIfaceList',
+  'sanitizeIpHunterPrefixes', 'parseDnsEntries', '_normalizeProviderUrl', '_iconMime', '_normGeoIpSb',
+  '_normGeoIpWho', '_geoComplete', '_parseTraceLoc', 'fmtTrafficBytes', 'fmtTrafficRate', '_tmonParse',
+  'parseAddrInfo', '_shizukuFmtBytes', '_nodeProbeTarget', 'shQuote', '_endSubFetch', '_tabFormState',
+  'openAddProviderModal', 'closeAddProviderModal', 'saveNewProvider', '_createProvider',
+  'refreshProviderInfo', 'checkProviderConnect', 'checkProviderInfo', 'checkProviderAdd',
+  'openProviderSite', 'pinProviderShortcut', 'checkProviderSync',
+  'applyRunModeUi', 'refreshSocksLoopbackUi', 'rerollSocksLoopbackUi', 'changeRunMode',
+  'refreshExposeSocksInfo', 'updateExposeSocksInfo', 'migrateDnsSettings', '_DNS_SVG', 'openDnsModal',
+  'closeDnsModal', 'saveDnsModal', '_buildDnsCard', '_buildDnsItem', '_dnsEl', '_dnsIconBtn',
+  'resetTrafficSettings', 'saveNetworkSettingsForm', 'updateTetherOffloadWarning',
+  'refreshUpstreamIfaceOptions', 'migrateLanBypassSetting', 'renderLanBypassList', 'setLanBypassAll',
+  'updateLanBypassSummary', 'collectLanProxyCidrs', 'syncBypassIfaceState', 'applyBypassIfaceForm',
+  '_sleep', '_socksIfRunning', '_dnsjsonQuery', '_resolveDomainViaServers', '_resolveDomainCached',
+  'resolveOutboundViaSystemDns', 'finalizeConfigDns', 'getLocalAddresses', 'injectGatewayLocalHosts',
+  'injectLocalDnsHost',
+  'renderRoutingRules', 'moveRoutingRule', '_populateRuleOutboundSelect', 'openAddRoutingRuleModal',
+  'editRoutingRule', 'closeRoutingRuleModal', 'saveRoutingRule', 'addUnknownAppsToProcess',
+  'openProcessPicker', 'closeProcessPicker', 'confirmProcessPicker', 'setProcessPickerFilter',
+  'onProcessPickerSearch', 'renderProcessPicker', 'loadProcessPickerPage', 'onProcessPickerScroll',
+  '_buildProcessPickerRow', 'toggleRoutingRuleEnabled', 'deleteRoutingRule', 'persistRoutingRules',
+  'resetRoutingRulesToDefault', 'openImportRoutingModal', 'closeImportRoutingModal',
+  'fetchRoutingPresetFromUrl', 'importRoutingRulesFromJson', 'exportRoutingRulesToClipboard',
+  '_scrollParentOf', '_startDragSort', 'openMoveNodeModal', 'closeMoveNodeModal', 'confirmMoveNode',
+  'openPolicyGroupModal', 'closePolicyGroupModal', 'savePolicyGroup',
+  '_acquireTestSlot', '_releaseTestSlot', '_resolveNodeConfigStr', '_resolveDialHosts', '_tcpPing',
+  '_buildXrayTestInbound', '_pinProbeDns', '_buildProbeScript', '_startProbeXray', '_stopProbeXray',
+  '_pingKey', '_setPingResult', '_restorePingResult', '_runTcping', '_runObsProbe', '_runRealDelay',
+  '_runIpCheck', '_execNodeProbe', '_logDial', 'showTestLog', 'closeTestLog', 'copyTestLog',
+  '_pingCategory', 'runCategoryTest', 'runNodeTest', 'isAutoFlagEnabled', '_fetchNodeLoc',
+  '_runFlagLookup', '_needsFlag', 'fetchCategoryFlags', 'autoFetchFlags', 'runCategoryFlags',
+  'runNodeFlag', 'parallelWithLimit',
+  'openProxyInfo', '_pinfoSet', '_pinfoState', '_fetchGeoRace', 'refreshProxyInfo',
+  '_activeTrafficTab', '_isTrafficTabActive', '_tmonSyncSubtabs', 'switchTrafficSub', '_tmonVerb',
+  'startTrafficMonitor', 'startTrafficPolling', 'stopTrafficPolling', 'pollTraffic',
+  'pollTrafficNonRoot', 'pollTrafficIps', '_tmonApplyTun', 'renderTrafficChart', '_tmonGroups',
+  '_tmonApplyIps', 'renderTrafficIpList', '_tmonDevState', '_tmonDevActions', '_tmonCtlRun',
+  'trafficBlockToggle', 'trafficSetLimit', 'trafficSetLimitAll', 'trafficResetDevice',
+  '_tmonSyncLimitAll', 'promptTrafficLimit', 'resetTrafficCounters', 'toggleTrafficCounting',
+  '_isLatencyTabActive', 'startLatencyMonitor', 'stopLatencyMonitor', 'syncLatencyMonitorState',
+  'startLatencyPolling', 'stopLatencyPolling', '_latencyProbeKeepAlive', '_latencyProbeFresh',
+  'pollLatencyNonRoot', 'pollLatency', 'renderNetworkInterfaceInfo', 'updateLatencyStats',
+  'renderLatencyChart', 'syncIpHunterState', 'toggleIpHunter', 'onIpHunterInputChange',
+  'saveIpHunterPrefixes', 'initShizukuShare', 'saveShizukuShareSettings', 'refreshShizukuShare',
+  'adbPairAction', 'shizukuShareAction', 'generateWarpAccount', 'importPendingSublist', 'checkDeepLink',
+  '_suspendBackgroundWork', '_resumeBackgroundWork', 'rememberUserUid',
+];
+for (const name of batch5Fns) assert(typeof wasm[name] === 'function', `batch5 export ${name} present`);
+
+// pure helpers from batch 5
+assertEq(wasm._normalizeProviderUrl('example.com'), 'https://example.com/', '_normalizeProviderUrl');
+assertEq(wasm._normalizeProviderUrl('http://x.com'), null, '_normalizeProviderUrl http');
+assertEq(wasm._iconMime('iVBORw0KGgo'), 'image/png', '_iconMime');
+assertEq(wasm.sanitizeExposeSocksPort('80'), 10808, 'sanitizeExposeSocksPort default');
+assertEq(wasm.sanitizeExposeSocksPort(' 10808 '), 10808, 'sanitizeExposeSocksPort valid');
+assertEq(wasm.sanitizeUpstreamIface(' eth0 '), 'eth0', 'sanitizeUpstreamIface');
+assertEq(wasm.sanitizeUpstreamIface('bad iface'), 'auto', 'sanitizeUpstreamIface bad');
+assertEq(wasm.sanitizeBypassIfaceList(' a, b  c '), 'a,b,c', 'sanitizeBypassIfaceList');
+assertEq(wasm.sanitizeIpHunterPrefixes('10.0.0.1;bad;10.0.0.2'), '10.0.0.1;10.0.0.2', 'sanitizeIpHunterPrefixes');
+assertEq(wasm.parseDnsEntries(' a, b  a '), ['a', 'b'], 'parseDnsEntries');
+assertEq(wasm.fmtTrafficBytes(1536), '1.50 KB', 'fmtTrafficBytes');
+assertEq(wasm.fmtTrafficRate(1024), '1.00 KB/s', 'fmtTrafficRate');
+assertEq(wasm._tmonParse('T 1 2\nO 1').on, true, '_tmonParse on');
+assertEq(wasm._tmonParse('T 1 2').self, [], '_tmonParse self array');
+assertEq(wasm._nodeProbeTarget({ outbounds: [] }), null, '_nodeProbeTarget empty');
+assertEq(wasm._summarizeRoutingRule({ domain: 'a.com' }), 'domain: a.com', '_summarizeRoutingRule');
+assertEq(wasm._normalizeProcessInput('com.a, -1, bad!').tokens, ['com.a', '__unknown_apps__'], '_normalizeProcessInput tokens');
+assertEq(wasm._normalizeProcessInput('com.a, -1, bad!').invalid, ['bad!'], '_normalizeProcessInput invalid');
+assertEq(wasm._rtToCsv(['a', ' b ']), 'a,b', '_rtToCsv');
+assertEq(wasm._rtSplitCsv('a, b ,, c'), ['a', 'b', 'c'], '_rtSplitCsv');
+assertEq(wasm._normalizeFinalMask('{"a":1}'), '{"a":1}', '_normalizeFinalMask');
+assertEq(wasm._parseTraceLoc('loc=VN'), 'vn', '_parseTraceLoc');
+assertEq(wasm._geoComplete({ ip: '1.2.3.4' }), false, '_geoComplete');
+assertEq(wasm._shizukuFmtBytes(1536), '1.5 KB', '_shizukuFmtBytes');
+assertEq(wasm._uniqueNodeId([{ id: 'a' }, { id: 'a-2' }], 'a'), 'a-3', '_uniqueNodeId');
+assertEq(wasm._cyrb53('x'), wasm._cyrb53('x'), '_cyrb53 deterministic');
+assertEq(wasm.shQuote("a'b"), "'a'\\''b'", 'shQuote');
+assertEq(wasm._pingKey('c', 'n'), 'c\u0000n', '_pingKey');
+assertEq(wasm._isGroupNode({ rawUri: 'pgroup://g', pg: { type: 'random' } }), true, '_isGroupNode');
+assertEq(wasm._toGroup('Manual', { id: 'g', name: 'G', pg: { type: 'random' } }),
+  { id: 'g', name: 'G', container: 'Manual', type: 'random', category: '', filter: '' }, '_toGroup');
+assertEq(wasm._DNS_SVG('X'),
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">X</svg>',
+  '_DNS_SVG');
+assertEq(wasm._tabFormState('missing'), { fields: {}, extra: null }, '_tabFormState missing');
+assertEq(wasm.parseLocalAddrs('2: wlan0    inet 1.2.3.4/24 scope global wlan0'),
+  [{ iface: 'wlan0', addr: '1.2.3.4', v6: false }], 'parseLocalAddrs');
+assertEq(wasm.parseAddrInfo('2: wlan0: <UP>\n inet 1.2.3.4/24 scope global'),
+  { iface: 'wlan0', ipv4: '1.2.3.4', ipv6: null }, 'parseAddrInfo');
+assertEq(wasm._tmonDevState('aa:bb:cc:dd:ee:ff'),
+  { blocked: false, limit: 0, byDefault: false, left: 0 }, '_tmonDevState default');
+assertEq(wasm._needsFlag({ id: 'n' }, false), true, '_needsFlag no loc');
+assertEq(wasm._needsFlag({ id: 'n', loc: 'vn' }, false), false, '_needsFlag has loc');
+assertEq(wasm.isAutoFlagEnabled(), true, 'isAutoFlagEnabled default');
+assertEq(wasm._latencyProbeFresh() instanceof Promise, true, '_latencyProbeFresh promise');
+assertEq(await wasm._latencyProbeFresh(), null, '_latencyProbeFresh without bridge');
+
+// DOM-less no-op calls of the new exported flows
+wasm.openProxyInfo();
+wasm._pinfoSet('ip', 'x');
+wasm._pinfoState('', '');
+wasm.refreshProxyInfo();
+const geoRace = await wasm._fetchGeoRace();
+assert(geoRace && geoRace.d === null && geoRace.ms === null, '_fetchGeoRace without bridge');
+wasm._activeTrafficTab();
+wasm._isTrafficTabActive();
+wasm._tmonSyncSubtabs();
+wasm.switchTrafficSub('ip');
+wasm.switchTrafficSub('tun');
+wasm._tmonVerb('traffic_poll');
+wasm.stopTrafficPolling();
+wasm.pollTraffic();
+wasm.pollTrafficNonRoot();
+wasm.pollTrafficIps();
+wasm._tmonApplyTun({ tx: 1, rx: 2 }, { iface: 'x' });
+wasm._tmonApplyTun({ tx: NaN, rx: NaN }, { iface: '' });
+wasm.renderTrafficChart();
+wasm._tmonGroups({ ips: {}, dips: {}, self: [], blocked: [], limit: {} }, {}, {});
+wasm._tmonApplyIps(null);
+wasm._tmonApplyIps({ ips: {}, dips: {}, self: [], blocked: [], limit: {}, quota: {}, mac: {}, on: null, err: false, all: 0, dall: 0 });
+wasm.renderTrafficIpList([], 0, 0, 1);
+wasm.renderTrafficIpList([{ self: true, mac: '', ips: ['1.2.3.4'], bytes: 10, down: 5, rate: 1, drate: 0.5 }], 1, 1, 20);
+wasm._tmonDevState('aa:bb:cc:dd:ee:ff');
+wasm._tmonDevActions('aa:bb:cc:dd:ee:ff', {});
+wasm._tmonCtlRun('bad verb', 'x');
+wasm._tmonSyncLimitAll();
+wasm.resetTrafficCounters();
+wasm.toggleTrafficCounting();
+wasm.trafficResetDevice('bad');
+wasm.trafficSetLimitAll();
+wasm._isLatencyTabActive();
+wasm.stopLatencyMonitor();
+wasm.stopLatencyPolling();
+wasm.pollLatency();
+wasm.pollLatencyNonRoot();
+wasm.renderNetworkInterfaceInfo('');
+wasm.updateLatencyStats();
+wasm.renderLatencyChart();
+wasm.syncIpHunterState();
+wasm.toggleIpHunter();
+wasm.onIpHunterInputChange();
+wasm.saveIpHunterPrefixes();
+wasm.initShizukuShare();
+wasm.saveShizukuShareSettings();
+wasm.refreshShizukuShare();
+wasm.adbPairAction();
+wasm.shizukuShareAction();
+wasm.generateWarpAccount();
+wasm.importPendingSublist();
+wasm.checkDeepLink();
+wasm._suspendBackgroundWork();
+wasm._resumeBackgroundWork();
+wasm._sleep(0);
+assertEq(await wasm._sleep(0), undefined, '_sleep resolves undefined');
+assertEq(await wasm._socksIfRunning(), '', '_socksIfRunning without bridge');
+assertEq(await wasm._dnsjsonQuery('example.com', '1.1.1.1'), [], '_dnsjsonQuery without shell');
+assertEq(await wasm._resolveDomainViaServers('gateway.local', ['1.1.1.1']), [], '_resolveDomainViaServers reserved');
+assertEq(await wasm._resolveDomainCached('example.com', []), [], '_resolveDomainCached empty');
+assertEq(await wasm.resolveOutboundViaSystemDns('{}', {}), '{}', 'resolveOutboundViaSystemDns empty config');
+assertEq(await wasm.finalizeConfigDns('{}'), '{}', 'finalizeConfigDns no dns');
+assertEq(await wasm.getLocalAddresses(), [], 'getLocalAddresses without bridge');
+assertEq(await wasm.injectGatewayLocalHosts('{}'), '{}', 'injectGatewayLocalHosts no dns');
+assertEq(await wasm.injectLocalDnsHost('{}'), '{}', 'injectLocalDnsHost no dns');
+
+wasm.closeAddProviderModal();
+wasm.saveNewProvider();
+wasm.refreshProviderInfo('Missing');
+wasm.checkProviderConnect();
+wasm.checkProviderInfo();
+wasm.checkProviderAdd();
+wasm.openProviderSite('Missing');
+wasm.pinProviderShortcut('Missing');
+wasm.checkProviderSync();
+
+wasm.applyRunModeUi();
+wasm.refreshSocksLoopbackUi();
+wasm.rerollSocksLoopbackUi();
+wasm.changeRunMode('root');
+wasm.refreshExposeSocksInfo();
+wasm.updateExposeSocksInfo();
+wasm.migrateDnsSettings();
+wasm.openDnsModal();
+wasm.closeDnsModal();
+wasm.saveDnsModal();
+wasm._buildDnsCard({ key: 'direct' });
+wasm._buildDnsItem({ key: 'direct' }, 'x', 0);
+wasm._dnsEl('div', 'c', 't');
+wasm._dnsIconBtn('<svg/>', 't', null, '');
+wasm.resetTrafficSettings();
+wasm.saveNetworkSettingsForm();
+wasm.updateTetherOffloadWarning();
+wasm.refreshUpstreamIfaceOptions('auto', () => {});
+wasm.migrateLanBypassSetting();
+wasm.renderLanBypassList();
+wasm.setLanBypassAll(true);
+wasm.updateLanBypassSummary();
+wasm.collectLanProxyCidrs();
+wasm.syncBypassIfaceState();
+wasm.applyBypassIfaceForm(() => {});
+
+wasm.renderRoutingRules();
+wasm.moveRoutingRule(0, 1);
+wasm._populateRuleOutboundSelect('proxy');
+wasm.openAddRoutingRuleModal();
+wasm.editRoutingRule(0);
+wasm.closeRoutingRuleModal();
+wasm.saveRoutingRule();
+wasm.addUnknownAppsToProcess();
+wasm.closeProcessPicker();
+wasm.confirmProcessPicker();
+wasm.setProcessPickerFilter('user');
+wasm.onProcessPickerSearch();
+wasm.renderProcessPicker();
+wasm.loadProcessPickerPage();
+wasm.onProcessPickerScroll();
+wasm._buildProcessPickerRow({ packageName: 'com.a', appLabel: 'A' }, { key: 'com.a', user: '0', name: '' });
+wasm.toggleRoutingRuleEnabled(0);
+wasm.deleteRoutingRule(0);
+wasm.persistRoutingRules();
+wasm.resetRoutingRulesToDefault();
+wasm.openImportRoutingModal();
+wasm.closeImportRoutingModal();
+wasm.fetchRoutingPresetFromUrl();
+wasm.importRoutingRulesFromJson();
+wasm.exportRoutingRulesToClipboard();
+wasm._scrollParentOf(null);
+wasm._startDragSort({}, null, null, '.x', {});
+wasm.openMoveNodeModal({ stopPropagation() {} }, 'Missing', 'x');
+wasm.closeMoveNodeModal();
+wasm.confirmMoveNode();
+wasm.openPolicyGroupModal('');
+wasm.closePolicyGroupModal();
+wasm.savePolicyGroup();
+
+wasm._releaseTestSlot(-1);
+const slot0 = await wasm._acquireTestSlot();
+assertEq(slot0, 0, '_acquireTestSlot first slot');
+wasm._releaseTestSlot(slot0);
+wasm._resolveNodeConfigStr({ rawUri: 'freedom://direct' });
+assertEq(await wasm._tcpPing('127.0.0.1', 1), -1, '_tcpPing without shell');
+assertEq(await wasm._resolveDialHosts('{"dns":{}}', { host: '1.1.1.1' }), '1.1.1.1', '_resolveDialHosts IP literal');
+assertEq(await wasm._pinProbeDns('{}'), '{}', '_pinProbeDns empty config');
+const builtProbe = wasm._buildXrayTestInbound('{"inbounds":[],"outbounds":[]}', 0, 'socks', 'https://www.gstatic.com/generate_204');
+assert(builtProbe && builtProbe.testIp === '127.17.1.10', '_buildXrayTestInbound');
+assert(typeof wasm._buildProbeScript('a', 'b', 'c', 0) === 'string', '_buildProbeScript');
+assertEq(await wasm._startProbeXray('/tmp/x', 'QQ=='), '', '_startProbeXray without shell');
+await wasm._stopProbeXray('bad', '/tmp/x');
+assertEq(await wasm._runObsProbe('{}', 'https://www.gstatic.com/generate_204'), -1, '_runObsProbe without shell');
+wasm._logDial(() => {}, { host: 'a', port: 443 }, '1.2.3.4');
+wasm.showTestLog('t', 'b');
+wasm.closeTestLog();
+wasm.copyTestLog();
+wasm._setPingResult('Manual', 'missing', '12ms', 'var(--green)');
+wasm._restorePingResult(null, 'Manual', 'missing');
+await wasm._runTcping({ id: 'n', rawUri: 'freedom://direct' }, () => {}, () => {});
+await wasm._runRealDelay({ id: 'n', rawUri: 'freedom://direct' }, () => {}, false, () => {});
+await wasm._runIpCheck({ id: 'n', rawUri: 'freedom://direct' }, () => {}, () => {});
+await wasm._execNodeProbe({ id: 'n', rawUri: 'freedom://direct' }, 'Manual', 'tcp', {});
+assertEq(await wasm._pingCategory('Missing', 'tcp'), '', '_pingCategory missing');
+wasm.runCategoryTest({}, 'Missing', 'tcp');
+wasm.runNodeTest({}, 'Missing', 'x', 'tcp');
+wasm.fetchCategoryFlags('Missing', true);
+wasm.autoFetchFlags([]);
+wasm.runCategoryFlags({}, 'Missing');
+wasm.runNodeFlag({}, 'Missing', 'x');
+assertEq(await wasm._fetchNodeLoc({ id: 'n', rawUri: 'freedom://direct' }), '', '_fetchNodeLoc without shell');
+await wasm._runFlagLookup('Missing', { id: 'n', rawUri: 'freedom://direct' });
+const par = await wasm.parallelWithLimit([1, 2, 3], 2, (x) => Promise.resolve(x * 2));
+assertEq(par, [2, 4, 6], 'parallelWithLimit');
+wasm._endSubFetch('Missing', false);
+wasm.rememberUserUid('com.example@10', 1010200);
+wasm.rememberUserUid('bad token', 5);
+await new Promise((r) => setTimeout(r, 30));
+
 // loadState with a fake execShell/writeFileB64 bridge
 const loadedProfiles = { Manual: { url: null, nodes: [{ id: 'n1', name: 'Loaded Node', protocol: 'vless', address: 'a.com', port: 443, uuid: 'u', security: 'tls', rawUri: importUri }] } };
 const b64Profiles = Buffer.from(JSON.stringify(loadedProfiles), 'utf8').toString('base64');

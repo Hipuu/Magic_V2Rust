@@ -1,0 +1,4820 @@
+{
+ "sanitizeExposeSocksPort": [
+  {
+   "input": 10808,
+   "expected": 10808
+  },
+  {
+   "input": 80,
+   "expected": 10808
+  },
+  {
+   "input": 65535,
+   "expected": 65535
+  },
+  {
+   "input": 1024,
+   "expected": 1024
+  },
+  {
+   "input": 1025,
+   "expected": 1025
+  },
+  {
+   "input": "10808",
+   "expected": 10808
+  },
+  {
+   "input": " 80 ",
+   "expected": 10808
+  },
+  {
+   "input": "12x",
+   "expected": 10808
+  },
+  {
+   "input": "010808",
+   "expected": 10808
+  },
+  {
+   "input": "65536",
+   "expected": 10808
+  },
+  {
+   "input": 0,
+   "expected": 10808
+  },
+  {
+   "input": null,
+   "expected": 10808
+  },
+  {
+   "input": 10808.9,
+   "expected": 10808
+  },
+  {
+   "input": " 1024 ",
+   "expected": 1024
+  }
+ ],
+ "sanitizeUpstreamIface": [
+  {
+   "input": "",
+   "expected": "auto"
+  },
+  {
+   "input": "auto",
+   "expected": "auto"
+  },
+  {
+   "input": "AUTO",
+   "expected": "auto"
+  },
+  {
+   "input": "auto_workaround",
+   "expected": "auto"
+  },
+  {
+   "input": "wlan0",
+   "expected": "wlan0"
+  },
+  {
+   "input": "eth-0.1_x",
+   "expected": "eth-0.1_x"
+  },
+  {
+   "input": "too_long_interface_name",
+   "expected": "auto"
+  },
+  {
+   "input": "bad iface",
+   "expected": "auto"
+  },
+  {
+   "input": "  eth0  ",
+   "expected": "eth0"
+  },
+  {
+   "input": "UPPER12",
+   "expected": "UPPER12"
+  },
+  {
+   "input": null,
+   "expected": "auto"
+  },
+  {
+   "input": "aaaaaaaaaaaaaaa",
+   "expected": "aaaaaaaaaaaaaaa"
+  },
+  {
+   "input": "aaaaaaaaaaaaaaaa",
+   "expected": "auto"
+  }
+ ],
+ "sanitizeBypassIfaceList": [
+  {
+   "input": "",
+   "expected": ""
+  },
+  {
+   "input": " a, b  c ",
+   "expected": "a,b,c"
+  },
+  {
+   "input": "wlan0, tun+, rmnet0",
+   "expected": "wlan0,tun+,rmnet0"
+  },
+  {
+   "input": null,
+   "expected": ""
+  },
+  {
+   "input": "a,,b\n c\t,d",
+   "expected": "a,b,c,d"
+  },
+  {
+   "input": "  ",
+   "expected": ""
+  }
+ ],
+ "sanitizeIpHunterPrefixes": [
+  {
+   "input": "",
+   "expected": ""
+  },
+  {
+   "input": "10.120; 10.121,10.122;bad;1.2.3.4.5;001.1",
+   "expected": "10.120;10.121;10.122;001.1"
+  },
+  {
+   "input": " 10.0.0.1 10.0.0.2 ",
+   "expected": "10.0.0.1;10.0.0.2"
+  },
+  {
+   "input": null,
+   "expected": ""
+  },
+  {
+   "input": "999.999.999.999;1.2.3.4.5",
+   "expected": "999.999.999.999"
+  }
+ ],
+ "parseDnsEntries": [
+  {
+   "input": "",
+   "expected": []
+  },
+  {
+   "input": " a, b  c ,, a ",
+   "expected": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "input": "1.1.1.1\n8.8.8.8",
+   "expected": [
+    "1.1.1.1",
+    "8.8.8.8"
+   ]
+  },
+  {
+   "input": null,
+   "expected": []
+  },
+  {
+   "input": "quic+local://223.5.5.5 geosite:cn",
+   "expected": [
+    "quic+local://223.5.5.5",
+    "geosite:cn"
+   ]
+  }
+ ],
+ "parseLocalAddrs": [
+  {
+   "input": "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever\n2: wlan0    inet 192.168.43.1/24 brd 192.168.43.255 scope global wlan0\\       valid_lft forever\n2: wlan0    inet6 fe80::1/64 scope link\\       valid_lft forever\n3: ap0    inet 10.0.0.5/8 scope global ap0\n4: xraytun0    inet 172.19.0.1/30 scope global xraytun0\n5: rmnet0    inet6 2001:db8::2/64 scope global\n6: wlan0    inet 192.168.43.1/24 scope global wlan0\nbad line",
+   "expected": [
+    {
+     "iface": "wlan0",
+     "addr": "192.168.43.1",
+     "v6": false
+    },
+    {
+     "iface": "ap0",
+     "addr": "10.0.0.5",
+     "v6": false
+    },
+    {
+     "iface": "rmnet0",
+     "addr": "2001:db8::2",
+     "v6": true
+    }
+   ]
+  },
+  {
+   "input": "",
+   "expected": []
+  },
+  {
+   "input": null,
+   "expected": []
+  },
+  {
+   "input": "2: wlan0    inet 1.2.3.4/24 scope global wlan0",
+   "expected": [
+    {
+     "iface": "wlan0",
+     "addr": "1.2.3.4",
+     "v6": false
+    }
+   ]
+  },
+  {
+   "input": "2: wlan0    inet 1.2.3.4/24 scope host wlan0",
+   "expected": []
+  }
+ ],
+ "parseAddrInfo": [
+  {
+   "input": "2: wlan0: <BROADCAST,MULTICAST,UP> mtu 1500\n    inet 192.168.1.5/24 brd 192.168.1.255 scope global wlan0\n    inet6 fe80::1/64 scope link\n    inet6 2001:db8::5/64 scope global",
+   "expected": {
+    "iface": "wlan0",
+    "ipv4": "192.168.1.5",
+    "ipv6": "2001:db8::5"
+   }
+  },
+  {
+   "input": "1: lo: <LOOPBACK> mtu 65536\n    inet 127.0.0.1/8 scope host lo",
+   "expected": {
+    "iface": "lo",
+    "ipv4": "127.0.0.1",
+    "ipv6": null
+   }
+  },
+  {
+   "input": "",
+   "expected": {
+    "iface": null,
+    "ipv4": null,
+    "ipv6": null
+   }
+  },
+  {
+   "input": null,
+   "expected": {
+    "iface": null,
+    "ipv4": null,
+    "ipv6": null
+   }
+  },
+  {
+   "input": "3: rmnet0@if2: <UP> mtu 1500\n    inet6 2001:db8::9/64 scope global temporary",
+   "expected": {
+    "iface": "rmnet0",
+    "ipv4": null,
+    "ipv6": "2001:db8::9"
+   }
+  }
+ ],
+ "normalizeProcess": [
+  {
+   "input": "-1, __unknown_app__ , com.a, com.a, bad-token!, pkg@10, pkg@x",
+   "expected": {
+    "tokens": [
+     "__unknown_apps__",
+     "com.a",
+     "pkg@10"
+    ],
+    "invalid": [
+     "bad-token!",
+     "pkg@x"
+    ]
+   }
+  },
+  {
+   "input": null,
+   "expected": {
+    "tokens": [],
+    "invalid": []
+   }
+  },
+  {
+   "input": " com.example@123 ",
+   "expected": {
+    "tokens": [
+     "com.example@123"
+    ],
+    "invalid": []
+   }
+  },
+  {
+   "input": "",
+   "expected": {
+    "tokens": [],
+    "invalid": []
+   }
+  },
+  {
+   "input": "a.b.c, com.x@0, com.y@999",
+   "expected": {
+    "tokens": [
+     "a.b.c",
+     "com.x@0",
+     "com.y@999"
+    ],
+    "invalid": []
+   }
+  }
+ ],
+ "rtSplitCsv": [
+  {
+   "input": "a, b ,, c",
+   "expected": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  {
+   "input": [
+    "a",
+    "b"
+   ],
+   "expected": []
+  },
+  {
+   "input": null,
+   "expected": []
+  },
+  {
+   "input": "  ",
+   "expected": []
+  },
+  {
+   "input": "a,,b",
+   "expected": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "input": "",
+   "expected": []
+  }
+ ],
+ "rtToCsv": [
+  {
+   "input": [
+    "a",
+    " b ",
+    "",
+    3,
+    null,
+    false
+   ],
+   "expected": "a,b,3,null,false"
+  },
+  {
+   "input": "a,b",
+   "expected": "a,b"
+  },
+  {
+   "input": [
+    "x"
+   ],
+   "expected": "x"
+  },
+  {
+   "input": null,
+   "expected": ""
+  },
+  {
+   "input": 5,
+   "expected": ""
+  },
+  {
+   "input": {},
+   "expected": ""
+  },
+  {
+   "input": [
+    "",
+    "  "
+   ],
+   "expected": ""
+  }
+ ],
+ "normalizeProviderUrl": [
+  {
+   "input": "example.com",
+   "expected": "https://example.com/"
+  },
+  {
+   "input": "https://example.com:8443/x?y=1",
+   "expected": "https://example.com:8443/x?y=1"
+  },
+  {
+   "input": "http://example.com",
+   "expected": null
+  },
+  {
+   "input": "ftp://example.com",
+   "expected": null
+  },
+  {
+   "input": "https://user:pw@example.com/a",
+   "expected": "https://example.com/a"
+  },
+  {
+   "input": "https://localhost",
+   "expected": null
+  },
+  {
+   "input": "https://[::1]/",
+   "expected": null
+  },
+  {
+   "input": "HTTPS://Shop.Example.COM",
+   "expected": "https://shop.example.com/"
+  },
+  {
+   "input": "",
+   "expected": null
+  },
+  {
+   "input": "  https://example.com  ",
+   "expected": "https://example.com/"
+  },
+  {
+   "input": "example",
+   "expected": null
+  },
+  {
+   "input": "https://sub.example.com/path#frag",
+   "expected": "https://sub.example.com/path#frag"
+  }
+ ],
+ "iconMime": [
+  {
+   "input": "iVBORw0KGgoAAA",
+   "expected": "image/png"
+  },
+  {
+   "input": "/9j/abc",
+   "expected": "image/jpeg"
+  },
+  {
+   "input": "R0lGODlh",
+   "expected": "image/gif"
+  },
+  {
+   "input": "UklGRabc",
+   "expected": "image/webp"
+  },
+  {
+   "input": "AAABAAEA",
+   "expected": "image/x-icon"
+  },
+  {
+   "input": "AAAA",
+   "expected": null
+  },
+  {
+   "input": "",
+   "expected": null
+  },
+  {
+   "input": null,
+   "expected": {
+    "__throw": "Cannot read properties of null (reading 'startsWith')"
+   }
+  }
+ ],
+ "parseTraceLoc": [
+  {
+   "input": "loc=VN\n",
+   "expected": "vn"
+  },
+  {
+   "input": "x\nloc=us",
+   "expected": "us"
+  },
+  {
+   "input": "loc=XX",
+   "expected": ""
+  },
+  {
+   "input": "loc=T1",
+   "expected": ""
+  },
+  {
+   "input": "nope",
+   "expected": ""
+  },
+  {
+   "input": "",
+   "expected": ""
+  },
+  {
+   "input": "loc=USA",
+   "expected": ""
+  },
+  {
+   "input": "loc=vn  \n",
+   "expected": "vn"
+  },
+  {
+   "input": null,
+   "expected": ""
+  }
+ ],
+ "fmtTrafficBytes": [
+  {
+   "input": 0,
+   "expected": "0 B"
+  },
+  {
+   "input": 1,
+   "expected": "1 B"
+  },
+  {
+   "input": 1023,
+   "expected": "1023 B"
+  },
+  {
+   "input": 1024,
+   "expected": "1.00 KB"
+  },
+  {
+   "input": 1536,
+   "expected": "1.50 KB"
+  },
+  {
+   "input": 1048576,
+   "expected": "1.00 MB"
+  },
+  {
+   "input": 11010048,
+   "expected": "10.5 MB"
+  },
+  {
+   "input": 105381888,
+   "expected": "101 MB"
+  },
+  {
+   "input": 1125899906842624,
+   "expected": "1024 TB"
+  },
+  {
+   "input": 1098437885952,
+   "expected": "1023 GB"
+  },
+  {
+   "input": -1,
+   "expected": "—"
+  },
+  {
+   "input": -1024,
+   "expected": "—"
+  }
+ ],
+ "fmtTrafficRate": [
+  {
+   "input": 0,
+   "expected": "0 B/s"
+  },
+  {
+   "input": 1024,
+   "expected": "1.00 KB/s"
+  },
+  {
+   "input": 1536,
+   "expected": "1.50 KB/s"
+  },
+  {
+   "input": 1048576,
+   "expected": "1.00 MB/s"
+  },
+  {
+   "input": -1,
+   "expected": "—/s"
+  },
+  {
+   "input": 10496,
+   "expected": "10.3 KB/s"
+  }
+ ],
+ "shizukuFmtBytes": [
+  {
+   "input": 0,
+   "expected": "0 B"
+  },
+  {
+   "input": 1023,
+   "expected": "1023 B"
+  },
+  {
+   "input": 1024,
+   "expected": "1.0 KB"
+  },
+  {
+   "input": 1536,
+   "expected": "1.5 KB"
+  },
+  {
+   "input": 1048576,
+   "expected": "1.0 MB"
+  },
+  {
+   "input": 10485760,
+   "expected": "10.0 MB"
+  },
+  {
+   "input": "2048",
+   "expected": "2.0 KB"
+  },
+  {
+   "input": "abc",
+   "expected": "0 B"
+  },
+  {
+   "input": null,
+   "expected": "0 B"
+  },
+  {
+   "input": true,
+   "expected": "1 B"
+  },
+  {
+   "input": -5,
+   "expected": "-5 B"
+  }
+ ],
+ "summarizeRule": [
+  {
+   "rule": {},
+   "expected": "No match conditions set"
+  },
+  {
+   "rule": {
+    "domain": " geosite:cn "
+   },
+   "expected": "domain: geosite:cn"
+  },
+  {
+   "rule": {
+    "ip": "1.1.1.1",
+    "ip2": "x"
+   },
+   "expected": "ip: 1.1.1.1"
+  },
+  {
+   "rule": {
+    "port": 443,
+    "sourceIP": "10.0.0.0/8"
+   },
+   "expected": "port: 443  ·  sourceIP: 10.0.0.0/8"
+  },
+  {
+   "rule": {
+    "sourcePort": " 8443 ",
+    "process": "com.a,com.b",
+    "protocol": "tls",
+    "network": "tcp"
+   },
+   "expected": "sourcePort: 8443  ·  process: com.a,com.b  ·  protocol: [tls]  ·  network: [tcp]"
+  },
+  {
+   "rule": {
+    "domain": "a.com",
+    "ip": "2.2.2.2",
+    "port": "80",
+    "sourceIP": "1.1.1.1",
+    "sourcePort": "1",
+    "process": "p",
+    "protocol": "http",
+    "network": "udp"
+   },
+   "expected": "domain: a.com  ·  ip: 2.2.2.2  ·  port: 80  ·  sourceIP: 1.1.1.1  ·  sourcePort: 1  ·  process: p  ·  protocol: [http]  ·  network: [udp]"
+  },
+  {
+   "rule": {
+    "domain": "   ",
+    "ip": "",
+    "port": "",
+    "sourceIP": "",
+    "sourcePort": "",
+    "process": "",
+    "protocol": "",
+    "network": ""
+   },
+   "expected": "No match conditions set"
+  }
+ ],
+ "ruleHasProcess": [
+  {
+   "rule": null,
+   "expected": false
+  },
+  {
+   "rule": {},
+   "expected": false
+  },
+  {
+   "rule": {
+    "process": ""
+   },
+   "expected": false
+  },
+  {
+   "rule": {
+    "process": "  "
+   },
+   "expected": false
+  },
+  {
+   "rule": {
+    "process": "com.a"
+   },
+   "expected": true
+  },
+  {
+   "rule": {
+    "process": [
+     "",
+     " "
+    ]
+   },
+   "expected": false
+  },
+  {
+   "rule": {
+    "process": [
+     "a",
+     ""
+    ]
+   },
+   "expected": true
+  },
+  {
+   "rule": {
+    "process": []
+   },
+   "expected": false
+  }
+ ],
+ "nodeProbeTarget": [
+  {
+   "cfg": {
+    "outbounds": [
+     {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+       "vnext": [
+        {
+         "address": "a.example.com",
+         "port": 443
+        }
+       ]
+      },
+      "streamSettings": {
+       "network": "ws"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "host": "a.example.com",
+    "port": 443,
+    "udp": false
+   }
+  },
+  {
+   "cfg": {
+    "outbounds": [
+     {
+      "tag": "proxy-hop1",
+      "protocol": "trojan",
+      "settings": {
+       "servers": [
+        {
+         "address": "b.example.com",
+         "port": "8443"
+        }
+       ]
+      }
+     },
+     {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+       "vnext": [
+        {
+         "address": "x",
+         "port": 1
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expected": {
+    "host": "b.example.com",
+    "port": 8443,
+    "udp": false
+   }
+  },
+  {
+   "cfg": {
+    "outbounds": [
+     {
+      "tag": "proxy",
+      "protocol": "wireguard",
+      "settings": {
+       "peers": [
+        {
+         "endpoint": "engage.example.com:2408"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "expected": {
+    "host": "engage.example.com",
+    "port": 2408,
+    "udp": true
+   }
+  },
+  {
+   "cfg": {
+    "outbounds": [
+     {
+      "tag": "proxy",
+      "protocol": "hysteria",
+      "settings": {
+       "address": "hy.example.com",
+       "port": 8443
+      }
+     }
+    ]
+   },
+   "expected": {
+    "host": "hy.example.com",
+    "port": 8443,
+    "udp": true
+   }
+  },
+  {
+   "cfg": {
+    "outbounds": [
+     {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+       "vnext": [
+        {
+         "address": "[2001:db8::1]",
+         "port": 443
+        }
+       ]
+      },
+      "streamSettings": {
+       "network": "quic"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "host": "2001:db8::1",
+    "port": 443,
+    "udp": true
+   }
+  },
+  {
+   "cfg": {
+    "outbounds": [
+     {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+       "vnext": [
+        {
+         "address": "h3.example.com",
+         "port": 443
+        }
+       ]
+      },
+      "streamSettings": {
+       "network": "tcp",
+       "tlsSettings": {
+        "alpn": [
+         "h3",
+         "h3-29"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   "expected": {
+    "host": "h3.example.com",
+    "port": 443,
+    "udp": true
+   }
+  },
+  {
+   "cfg": {
+    "outbounds": [
+     {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+       "vnext": [
+        {
+         "address": "h3m.example.com",
+         "port": 443
+        }
+       ]
+      },
+      "streamSettings": {
+       "tlsSettings": {
+        "alpn": [
+         "h2",
+         "h3"
+        ]
+       }
+      }
+     }
+    ]
+   },
+   "expected": {
+    "host": "h3m.example.com",
+    "port": 443,
+    "udp": false
+   }
+  },
+  {
+   "cfg": {
+    "outbounds": [
+     {
+      "tag": "proxy",
+      "protocol": "freedom",
+      "settings": {}
+     }
+    ]
+   },
+   "expected": null
+  },
+  {
+   "cfg": {
+    "outbounds": []
+   },
+   "expected": null
+  },
+  {
+   "cfg": null,
+   "expected": null
+  }
+ ],
+ "tmonParse": [
+  {
+   "out": "T 1000 2000\nO 1\nR 192.168.1.2 3 100\nR * 1 50\nD 192.168.1.2 1 20\nS 172.19.0.1\nM 192.168.1.2 aa:bb:cc:dd:ee:ff\nB aa:bb:cc:dd:ee:ff\nL * 1000\nL 11:22:33:44:55:66 500\nQ 4 11:22:33:44:55:66 300\nQ 6 11:22:33:44:55:66 250",
+   "expected": {
+    "tx": 1000,
+    "rx": 2000,
+    "on": true,
+    "err": false,
+    "all": 50,
+    "ips": {
+     "192.168.1.2": 100
+    },
+    "self": [
+     "172.19.0.1"
+    ],
+    "mac": {
+     "192.168.1.2": "aa:bb:cc:dd:ee:ff"
+    },
+    "blocked": [
+     "aa:bb:cc:dd:ee:ff"
+    ],
+    "limit": {
+     "*": 1000,
+     "11:22:33:44:55:66": 500
+    },
+    "quota": {
+     "11:22:33:44:55:66": {
+      "4": 300,
+      "6": 250
+     }
+    },
+    "dips": {
+     "192.168.1.2": 20
+    },
+    "dall": 0
+   }
+  },
+  {
+   "out": "T -1 -1\nO 0\nE\nR bad line\nB notamac\nL * -5\nQ 9 x 1",
+   "expected": {
+    "tx": -1,
+    "rx": -1,
+    "on": false,
+    "err": true,
+    "all": 0,
+    "ips": {},
+    "self": [],
+    "mac": {},
+    "blocked": [],
+    "limit": {},
+    "quota": {},
+    "dips": {},
+    "dall": 0
+   }
+  },
+  {
+   "out": "",
+   "expected": {
+    "tx": null,
+    "rx": null,
+    "on": null,
+    "err": false,
+    "all": 0,
+    "ips": {},
+    "self": [],
+    "mac": {},
+    "blocked": [],
+    "limit": {},
+    "quota": {},
+    "dips": {},
+    "dall": 0
+   }
+  },
+  {
+   "out": "R * 5 10\nR * 5 15\nD * 2 7\nD 10.0.0.1 1 3\nM 10.0.0.1 AA:BB:CC:DD:EE:FF",
+   "expected": {
+    "tx": null,
+    "rx": null,
+    "on": null,
+    "err": false,
+    "all": 25,
+    "ips": {},
+    "self": [],
+    "mac": {
+     "10.0.0.1": "AA:BB:CC:DD:EE:FF"
+    },
+    "blocked": [],
+    "limit": {},
+    "quota": {},
+    "dips": {
+     "10.0.0.1": 3
+    },
+    "dall": 7
+   }
+  }
+ ],
+ "geoNorm": [
+  {
+   "input": {
+    "ip": "1.2.3.4",
+    "isp": "ISP",
+    "organization": "Org",
+    "asn": "AS1",
+    "country": "VN",
+    "country_code": "VN",
+    "region": "HN",
+    "city": "Hanoi",
+    "timezone": "Asia/Bangkok",
+    "postal_code": "100000",
+    "continent_code": "AS",
+    "latitude": 21,
+    "longitude": 105.8
+   },
+   "sb": {
+    "ip": "1.2.3.4",
+    "isp": "ISP",
+    "organization": "Org",
+    "asn": "AS1",
+    "country": "VN",
+    "country_code": "VN",
+    "region": "HN",
+    "city": "Hanoi",
+    "timezone": "Asia/Bangkok",
+    "postal_code": "100000",
+    "continent_code": "AS",
+    "latitude": 21,
+    "longitude": 105.8
+   },
+   "who": {
+    "ip": "1.2.3.4",
+    "country": "VN",
+    "country_code": "VN",
+    "region": "HN",
+    "city": "Hanoi",
+    "continent_code": "AS",
+    "latitude": 21,
+    "longitude": 105.8
+   },
+   "complete": true
+  },
+  {
+   "input": {
+    "ip": "1.2.3.4",
+    "asn_organization": "Org2"
+   },
+   "sb": {
+    "ip": "1.2.3.4",
+    "organization": "Org2"
+   },
+   "who": {
+    "ip": "1.2.3.4"
+   },
+   "complete": false
+  },
+  {
+   "input": {
+    "ip": "bad"
+   },
+   "sb": {
+    "ip": "bad"
+   },
+   "who": {
+    "ip": "bad"
+   },
+   "complete": false
+  },
+  {
+   "input": {
+    "ip": "2001:db8::1",
+    "isp": "V6"
+   },
+   "sb": {
+    "ip": "2001:db8::1",
+    "isp": "V6"
+   },
+   "who": {
+    "ip": "2001:db8::1"
+   },
+   "complete": false
+  },
+  {
+   "input": null,
+   "sb": null,
+   "who": null,
+   "complete": false
+  }
+ ],
+ "geoWho": [
+  {
+   "input": {
+    "success": false,
+    "ip": "1.2.3.4"
+   },
+   "who": null
+  },
+  {
+   "input": {
+    "ip": "1.2.3.4",
+    "connection": {
+     "isp": "ISP",
+     "org": "Org",
+     "asn": 1
+    },
+    "timezone": {
+     "id": "UTC"
+    }
+   },
+   "who": {
+    "ip": "1.2.3.4",
+    "isp": "ISP",
+    "organization": "Org",
+    "asn": 1,
+    "timezone": "UTC"
+   }
+  },
+  {
+   "input": {
+    "ip": "1.2.3.4",
+    "success": true
+   },
+   "who": {
+    "ip": "1.2.3.4"
+   }
+  }
+ ],
+ "dnsIcons": {
+  "wrapper": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">X</svg>",
+  "edit": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\"/><path d=\"M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z\"/></svg>",
+  "check": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"20 6 9 17 4 12\"/></svg>",
+  "plus": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"19\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/></svg>",
+  "delete": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"3 6 5 6 21 6\"/><path d=\"M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6\"/><path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2\"/></svg>"
+ },
+ "lanBypass": [
+  {
+   "cidrs": null,
+   "expected": "<div class=\"lan-family-title\" data-i18n=\"lan_family_v4\">IPv4</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-10_0_0_0_8\"><span class=\"lan-cidr-code\">10.0.0.0/8</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-10_0_0_0_8\" data-cidr=\"10.0.0.0/8\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100_64_0_0_10\"><span class=\"lan-cidr-code\">100.64.0.0/10</span><small>Carrier-grade NAT (RFC 6598)</small></label><input type=\"checkbox\" id=\"lan-cidr-100_64_0_0_10\" data-cidr=\"100.64.0.0/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-169_254_0_0_16\"><span class=\"lan-cidr-code\">169.254.0.0/16</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-169_254_0_0_16\" data-cidr=\"169.254.0.0/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-172_16_0_0_12\"><span class=\"lan-cidr-code\">172.16.0.0/12</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-172_16_0_0_12\" data-cidr=\"172.16.0.0/12\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_0_0_24\"><span class=\"lan-cidr-code\">192.0.0.0/24</span><small>IETF protocol assignments</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_0_0_24\" data-cidr=\"192.0.0.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_2_0_24\"><span class=\"lan-cidr-code\">192.0.2.0/24</span><small>Documentation (TEST-NET-1)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_2_0_24\" data-cidr=\"192.0.2.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_88_99_0_24\"><span class=\"lan-cidr-code\">192.88.99.0/24</span><small>6to4 relay anycast (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_88_99_0_24\" data-cidr=\"192.88.99.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_168_0_0_16\"><span class=\"lan-cidr-code\">192.168.0.0/16</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_168_0_0_16\" data-cidr=\"192.168.0.0/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-198_51_100_0_24\"><span class=\"lan-cidr-code\">198.51.100.0/24</span><small>Documentation (TEST-NET-2)</small></label><input type=\"checkbox\" id=\"lan-cidr-198_51_100_0_24\" data-cidr=\"198.51.100.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-203_0_113_0_24\"><span class=\"lan-cidr-code\">203.0.113.0/24</span><small>Documentation (TEST-NET-3)</small></label><input type=\"checkbox\" id=\"lan-cidr-203_0_113_0_24\" data-cidr=\"203.0.113.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-224_0_0_0_4\"><span class=\"lan-cidr-code\">224.0.0.0/4</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-224_0_0_0_4\" data-cidr=\"224.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-240_0_0_0_4\"><span class=\"lan-cidr-code\">240.0.0.0/4</span><small>Reserved (Class E)</small></label><input type=\"checkbox\" id=\"lan-cidr-240_0_0_0_4\" data-cidr=\"240.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-255_255_255_255_32\"><span class=\"lan-cidr-code\">255.255.255.255/32</span><small>Limited broadcast</small></label><input type=\"checkbox\" id=\"lan-cidr-255_255_255_255_32\" data-cidr=\"255.255.255.255/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"lan-family-title\" data-i18n=\"lan_family_v6\">IPv6</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-__ffff_0_0_96\"><span class=\"lan-cidr-code\">::ffff:0:0/96</span><small>IPv4-mapped</small></label><input type=\"checkbox\" id=\"lan-cidr-__ffff_0_0_96\" data-cidr=\"::ffff:0:0/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-64_ff9b___96\"><span class=\"lan-cidr-code\">64:ff9b::/96</span><small>NAT64 well-known prefix</small></label><input type=\"checkbox\" id=\"lan-cidr-64_ff9b___96\" data-cidr=\"64:ff9b::/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100___64\"><span class=\"lan-cidr-code\">100::/64</span><small>Discard-only</small></label><input type=\"checkbox\" id=\"lan-cidr-100___64\" data-cidr=\"100::/64\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001___32\"><span class=\"lan-cidr-code\">2001::/32</span><small>Teredo</small></label><input type=\"checkbox\" id=\"lan-cidr-2001___32\" data-cidr=\"2001::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_10___28\"><span class=\"lan-cidr-code\">2001:10::/28</span><small>ORCHID (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_10___28\" data-cidr=\"2001:10::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_20___28\"><span class=\"lan-cidr-code\">2001:20::/28</span><small>ORCHIDv2</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_20___28\" data-cidr=\"2001:20::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_db8___32\"><span class=\"lan-cidr-code\">2001:db8::/32</span><small>Documentation</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_db8___32\" data-cidr=\"2001:db8::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2002___16\"><span class=\"lan-cidr-code\">2002::/16</span><small>6to4</small></label><input type=\"checkbox\" id=\"lan-cidr-2002___16\" data-cidr=\"2002::/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fc00___7\"><span class=\"lan-cidr-code\">fc00::/7</span><small>Unique local (ULA)</small></label><input type=\"checkbox\" id=\"lan-cidr-fc00___7\" data-cidr=\"fc00::/7\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fe80___10\"><span class=\"lan-cidr-code\">fe80::/10</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-fe80___10\" data-cidr=\"fe80::/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-ff00___8\"><span class=\"lan-cidr-code\">ff00::/8</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-ff00___8\" data-cidr=\"ff00::/8\" checked onchange=\"updateLanBypassSummary()\"></div>"
+  },
+  {
+   "cidrs": "",
+   "expected": "<div class=\"lan-family-title\" data-i18n=\"lan_family_v4\">IPv4</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-10_0_0_0_8\"><span class=\"lan-cidr-code\">10.0.0.0/8</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-10_0_0_0_8\" data-cidr=\"10.0.0.0/8\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100_64_0_0_10\"><span class=\"lan-cidr-code\">100.64.0.0/10</span><small>Carrier-grade NAT (RFC 6598)</small></label><input type=\"checkbox\" id=\"lan-cidr-100_64_0_0_10\" data-cidr=\"100.64.0.0/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-169_254_0_0_16\"><span class=\"lan-cidr-code\">169.254.0.0/16</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-169_254_0_0_16\" data-cidr=\"169.254.0.0/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-172_16_0_0_12\"><span class=\"lan-cidr-code\">172.16.0.0/12</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-172_16_0_0_12\" data-cidr=\"172.16.0.0/12\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_0_0_24\"><span class=\"lan-cidr-code\">192.0.0.0/24</span><small>IETF protocol assignments</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_0_0_24\" data-cidr=\"192.0.0.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_2_0_24\"><span class=\"lan-cidr-code\">192.0.2.0/24</span><small>Documentation (TEST-NET-1)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_2_0_24\" data-cidr=\"192.0.2.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_88_99_0_24\"><span class=\"lan-cidr-code\">192.88.99.0/24</span><small>6to4 relay anycast (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_88_99_0_24\" data-cidr=\"192.88.99.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_168_0_0_16\"><span class=\"lan-cidr-code\">192.168.0.0/16</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_168_0_0_16\" data-cidr=\"192.168.0.0/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-198_51_100_0_24\"><span class=\"lan-cidr-code\">198.51.100.0/24</span><small>Documentation (TEST-NET-2)</small></label><input type=\"checkbox\" id=\"lan-cidr-198_51_100_0_24\" data-cidr=\"198.51.100.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-203_0_113_0_24\"><span class=\"lan-cidr-code\">203.0.113.0/24</span><small>Documentation (TEST-NET-3)</small></label><input type=\"checkbox\" id=\"lan-cidr-203_0_113_0_24\" data-cidr=\"203.0.113.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-224_0_0_0_4\"><span class=\"lan-cidr-code\">224.0.0.0/4</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-224_0_0_0_4\" data-cidr=\"224.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-240_0_0_0_4\"><span class=\"lan-cidr-code\">240.0.0.0/4</span><small>Reserved (Class E)</small></label><input type=\"checkbox\" id=\"lan-cidr-240_0_0_0_4\" data-cidr=\"240.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-255_255_255_255_32\"><span class=\"lan-cidr-code\">255.255.255.255/32</span><small>Limited broadcast</small></label><input type=\"checkbox\" id=\"lan-cidr-255_255_255_255_32\" data-cidr=\"255.255.255.255/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"lan-family-title\" data-i18n=\"lan_family_v6\">IPv6</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-__ffff_0_0_96\"><span class=\"lan-cidr-code\">::ffff:0:0/96</span><small>IPv4-mapped</small></label><input type=\"checkbox\" id=\"lan-cidr-__ffff_0_0_96\" data-cidr=\"::ffff:0:0/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-64_ff9b___96\"><span class=\"lan-cidr-code\">64:ff9b::/96</span><small>NAT64 well-known prefix</small></label><input type=\"checkbox\" id=\"lan-cidr-64_ff9b___96\" data-cidr=\"64:ff9b::/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100___64\"><span class=\"lan-cidr-code\">100::/64</span><small>Discard-only</small></label><input type=\"checkbox\" id=\"lan-cidr-100___64\" data-cidr=\"100::/64\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001___32\"><span class=\"lan-cidr-code\">2001::/32</span><small>Teredo</small></label><input type=\"checkbox\" id=\"lan-cidr-2001___32\" data-cidr=\"2001::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_10___28\"><span class=\"lan-cidr-code\">2001:10::/28</span><small>ORCHID (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_10___28\" data-cidr=\"2001:10::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_20___28\"><span class=\"lan-cidr-code\">2001:20::/28</span><small>ORCHIDv2</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_20___28\" data-cidr=\"2001:20::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_db8___32\"><span class=\"lan-cidr-code\">2001:db8::/32</span><small>Documentation</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_db8___32\" data-cidr=\"2001:db8::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2002___16\"><span class=\"lan-cidr-code\">2002::/16</span><small>6to4</small></label><input type=\"checkbox\" id=\"lan-cidr-2002___16\" data-cidr=\"2002::/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fc00___7\"><span class=\"lan-cidr-code\">fc00::/7</span><small>Unique local (ULA)</small></label><input type=\"checkbox\" id=\"lan-cidr-fc00___7\" data-cidr=\"fc00::/7\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fe80___10\"><span class=\"lan-cidr-code\">fe80::/10</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-fe80___10\" data-cidr=\"fe80::/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-ff00___8\"><span class=\"lan-cidr-code\">ff00::/8</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-ff00___8\" data-cidr=\"ff00::/8\" checked onchange=\"updateLanBypassSummary()\"></div>"
+  },
+  {
+   "cidrs": "10.0.0.0/8",
+   "expected": "<div class=\"lan-family-title\" data-i18n=\"lan_family_v4\">IPv4</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-10_0_0_0_8\"><span class=\"lan-cidr-code\">10.0.0.0/8</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-10_0_0_0_8\" data-cidr=\"10.0.0.0/8\" onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100_64_0_0_10\"><span class=\"lan-cidr-code\">100.64.0.0/10</span><small>Carrier-grade NAT (RFC 6598)</small></label><input type=\"checkbox\" id=\"lan-cidr-100_64_0_0_10\" data-cidr=\"100.64.0.0/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-169_254_0_0_16\"><span class=\"lan-cidr-code\">169.254.0.0/16</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-169_254_0_0_16\" data-cidr=\"169.254.0.0/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-172_16_0_0_12\"><span class=\"lan-cidr-code\">172.16.0.0/12</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-172_16_0_0_12\" data-cidr=\"172.16.0.0/12\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_0_0_24\"><span class=\"lan-cidr-code\">192.0.0.0/24</span><small>IETF protocol assignments</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_0_0_24\" data-cidr=\"192.0.0.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_2_0_24\"><span class=\"lan-cidr-code\">192.0.2.0/24</span><small>Documentation (TEST-NET-1)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_2_0_24\" data-cidr=\"192.0.2.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_88_99_0_24\"><span class=\"lan-cidr-code\">192.88.99.0/24</span><small>6to4 relay anycast (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_88_99_0_24\" data-cidr=\"192.88.99.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_168_0_0_16\"><span class=\"lan-cidr-code\">192.168.0.0/16</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_168_0_0_16\" data-cidr=\"192.168.0.0/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-198_51_100_0_24\"><span class=\"lan-cidr-code\">198.51.100.0/24</span><small>Documentation (TEST-NET-2)</small></label><input type=\"checkbox\" id=\"lan-cidr-198_51_100_0_24\" data-cidr=\"198.51.100.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-203_0_113_0_24\"><span class=\"lan-cidr-code\">203.0.113.0/24</span><small>Documentation (TEST-NET-3)</small></label><input type=\"checkbox\" id=\"lan-cidr-203_0_113_0_24\" data-cidr=\"203.0.113.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-224_0_0_0_4\"><span class=\"lan-cidr-code\">224.0.0.0/4</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-224_0_0_0_4\" data-cidr=\"224.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-240_0_0_0_4\"><span class=\"lan-cidr-code\">240.0.0.0/4</span><small>Reserved (Class E)</small></label><input type=\"checkbox\" id=\"lan-cidr-240_0_0_0_4\" data-cidr=\"240.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-255_255_255_255_32\"><span class=\"lan-cidr-code\">255.255.255.255/32</span><small>Limited broadcast</small></label><input type=\"checkbox\" id=\"lan-cidr-255_255_255_255_32\" data-cidr=\"255.255.255.255/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"lan-family-title\" data-i18n=\"lan_family_v6\">IPv6</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-__ffff_0_0_96\"><span class=\"lan-cidr-code\">::ffff:0:0/96</span><small>IPv4-mapped</small></label><input type=\"checkbox\" id=\"lan-cidr-__ffff_0_0_96\" data-cidr=\"::ffff:0:0/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-64_ff9b___96\"><span class=\"lan-cidr-code\">64:ff9b::/96</span><small>NAT64 well-known prefix</small></label><input type=\"checkbox\" id=\"lan-cidr-64_ff9b___96\" data-cidr=\"64:ff9b::/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100___64\"><span class=\"lan-cidr-code\">100::/64</span><small>Discard-only</small></label><input type=\"checkbox\" id=\"lan-cidr-100___64\" data-cidr=\"100::/64\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001___32\"><span class=\"lan-cidr-code\">2001::/32</span><small>Teredo</small></label><input type=\"checkbox\" id=\"lan-cidr-2001___32\" data-cidr=\"2001::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_10___28\"><span class=\"lan-cidr-code\">2001:10::/28</span><small>ORCHID (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_10___28\" data-cidr=\"2001:10::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_20___28\"><span class=\"lan-cidr-code\">2001:20::/28</span><small>ORCHIDv2</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_20___28\" data-cidr=\"2001:20::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_db8___32\"><span class=\"lan-cidr-code\">2001:db8::/32</span><small>Documentation</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_db8___32\" data-cidr=\"2001:db8::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2002___16\"><span class=\"lan-cidr-code\">2002::/16</span><small>6to4</small></label><input type=\"checkbox\" id=\"lan-cidr-2002___16\" data-cidr=\"2002::/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fc00___7\"><span class=\"lan-cidr-code\">fc00::/7</span><small>Unique local (ULA)</small></label><input type=\"checkbox\" id=\"lan-cidr-fc00___7\" data-cidr=\"fc00::/7\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fe80___10\"><span class=\"lan-cidr-code\">fe80::/10</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-fe80___10\" data-cidr=\"fe80::/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-ff00___8\"><span class=\"lan-cidr-code\">ff00::/8</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-ff00___8\" data-cidr=\"ff00::/8\" checked onchange=\"updateLanBypassSummary()\"></div>"
+  },
+  {
+   "cidrs": "10.0.0.0/8 fc00::/7",
+   "expected": "<div class=\"lan-family-title\" data-i18n=\"lan_family_v4\">IPv4</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-10_0_0_0_8\"><span class=\"lan-cidr-code\">10.0.0.0/8</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-10_0_0_0_8\" data-cidr=\"10.0.0.0/8\" onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100_64_0_0_10\"><span class=\"lan-cidr-code\">100.64.0.0/10</span><small>Carrier-grade NAT (RFC 6598)</small></label><input type=\"checkbox\" id=\"lan-cidr-100_64_0_0_10\" data-cidr=\"100.64.0.0/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-169_254_0_0_16\"><span class=\"lan-cidr-code\">169.254.0.0/16</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-169_254_0_0_16\" data-cidr=\"169.254.0.0/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-172_16_0_0_12\"><span class=\"lan-cidr-code\">172.16.0.0/12</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-172_16_0_0_12\" data-cidr=\"172.16.0.0/12\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_0_0_24\"><span class=\"lan-cidr-code\">192.0.0.0/24</span><small>IETF protocol assignments</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_0_0_24\" data-cidr=\"192.0.0.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_2_0_24\"><span class=\"lan-cidr-code\">192.0.2.0/24</span><small>Documentation (TEST-NET-1)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_2_0_24\" data-cidr=\"192.0.2.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_88_99_0_24\"><span class=\"lan-cidr-code\">192.88.99.0/24</span><small>6to4 relay anycast (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_88_99_0_24\" data-cidr=\"192.88.99.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_168_0_0_16\"><span class=\"lan-cidr-code\">192.168.0.0/16</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_168_0_0_16\" data-cidr=\"192.168.0.0/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-198_51_100_0_24\"><span class=\"lan-cidr-code\">198.51.100.0/24</span><small>Documentation (TEST-NET-2)</small></label><input type=\"checkbox\" id=\"lan-cidr-198_51_100_0_24\" data-cidr=\"198.51.100.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-203_0_113_0_24\"><span class=\"lan-cidr-code\">203.0.113.0/24</span><small>Documentation (TEST-NET-3)</small></label><input type=\"checkbox\" id=\"lan-cidr-203_0_113_0_24\" data-cidr=\"203.0.113.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-224_0_0_0_4\"><span class=\"lan-cidr-code\">224.0.0.0/4</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-224_0_0_0_4\" data-cidr=\"224.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-240_0_0_0_4\"><span class=\"lan-cidr-code\">240.0.0.0/4</span><small>Reserved (Class E)</small></label><input type=\"checkbox\" id=\"lan-cidr-240_0_0_0_4\" data-cidr=\"240.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-255_255_255_255_32\"><span class=\"lan-cidr-code\">255.255.255.255/32</span><small>Limited broadcast</small></label><input type=\"checkbox\" id=\"lan-cidr-255_255_255_255_32\" data-cidr=\"255.255.255.255/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"lan-family-title\" data-i18n=\"lan_family_v6\">IPv6</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-__ffff_0_0_96\"><span class=\"lan-cidr-code\">::ffff:0:0/96</span><small>IPv4-mapped</small></label><input type=\"checkbox\" id=\"lan-cidr-__ffff_0_0_96\" data-cidr=\"::ffff:0:0/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-64_ff9b___96\"><span class=\"lan-cidr-code\">64:ff9b::/96</span><small>NAT64 well-known prefix</small></label><input type=\"checkbox\" id=\"lan-cidr-64_ff9b___96\" data-cidr=\"64:ff9b::/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100___64\"><span class=\"lan-cidr-code\">100::/64</span><small>Discard-only</small></label><input type=\"checkbox\" id=\"lan-cidr-100___64\" data-cidr=\"100::/64\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001___32\"><span class=\"lan-cidr-code\">2001::/32</span><small>Teredo</small></label><input type=\"checkbox\" id=\"lan-cidr-2001___32\" data-cidr=\"2001::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_10___28\"><span class=\"lan-cidr-code\">2001:10::/28</span><small>ORCHID (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_10___28\" data-cidr=\"2001:10::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_20___28\"><span class=\"lan-cidr-code\">2001:20::/28</span><small>ORCHIDv2</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_20___28\" data-cidr=\"2001:20::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_db8___32\"><span class=\"lan-cidr-code\">2001:db8::/32</span><small>Documentation</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_db8___32\" data-cidr=\"2001:db8::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2002___16\"><span class=\"lan-cidr-code\">2002::/16</span><small>6to4</small></label><input type=\"checkbox\" id=\"lan-cidr-2002___16\" data-cidr=\"2002::/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fc00___7\"><span class=\"lan-cidr-code\">fc00::/7</span><small>Unique local (ULA)</small></label><input type=\"checkbox\" id=\"lan-cidr-fc00___7\" data-cidr=\"fc00::/7\" onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fe80___10\"><span class=\"lan-cidr-code\">fe80::/10</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-fe80___10\" data-cidr=\"fe80::/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-ff00___8\"><span class=\"lan-cidr-code\">ff00::/8</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-ff00___8\" data-cidr=\"ff00::/8\" checked onchange=\"updateLanBypassSummary()\"></div>"
+  },
+  {
+   "cidrs": "not-a-cidr 192.168.0.0/16",
+   "expected": "<div class=\"lan-family-title\" data-i18n=\"lan_family_v4\">IPv4</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-10_0_0_0_8\"><span class=\"lan-cidr-code\">10.0.0.0/8</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-10_0_0_0_8\" data-cidr=\"10.0.0.0/8\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100_64_0_0_10\"><span class=\"lan-cidr-code\">100.64.0.0/10</span><small>Carrier-grade NAT (RFC 6598)</small></label><input type=\"checkbox\" id=\"lan-cidr-100_64_0_0_10\" data-cidr=\"100.64.0.0/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-169_254_0_0_16\"><span class=\"lan-cidr-code\">169.254.0.0/16</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-169_254_0_0_16\" data-cidr=\"169.254.0.0/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-172_16_0_0_12\"><span class=\"lan-cidr-code\">172.16.0.0/12</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-172_16_0_0_12\" data-cidr=\"172.16.0.0/12\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_0_0_24\"><span class=\"lan-cidr-code\">192.0.0.0/24</span><small>IETF protocol assignments</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_0_0_24\" data-cidr=\"192.0.0.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_2_0_24\"><span class=\"lan-cidr-code\">192.0.2.0/24</span><small>Documentation (TEST-NET-1)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_2_0_24\" data-cidr=\"192.0.2.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_88_99_0_24\"><span class=\"lan-cidr-code\">192.88.99.0/24</span><small>6to4 relay anycast (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_88_99_0_24\" data-cidr=\"192.88.99.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_168_0_0_16\"><span class=\"lan-cidr-code\">192.168.0.0/16</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_168_0_0_16\" data-cidr=\"192.168.0.0/16\" onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-198_51_100_0_24\"><span class=\"lan-cidr-code\">198.51.100.0/24</span><small>Documentation (TEST-NET-2)</small></label><input type=\"checkbox\" id=\"lan-cidr-198_51_100_0_24\" data-cidr=\"198.51.100.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-203_0_113_0_24\"><span class=\"lan-cidr-code\">203.0.113.0/24</span><small>Documentation (TEST-NET-3)</small></label><input type=\"checkbox\" id=\"lan-cidr-203_0_113_0_24\" data-cidr=\"203.0.113.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-224_0_0_0_4\"><span class=\"lan-cidr-code\">224.0.0.0/4</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-224_0_0_0_4\" data-cidr=\"224.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-240_0_0_0_4\"><span class=\"lan-cidr-code\">240.0.0.0/4</span><small>Reserved (Class E)</small></label><input type=\"checkbox\" id=\"lan-cidr-240_0_0_0_4\" data-cidr=\"240.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-255_255_255_255_32\"><span class=\"lan-cidr-code\">255.255.255.255/32</span><small>Limited broadcast</small></label><input type=\"checkbox\" id=\"lan-cidr-255_255_255_255_32\" data-cidr=\"255.255.255.255/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"lan-family-title\" data-i18n=\"lan_family_v6\">IPv6</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-__ffff_0_0_96\"><span class=\"lan-cidr-code\">::ffff:0:0/96</span><small>IPv4-mapped</small></label><input type=\"checkbox\" id=\"lan-cidr-__ffff_0_0_96\" data-cidr=\"::ffff:0:0/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-64_ff9b___96\"><span class=\"lan-cidr-code\">64:ff9b::/96</span><small>NAT64 well-known prefix</small></label><input type=\"checkbox\" id=\"lan-cidr-64_ff9b___96\" data-cidr=\"64:ff9b::/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100___64\"><span class=\"lan-cidr-code\">100::/64</span><small>Discard-only</small></label><input type=\"checkbox\" id=\"lan-cidr-100___64\" data-cidr=\"100::/64\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001___32\"><span class=\"lan-cidr-code\">2001::/32</span><small>Teredo</small></label><input type=\"checkbox\" id=\"lan-cidr-2001___32\" data-cidr=\"2001::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_10___28\"><span class=\"lan-cidr-code\">2001:10::/28</span><small>ORCHID (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_10___28\" data-cidr=\"2001:10::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_20___28\"><span class=\"lan-cidr-code\">2001:20::/28</span><small>ORCHIDv2</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_20___28\" data-cidr=\"2001:20::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_db8___32\"><span class=\"lan-cidr-code\">2001:db8::/32</span><small>Documentation</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_db8___32\" data-cidr=\"2001:db8::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2002___16\"><span class=\"lan-cidr-code\">2002::/16</span><small>6to4</small></label><input type=\"checkbox\" id=\"lan-cidr-2002___16\" data-cidr=\"2002::/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fc00___7\"><span class=\"lan-cidr-code\">fc00::/7</span><small>Unique local (ULA)</small></label><input type=\"checkbox\" id=\"lan-cidr-fc00___7\" data-cidr=\"fc00::/7\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fe80___10\"><span class=\"lan-cidr-code\">fe80::/10</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-fe80___10\" data-cidr=\"fe80::/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-ff00___8\"><span class=\"lan-cidr-code\">ff00::/8</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-ff00___8\" data-cidr=\"ff00::/8\" checked onchange=\"updateLanBypassSummary()\"></div>"
+  },
+  {
+   "cidrs": "10.0.0.0/8 192.168.0.0/16 fc00::/7",
+   "expected": "<div class=\"lan-family-title\" data-i18n=\"lan_family_v4\">IPv4</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-10_0_0_0_8\"><span class=\"lan-cidr-code\">10.0.0.0/8</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-10_0_0_0_8\" data-cidr=\"10.0.0.0/8\" onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100_64_0_0_10\"><span class=\"lan-cidr-code\">100.64.0.0/10</span><small>Carrier-grade NAT (RFC 6598)</small></label><input type=\"checkbox\" id=\"lan-cidr-100_64_0_0_10\" data-cidr=\"100.64.0.0/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-169_254_0_0_16\"><span class=\"lan-cidr-code\">169.254.0.0/16</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-169_254_0_0_16\" data-cidr=\"169.254.0.0/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-172_16_0_0_12\"><span class=\"lan-cidr-code\">172.16.0.0/12</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-172_16_0_0_12\" data-cidr=\"172.16.0.0/12\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_0_0_24\"><span class=\"lan-cidr-code\">192.0.0.0/24</span><small>IETF protocol assignments</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_0_0_24\" data-cidr=\"192.0.0.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_0_2_0_24\"><span class=\"lan-cidr-code\">192.0.2.0/24</span><small>Documentation (TEST-NET-1)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_0_2_0_24\" data-cidr=\"192.0.2.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_88_99_0_24\"><span class=\"lan-cidr-code\">192.88.99.0/24</span><small>6to4 relay anycast (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_88_99_0_24\" data-cidr=\"192.88.99.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-192_168_0_0_16\"><span class=\"lan-cidr-code\">192.168.0.0/16</span><small>Private (RFC 1918)</small></label><input type=\"checkbox\" id=\"lan-cidr-192_168_0_0_16\" data-cidr=\"192.168.0.0/16\" onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-198_51_100_0_24\"><span class=\"lan-cidr-code\">198.51.100.0/24</span><small>Documentation (TEST-NET-2)</small></label><input type=\"checkbox\" id=\"lan-cidr-198_51_100_0_24\" data-cidr=\"198.51.100.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-203_0_113_0_24\"><span class=\"lan-cidr-code\">203.0.113.0/24</span><small>Documentation (TEST-NET-3)</small></label><input type=\"checkbox\" id=\"lan-cidr-203_0_113_0_24\" data-cidr=\"203.0.113.0/24\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-224_0_0_0_4\"><span class=\"lan-cidr-code\">224.0.0.0/4</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-224_0_0_0_4\" data-cidr=\"224.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-240_0_0_0_4\"><span class=\"lan-cidr-code\">240.0.0.0/4</span><small>Reserved (Class E)</small></label><input type=\"checkbox\" id=\"lan-cidr-240_0_0_0_4\" data-cidr=\"240.0.0.0/4\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-255_255_255_255_32\"><span class=\"lan-cidr-code\">255.255.255.255/32</span><small>Limited broadcast</small></label><input type=\"checkbox\" id=\"lan-cidr-255_255_255_255_32\" data-cidr=\"255.255.255.255/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"lan-family-title\" data-i18n=\"lan_family_v6\">IPv6</div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-__ffff_0_0_96\"><span class=\"lan-cidr-code\">::ffff:0:0/96</span><small>IPv4-mapped</small></label><input type=\"checkbox\" id=\"lan-cidr-__ffff_0_0_96\" data-cidr=\"::ffff:0:0/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-64_ff9b___96\"><span class=\"lan-cidr-code\">64:ff9b::/96</span><small>NAT64 well-known prefix</small></label><input type=\"checkbox\" id=\"lan-cidr-64_ff9b___96\" data-cidr=\"64:ff9b::/96\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-100___64\"><span class=\"lan-cidr-code\">100::/64</span><small>Discard-only</small></label><input type=\"checkbox\" id=\"lan-cidr-100___64\" data-cidr=\"100::/64\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001___32\"><span class=\"lan-cidr-code\">2001::/32</span><small>Teredo</small></label><input type=\"checkbox\" id=\"lan-cidr-2001___32\" data-cidr=\"2001::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_10___28\"><span class=\"lan-cidr-code\">2001:10::/28</span><small>ORCHID (deprecated)</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_10___28\" data-cidr=\"2001:10::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_20___28\"><span class=\"lan-cidr-code\">2001:20::/28</span><small>ORCHIDv2</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_20___28\" data-cidr=\"2001:20::/28\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2001_db8___32\"><span class=\"lan-cidr-code\">2001:db8::/32</span><small>Documentation</small></label><input type=\"checkbox\" id=\"lan-cidr-2001_db8___32\" data-cidr=\"2001:db8::/32\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-2002___16\"><span class=\"lan-cidr-code\">2002::/16</span><small>6to4</small></label><input type=\"checkbox\" id=\"lan-cidr-2002___16\" data-cidr=\"2002::/16\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fc00___7\"><span class=\"lan-cidr-code\">fc00::/7</span><small>Unique local (ULA)</small></label><input type=\"checkbox\" id=\"lan-cidr-fc00___7\" data-cidr=\"fc00::/7\" onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-fe80___10\"><span class=\"lan-cidr-code\">fe80::/10</span><small>Link-local</small></label><input type=\"checkbox\" id=\"lan-cidr-fe80___10\" data-cidr=\"fe80::/10\" checked onchange=\"updateLanBypassSummary()\"></div><div class=\"setting-item-row toggle-row\"><label for=\"lan-cidr-ff00___8\"><span class=\"lan-cidr-code\">ff00::/8</span><small>Multicast</small></label><input type=\"checkbox\" id=\"lan-cidr-ff00___8\" data-cidr=\"ff00::/8\" checked onchange=\"updateLanBypassSummary()\"></div>"
+  }
+ ],
+ "routingView": [
+  {
+   "id": "empty",
+   "rules": [],
+   "profiles": {},
+   "sdk": null,
+   "routeOnly": false,
+   "lang": "en",
+   "expected": {
+    "empty_display": "block",
+    "rows": []
+   }
+  },
+  {
+   "id": "mixed-unknown-sdk",
+   "rules": [
+    {
+     "remarks": "  ",
+     "domain": "geosite:cn",
+     "ip": "1.1.1.1",
+     "outboundTag": "HK 1",
+     "enabled": true
+    },
+    {
+     "remarks": "Grouped",
+     "process": "com.a",
+     "outboundTag": "group:g1"
+    },
+    {
+     "remarks": "Missing",
+     "network": "tcp",
+     "outboundTag": "Nope",
+     "enabled": false
+    },
+    {
+     "remarks": "Block ads",
+     "domain": "geosite:category-ads-all",
+     "sourceIP": "192.168.0.0/16",
+     "protocol": "tls",
+     "outboundTag": "block"
+    }
+   ],
+   "profiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@h:443"
+      },
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "Manual",
+        "filter": "^HK"
+       }
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      }
+     ]
+    }
+   },
+   "sdk": null,
+   "routeOnly": false,
+   "lang": "en",
+   "expected": {
+    "empty_display": "none",
+    "rows": [
+     {
+      "index": 0,
+      "disabled": false,
+      "name": "Unnamed rule",
+      "meta": "domain: geosite:cn  ·  ip: 1.1.1.1",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-node",
+       "text": "HK 1",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     },
+     {
+      "index": 1,
+      "disabled": false,
+      "name": "Grouped",
+      "meta": "process: com.a",
+      "warn": true,
+      "warn_text": "This routing rule may not work",
+      "warn_hint": "Process rules need Android 10+ and RouteOnly turned on",
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-group",
+       "text": "Auto",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     },
+     {
+      "index": 2,
+      "disabled": true,
+      "name": "Missing",
+      "meta": "network: [tcp]",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-node tag-missing",
+       "text": "Nope",
+       "title": "Node not found: Nope"
+      },
+      "enabled": false,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     },
+     {
+      "index": 3,
+      "disabled": false,
+      "name": "Block ads",
+      "meta": "domain: geosite:category-ads-all  ·  sourceIP: 192.168.0.0/16  ·  protocol: [tls]",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-block",
+       "text": "block",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     }
+    ]
+   }
+  },
+  {
+   "id": "sdk28-routeonly",
+   "rules": [
+    {
+     "remarks": "  ",
+     "domain": "geosite:cn",
+     "ip": "1.1.1.1",
+     "outboundTag": "HK 1",
+     "enabled": true
+    },
+    {
+     "remarks": "Grouped",
+     "process": "com.a",
+     "outboundTag": "group:g1"
+    },
+    {
+     "remarks": "Missing",
+     "network": "tcp",
+     "outboundTag": "Nope",
+     "enabled": false
+    },
+    {
+     "remarks": "Block ads",
+     "domain": "geosite:category-ads-all",
+     "sourceIP": "192.168.0.0/16",
+     "protocol": "tls",
+     "outboundTag": "block"
+    }
+   ],
+   "profiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@h:443"
+      },
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "Manual",
+        "filter": "^HK"
+       }
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      }
+     ]
+    }
+   },
+   "sdk": 28,
+   "routeOnly": true,
+   "lang": "en",
+   "expected": {
+    "empty_display": "none",
+    "rows": [
+     {
+      "index": 0,
+      "disabled": false,
+      "name": "Unnamed rule",
+      "meta": "domain: geosite:cn  ·  ip: 1.1.1.1",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-node",
+       "text": "HK 1",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     },
+     {
+      "index": 1,
+      "disabled": false,
+      "name": "Grouped",
+      "meta": "process: com.a",
+      "warn": true,
+      "warn_text": "This routing rule may not work",
+      "warn_hint": "Process rules need Android 10+ and RouteOnly turned on",
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-group",
+       "text": "Auto",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     },
+     {
+      "index": 2,
+      "disabled": true,
+      "name": "Missing",
+      "meta": "network: [tcp]",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-node tag-missing",
+       "text": "Nope",
+       "title": "Node not found: Nope"
+      },
+      "enabled": false,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     },
+     {
+      "index": 3,
+      "disabled": false,
+      "name": "Block ads",
+      "meta": "domain: geosite:category-ads-all  ·  sourceIP: 192.168.0.0/16  ·  protocol: [tls]",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-block",
+       "text": "block",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     }
+    ]
+   }
+  },
+  {
+   "id": "sdk30-routeonly",
+   "rules": [
+    {
+     "remarks": "  ",
+     "domain": "geosite:cn",
+     "ip": "1.1.1.1",
+     "outboundTag": "HK 1",
+     "enabled": true
+    },
+    {
+     "remarks": "Grouped",
+     "process": "com.a",
+     "outboundTag": "group:g1"
+    },
+    {
+     "remarks": "Missing",
+     "network": "tcp",
+     "outboundTag": "Nope",
+     "enabled": false
+    },
+    {
+     "remarks": "Block ads",
+     "domain": "geosite:category-ads-all",
+     "sourceIP": "192.168.0.0/16",
+     "protocol": "tls",
+     "outboundTag": "block"
+    }
+   ],
+   "profiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@h:443"
+      },
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "Manual",
+        "filter": "^HK"
+       }
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      }
+     ]
+    }
+   },
+   "sdk": 30,
+   "routeOnly": true,
+   "lang": "en",
+   "expected": {
+    "empty_display": "none",
+    "rows": [
+     {
+      "index": 0,
+      "disabled": false,
+      "name": "Unnamed rule",
+      "meta": "domain: geosite:cn  ·  ip: 1.1.1.1",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-node",
+       "text": "HK 1",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     },
+     {
+      "index": 1,
+      "disabled": false,
+      "name": "Grouped",
+      "meta": "process: com.a",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-group",
+       "text": "Auto",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     },
+     {
+      "index": 2,
+      "disabled": true,
+      "name": "Missing",
+      "meta": "network: [tcp]",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-node tag-missing",
+       "text": "Nope",
+       "title": "Node not found: Nope"
+      },
+      "enabled": false,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     },
+     {
+      "index": 3,
+      "disabled": false,
+      "name": "Block ads",
+      "meta": "domain: geosite:category-ads-all  ·  sourceIP: 192.168.0.0/16  ·  protocol: [tls]",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-block",
+       "text": "block",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Edit config",
+      "delete_title": "Delete"
+     }
+    ]
+   }
+  },
+  {
+   "id": "vi",
+   "rules": [
+    {
+     "remarks": "  ",
+     "domain": "geosite:cn",
+     "ip": "1.1.1.1",
+     "outboundTag": "HK 1",
+     "enabled": true
+    },
+    {
+     "remarks": "Grouped",
+     "process": "com.a",
+     "outboundTag": "group:g1"
+    },
+    {
+     "remarks": "Missing",
+     "network": "tcp",
+     "outboundTag": "Nope",
+     "enabled": false
+    },
+    {
+     "remarks": "Block ads",
+     "domain": "geosite:category-ads-all",
+     "sourceIP": "192.168.0.0/16",
+     "protocol": "tls",
+     "outboundTag": "block"
+    }
+   ],
+   "profiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@h:443"
+      },
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "Manual",
+        "filter": "^HK"
+       }
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      }
+     ]
+    }
+   },
+   "sdk": 30,
+   "routeOnly": true,
+   "lang": "vi",
+   "expected": {
+    "empty_display": "none",
+    "rows": [
+     {
+      "index": 0,
+      "disabled": false,
+      "name": "Quy tắc chưa đặt tên",
+      "meta": "domain: geosite:cn  ·  ip: 1.1.1.1",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-node",
+       "text": "HK 1",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Chỉnh sửa",
+      "delete_title": "Xóa"
+     },
+     {
+      "index": 1,
+      "disabled": false,
+      "name": "Grouped",
+      "meta": "process: com.a",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-group",
+       "text": "Auto",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Chỉnh sửa",
+      "delete_title": "Xóa"
+     },
+     {
+      "index": 2,
+      "disabled": true,
+      "name": "Missing",
+      "meta": "network: [tcp]",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-node tag-missing",
+       "text": "Nope",
+       "title": "Không tìm thấy node: Nope"
+      },
+      "enabled": false,
+      "edit_title": "Chỉnh sửa",
+      "delete_title": "Xóa"
+     },
+     {
+      "index": 3,
+      "disabled": false,
+      "name": "Block ads",
+      "meta": "domain: geosite:category-ads-all  ·  sourceIP: 192.168.0.0/16  ·  protocol: [tls]",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
+      "badge": {
+       "class": "routing-rule-outbound-badge tag-block",
+       "text": "block",
+       "title": null
+      },
+      "enabled": true,
+      "edit_title": "Chỉnh sửa",
+      "delete_title": "Xóa"
+     }
+    ]
+   }
+  }
+ ],
+ "outboundSelect": [
+  {
+   "selected": "proxy",
+   "profiles": {
+    "2": {
+     "nodes": [
+      {
+       "id": "b",
+       "name": "B",
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    },
+    "Manual": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "A",
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "n2",
+       "name": "A",
+       "rawUri": "vless://u@a2:443"
+      },
+      {
+       "id": "n3",
+       "name": "proxy",
+       "rawUri": "vless://u@p:443"
+      },
+      {
+       "id": "g",
+       "name": "Group",
+       "rawUri": "pgroup://g",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "lang": "en",
+   "expected": {
+    "children": [
+     {
+      "tag": "option",
+      "value": "proxy",
+      "text": "proxy"
+     },
+     {
+      "tag": "option",
+      "value": "direct",
+      "text": "direct"
+     },
+     {
+      "tag": "option",
+      "value": "block",
+      "text": "block"
+     },
+     {
+      "tag": "optgroup",
+      "label": "2",
+      "options": [
+       {
+        "tag": "option",
+        "value": "B",
+        "text": "B"
+       }
+      ]
+     },
+     {
+      "tag": "optgroup",
+      "label": "Manual",
+      "options": [
+       {
+        "tag": "option",
+        "value": "A",
+        "text": "A"
+       },
+       {
+        "tag": "option",
+        "value": "Group",
+        "text": "Group"
+       }
+      ]
+     },
+     {
+      "tag": "optgroup",
+      "label": "Policy groups",
+      "options": [
+       {
+        "tag": "option",
+        "value": "group:g",
+        "text": "Group"
+       }
+      ]
+     }
+    ],
+    "value": "proxy"
+   }
+  },
+  {
+   "selected": "group:missing",
+   "profiles": {
+    "2": {
+     "nodes": [
+      {
+       "id": "b",
+       "name": "B",
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    },
+    "Manual": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "A",
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "n2",
+       "name": "A",
+       "rawUri": "vless://u@a2:443"
+      },
+      {
+       "id": "n3",
+       "name": "proxy",
+       "rawUri": "vless://u@p:443"
+      },
+      {
+       "id": "g",
+       "name": "Group",
+       "rawUri": "pgroup://g",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "lang": "en",
+   "expected": {
+    "children": [
+     {
+      "tag": "option",
+      "value": "proxy",
+      "text": "proxy"
+     },
+     {
+      "tag": "option",
+      "value": "direct",
+      "text": "direct"
+     },
+     {
+      "tag": "option",
+      "value": "block",
+      "text": "block"
+     },
+     {
+      "tag": "optgroup",
+      "label": "2",
+      "options": [
+       {
+        "tag": "option",
+        "value": "B",
+        "text": "B"
+       }
+      ]
+     },
+     {
+      "tag": "optgroup",
+      "label": "Manual",
+      "options": [
+       {
+        "tag": "option",
+        "value": "A",
+        "text": "A"
+       },
+       {
+        "tag": "option",
+        "value": "Group",
+        "text": "Group"
+       }
+      ]
+     },
+     {
+      "tag": "optgroup",
+      "label": "Policy groups",
+      "options": [
+       {
+        "tag": "option",
+        "value": "group:g",
+        "text": "Group"
+       }
+      ]
+     },
+     {
+      "tag": "option",
+      "value": "group:missing",
+      "text": "(deleted policy group)"
+     }
+    ],
+    "value": "group:missing"
+   }
+  },
+  {
+   "selected": "Nope",
+   "profiles": {
+    "2": {
+     "nodes": [
+      {
+       "id": "b",
+       "name": "B",
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    },
+    "Manual": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "A",
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "n2",
+       "name": "A",
+       "rawUri": "vless://u@a2:443"
+      },
+      {
+       "id": "n3",
+       "name": "proxy",
+       "rawUri": "vless://u@p:443"
+      },
+      {
+       "id": "g",
+       "name": "Group",
+       "rawUri": "pgroup://g",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "lang": "en",
+   "expected": {
+    "children": [
+     {
+      "tag": "option",
+      "value": "proxy",
+      "text": "proxy"
+     },
+     {
+      "tag": "option",
+      "value": "direct",
+      "text": "direct"
+     },
+     {
+      "tag": "option",
+      "value": "block",
+      "text": "block"
+     },
+     {
+      "tag": "optgroup",
+      "label": "2",
+      "options": [
+       {
+        "tag": "option",
+        "value": "B",
+        "text": "B"
+       }
+      ]
+     },
+     {
+      "tag": "optgroup",
+      "label": "Manual",
+      "options": [
+       {
+        "tag": "option",
+        "value": "A",
+        "text": "A"
+       },
+       {
+        "tag": "option",
+        "value": "Group",
+        "text": "Group"
+       }
+      ]
+     },
+     {
+      "tag": "optgroup",
+      "label": "Policy groups",
+      "options": [
+       {
+        "tag": "option",
+        "value": "group:g",
+        "text": "Group"
+       }
+      ]
+     },
+     {
+      "tag": "option",
+      "value": "Nope",
+      "text": "Node not found: Nope"
+     }
+    ],
+    "value": "Nope"
+   }
+  },
+  {
+   "selected": "group:g",
+   "profiles": {
+    "2": {
+     "nodes": [
+      {
+       "id": "b",
+       "name": "B",
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    },
+    "Manual": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "A",
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "n2",
+       "name": "A",
+       "rawUri": "vless://u@a2:443"
+      },
+      {
+       "id": "n3",
+       "name": "proxy",
+       "rawUri": "vless://u@p:443"
+      },
+      {
+       "id": "g",
+       "name": "Group",
+       "rawUri": "pgroup://g",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "lang": "vi",
+   "expected": {
+    "children": [
+     {
+      "tag": "option",
+      "value": "proxy",
+      "text": "proxy"
+     },
+     {
+      "tag": "option",
+      "value": "direct",
+      "text": "direct"
+     },
+     {
+      "tag": "option",
+      "value": "block",
+      "text": "block"
+     },
+     {
+      "tag": "optgroup",
+      "label": "2",
+      "options": [
+       {
+        "tag": "option",
+        "value": "B",
+        "text": "B"
+       }
+      ]
+     },
+     {
+      "tag": "optgroup",
+      "label": "Manual",
+      "options": [
+       {
+        "tag": "option",
+        "value": "A",
+        "text": "A"
+       },
+       {
+        "tag": "option",
+        "value": "Group",
+        "text": "Group"
+       }
+      ]
+     },
+     {
+      "tag": "optgroup",
+      "label": "Nhóm chính sách",
+      "options": [
+       {
+        "tag": "option",
+        "value": "group:g",
+        "text": "Group"
+       }
+      ]
+     }
+    ],
+    "value": "group:g"
+   }
+  },
+  {
+   "selected": "",
+   "profiles": {},
+   "lang": "en",
+   "expected": {
+    "children": [
+     {
+      "tag": "option",
+      "value": "proxy",
+      "text": "proxy"
+     },
+     {
+      "tag": "option",
+      "value": "direct",
+      "text": "direct"
+     },
+     {
+      "tag": "option",
+      "value": "block",
+      "text": "block"
+     }
+    ],
+    "value": "proxy"
+   }
+  }
+ ],
+ "importRules": [
+  {
+   "existing": [
+    {
+     "remarks": "keep",
+     "locked": true,
+     "domain": "a.com",
+     "outboundTag": "direct",
+     "enabled": true
+    },
+    {
+     "remarks": "drop",
+     "locked": false,
+     "domain": "b.com",
+     "outboundTag": "proxy",
+     "enabled": true
+    }
+   ],
+   "raw": "[{\"remarks\":\"Preset\",\"locked\":true,\"domain\":[\"x.com\",\" y.com \",\"\"],\"source\":[\"10.0.0.0/8\"],\"port\":443,\"sourcePort\":8443,\"process\":[\"-1\",\"com.app\",\"__unknown_app__\"],\"protocol\":[\"tls\"],\"network\":\"tcp\",\"outboundTag\":\"HK 1\"},{\"domain\":\"z.com\",\"enabled\":false}]",
+   "expectedRules": [
+    {
+     "remarks": "keep",
+     "locked": true,
+     "domain": "a.com",
+     "outboundTag": "direct",
+     "enabled": true
+    },
+    {
+     "remarks": "Preset",
+     "locked": true,
+     "domain": "x.com,y.com",
+     "ip": "",
+     "port": "443",
+     "sourceIP": "10.0.0.0/8",
+     "sourcePort": "8443",
+     "process": "__unknown_apps__,com.app",
+     "protocol": "tls",
+     "network": "tcp",
+     "outboundTag": "HK 1",
+     "enabled": true
+    },
+    {
+     "remarks": "",
+     "locked": false,
+     "domain": "z.com",
+     "ip": "",
+     "port": "",
+     "sourceIP": "",
+     "sourcePort": "",
+     "process": "",
+     "protocol": "",
+     "network": "",
+     "outboundTag": "proxy",
+     "enabled": false
+    }
+   ],
+   "toasts": [
+    [
+     "Routing presets imported.",
+     "success"
+    ]
+   ]
+  },
+  {
+   "existing": [
+    {
+     "remarks": "keep",
+     "locked": true,
+     "domain": "a.com",
+     "outboundTag": "direct",
+     "enabled": true
+    },
+    {
+     "remarks": "drop",
+     "locked": false,
+     "domain": "b.com",
+     "outboundTag": "proxy",
+     "enabled": true
+    }
+   ],
+   "raw": "{\"a\":1}",
+   "expectedRules": [
+    {
+     "remarks": "keep",
+     "locked": true,
+     "domain": "a.com",
+     "outboundTag": "direct",
+     "enabled": true
+    },
+    {
+     "remarks": "drop",
+     "locked": false,
+     "domain": "b.com",
+     "outboundTag": "proxy",
+     "enabled": true
+    }
+   ],
+   "toasts": [
+    [
+     "Invalid JSON — expected an array of routing rules.",
+     "error"
+    ]
+   ]
+  },
+  {
+   "existing": [
+    {
+     "remarks": "keep",
+     "locked": true,
+     "domain": "a.com",
+     "outboundTag": "direct",
+     "enabled": true
+    },
+    {
+     "remarks": "drop",
+     "locked": false,
+     "domain": "b.com",
+     "outboundTag": "proxy",
+     "enabled": true
+    }
+   ],
+   "raw": "not json",
+   "expectedRules": [
+    {
+     "remarks": "keep",
+     "locked": true,
+     "domain": "a.com",
+     "outboundTag": "direct",
+     "enabled": true
+    },
+    {
+     "remarks": "drop",
+     "locked": false,
+     "domain": "b.com",
+     "outboundTag": "proxy",
+     "enabled": true
+    }
+   ],
+   "toasts": [
+    [
+     "Invalid JSON — expected an array of routing rules.",
+     "error"
+    ]
+   ]
+  },
+  {
+   "existing": [
+    {
+     "remarks": "keep",
+     "locked": true,
+     "domain": "a.com",
+     "outboundTag": "direct",
+     "enabled": true
+    },
+    {
+     "remarks": "drop",
+     "locked": false,
+     "domain": "b.com",
+     "outboundTag": "proxy",
+     "enabled": true
+    }
+   ],
+   "raw": "[]",
+   "expectedRules": [
+    {
+     "remarks": "keep",
+     "locked": true,
+     "domain": "a.com",
+     "outboundTag": "direct",
+     "enabled": true
+    }
+   ],
+   "toasts": [
+    [
+     "Routing presets imported.",
+     "success"
+    ]
+   ]
+  },
+  {
+   "existing": [
+    {
+     "remarks": "keep",
+     "locked": true,
+     "domain": "a.com",
+     "outboundTag": "direct",
+     "enabled": true
+    },
+    {
+     "remarks": "drop",
+     "locked": false,
+     "domain": "b.com",
+     "outboundTag": "proxy",
+     "enabled": true
+    }
+   ],
+   "raw": "   ",
+   "expectedRules": [
+    {
+     "remarks": "keep",
+     "locked": true,
+     "domain": "a.com",
+     "outboundTag": "direct",
+     "enabled": true
+    },
+    {
+     "remarks": "drop",
+     "locked": false,
+     "domain": "b.com",
+     "outboundTag": "proxy",
+     "enabled": true
+    }
+   ],
+   "toasts": []
+  }
+ ],
+ "exportRules": [
+  {
+   "rules": [
+    {
+     "remarks": "R",
+     "domain": "a.com, b.com",
+     "port": "443",
+     "process": "com.a,-1",
+     "outboundTag": "direct",
+     "enabled": true
+    },
+    {
+     "remarks": "",
+     "domain": "",
+     "ip": "1.1.1.1, 9.9.9.9",
+     "network": "tcp"
+    }
+   ],
+   "expectedJson": "[{\"remarks\":\"R\",\"enabled\":true,\"locked\":false,\"domain\":[\"a.com\",\"b.com\"],\"port\":\"443\",\"process\":[\"com.a\",\"-1\"],\"outboundTag\":\"direct\"},{\"enabled\":true,\"locked\":false,\"ip\":[\"1.1.1.1\",\"9.9.9.9\"],\"network\":\"tcp\",\"outboundTag\":\"proxy\"}]",
+   "toasts": [
+    [
+     "Routing presets copied to clipboard.",
+     "success"
+    ]
+   ]
+  },
+  {
+   "rules": [
+    {
+     "remarks": "  spaced  ",
+     "locked": true,
+     "sourceIP": "10.0.0.0/8, 172.16.0.0/12",
+     "sourcePort": " 8443 ",
+     "protocol": "tls,http",
+     "network": " tcp ",
+     "outboundTag": "group:g1",
+     "enabled": false
+    },
+    {
+     "domain": "x.com",
+     "outboundTag": ""
+    }
+   ],
+   "expectedJson": "[{\"remarks\":\"  spaced  \",\"enabled\":false,\"locked\":true,\"sourceIP\":[\"10.0.0.0/8\",\"172.16.0.0/12\"],\"sourcePort\":\"8443\",\"protocol\":[\"tls\",\"http\"],\"network\":\"tcp\",\"outboundTag\":\"group:g1\"},{\"enabled\":true,\"locked\":false,\"domain\":[\"x.com\"],\"outboundTag\":\"proxy\"}]",
+   "toasts": [
+    [
+     "Routing presets copied to clipboard.",
+     "success"
+    ]
+   ]
+  },
+  {
+   "rules": [],
+   "expectedJson": "[]",
+   "toasts": [
+    [
+     "Routing presets copied to clipboard.",
+     "success"
+    ]
+   ]
+  }
+ ],
+ "saveRule": [
+  {
+   "id": "add-valid",
+   "editing": null,
+   "existing": [],
+   "fields": {
+    "rule-remarks": "  New  ",
+    "rule-locked": true,
+    "rule-domain": " geosite:cn ",
+    "rule-ip": " 1.1.1.1 ",
+    "rule-port": " 443 ",
+    "rule-source-ip": " 10.0.0.0/8 ",
+    "rule-source-port": " 8443 ",
+    "rule-process": "com.a, -1, com.a",
+    "rule-protocol": " tls ",
+    "rule-network": " tcp ",
+    "rule-outbound": "HK 1"
+   },
+   "expectedRules": [
+    {
+     "remarks": "New",
+     "locked": true,
+     "domain": "geosite:cn",
+     "ip": "1.1.1.1",
+     "port": "443",
+     "sourceIP": "10.0.0.0/8",
+     "sourcePort": "8443",
+     "process": "com.a,__unknown_apps__",
+     "protocol": "tls",
+     "network": " tcp ",
+     "outboundTag": "HK 1",
+     "enabled": true
+    }
+   ],
+   "toasts": [
+    [
+     "Routing rule saved.",
+     "success"
+    ]
+   ]
+  },
+  {
+   "id": "add-invalid-process",
+   "editing": null,
+   "existing": [],
+   "fields": {
+    "rule-remarks": "Bad",
+    "rule-locked": false,
+    "rule-domain": "a.com",
+    "rule-ip": "",
+    "rule-port": "",
+    "rule-source-ip": "",
+    "rule-source-port": "",
+    "rule-process": "com.a, bad token!",
+    "rule-protocol": "",
+    "rule-network": "",
+    "rule-outbound": "proxy"
+   },
+   "expectedRules": [],
+   "toasts": [
+    [
+     "Invalid process entry: token!",
+     "error"
+    ]
+   ]
+  },
+  {
+   "id": "add-no-conditions",
+   "editing": null,
+   "existing": [],
+   "fields": {
+    "rule-remarks": "Empty",
+    "rule-locked": false,
+    "rule-domain": "",
+    "rule-ip": "",
+    "rule-port": "",
+    "rule-source-ip": "",
+    "rule-source-port": "",
+    "rule-process": "  ",
+    "rule-protocol": "",
+    "rule-network": "",
+    "rule-outbound": "proxy"
+   },
+   "expectedRules": [],
+   "toasts": [
+    [
+     "Set at least one of domain, ip, port, or protocol.",
+     "error"
+    ]
+   ]
+  },
+  {
+   "id": "edit-keeps-disabled",
+   "editing": 1,
+   "existing": [
+    {
+     "remarks": "First",
+     "domain": "a.com",
+     "outboundTag": "proxy",
+     "enabled": true
+    },
+    {
+     "remarks": "Second",
+     "domain": "b.com",
+     "outboundTag": "direct",
+     "enabled": false
+    }
+   ],
+   "fields": {
+    "rule-remarks": "Edited",
+    "rule-locked": false,
+    "rule-domain": " c.com ",
+    "rule-ip": "",
+    "rule-port": "",
+    "rule-source-ip": "",
+    "rule-source-port": "",
+    "rule-process": "com.b@10",
+    "rule-protocol": "",
+    "rule-network": "",
+    "rule-outbound": "proxy"
+   },
+   "expectedRules": [
+    {
+     "remarks": "First",
+     "domain": "a.com",
+     "outboundTag": "proxy",
+     "enabled": true
+    },
+    {
+     "remarks": "Edited",
+     "locked": false,
+     "domain": "c.com",
+     "ip": "",
+     "port": "",
+     "sourceIP": "",
+     "sourcePort": "",
+     "process": "com.b@10",
+     "protocol": "",
+     "network": "",
+     "outboundTag": "proxy",
+     "enabled": false
+    }
+   ],
+   "toasts": [
+    [
+     "Routing rule saved.",
+     "success"
+    ]
+   ]
+  },
+  {
+   "id": "edit-enables-missing",
+   "editing": 0,
+   "existing": [
+    {
+     "remarks": "First",
+     "domain": "a.com",
+     "outboundTag": "proxy"
+    }
+   ],
+   "fields": {
+    "rule-remarks": "Edited2",
+    "rule-locked": false,
+    "rule-domain": "",
+    "rule-ip": "",
+    "rule-port": "",
+    "rule-source-ip": "",
+    "rule-source-port": "",
+    "rule-process": "",
+    "rule-protocol": "tls",
+    "rule-network": "tcp",
+    "rule-outbound": "group:g1"
+   },
+   "expectedRules": [
+    {
+     "remarks": "Edited2",
+     "locked": false,
+     "domain": "",
+     "ip": "",
+     "port": "",
+     "sourceIP": "",
+     "sourcePort": "",
+     "process": "",
+     "protocol": "tls",
+     "network": "tcp",
+     "outboundTag": "group:g1",
+     "enabled": true
+    }
+   ],
+   "toasts": [
+    [
+     "Routing rule saved.",
+     "success"
+    ]
+   ]
+  },
+  {
+   "id": "add-network-only-invalid",
+   "editing": null,
+   "existing": [],
+   "fields": {
+    "rule-remarks": "Net",
+    "rule-locked": false,
+    "rule-domain": "",
+    "rule-ip": "",
+    "rule-port": "",
+    "rule-source-ip": "",
+    "rule-source-port": "",
+    "rule-process": "",
+    "rule-protocol": "",
+    "rule-network": "tcp",
+    "rule-outbound": "proxy"
+   },
+   "expectedRules": [],
+   "toasts": [
+    [
+     "Set at least one of domain, ip, port, or protocol.",
+     "error"
+    ]
+   ]
+  }
+ ],
+ "savePolicyGroup": [
+  {
+   "id": "edit",
+   "profiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "",
+        "filter": ""
+       }
+      },
+      {
+       "id": "hk",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      },
+      {
+       "id": "g2",
+       "name": "Other",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g2",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "editing": "g1",
+   "fields": {
+    "pg-name": " Renamed ",
+    "pg-type": "roundRobin",
+    "pg-category": "Sub",
+    "pg-filter": "^HK",
+    "pg-container": "Ignored"
+   },
+   "expectedProfiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "Renamed",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "roundRobin",
+        "source": "Sub",
+        "filter": "^HK"
+       }
+      },
+      {
+       "id": "hk",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      },
+      {
+       "id": "g2",
+       "name": "Other",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g2",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "toasts": [
+    [
+     "Policy group saved",
+     "success"
+    ]
+   ]
+  },
+  {
+   "id": "empty-name",
+   "profiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "",
+        "filter": ""
+       }
+      },
+      {
+       "id": "hk",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      },
+      {
+       "id": "g2",
+       "name": "Other",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g2",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "editing": "g1",
+   "fields": {
+    "pg-name": "  ",
+    "pg-type": "leastPing",
+    "pg-category": "",
+    "pg-filter": ""
+   },
+   "expectedProfiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "",
+        "filter": ""
+       }
+      },
+      {
+       "id": "hk",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      },
+      {
+       "id": "g2",
+       "name": "Other",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g2",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "toasts": [
+    [
+     "Enter a name",
+     "error"
+    ]
+   ]
+  },
+  {
+   "id": "bad-regex",
+   "profiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "",
+        "filter": ""
+       }
+      },
+      {
+       "id": "hk",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      },
+      {
+       "id": "g2",
+       "name": "Other",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g2",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "editing": "g1",
+   "fields": {
+    "pg-name": "X",
+    "pg-type": "leastPing",
+    "pg-category": "",
+    "pg-filter": "["
+   },
+   "expectedProfiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "",
+        "filter": ""
+       }
+      },
+      {
+       "id": "hk",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      },
+      {
+       "id": "g2",
+       "name": "Other",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g2",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "toasts": [
+    [
+     "Invalid regular expression",
+     "error"
+    ]
+   ]
+  },
+  {
+   "id": "dup-name",
+   "profiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "",
+        "filter": ""
+       }
+      },
+      {
+       "id": "hk",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      },
+      {
+       "id": "g2",
+       "name": "Other",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g2",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "editing": "g1",
+   "fields": {
+    "pg-name": "Other",
+    "pg-type": "leastPing",
+    "pg-category": "",
+    "pg-filter": ""
+   },
+   "expectedProfiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "",
+        "filter": ""
+       }
+      },
+      {
+       "id": "hk",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      },
+      {
+       "id": "g2",
+       "name": "Other",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g2",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "toasts": [
+    [
+     "A policy group with this name already exists",
+     "error"
+    ]
+   ]
+  },
+  {
+   "id": "bad-type",
+   "profiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "",
+        "filter": ""
+       }
+      },
+      {
+       "id": "hk",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      },
+      {
+       "id": "g2",
+       "name": "Other",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g2",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "editing": "g1",
+   "fields": {
+    "pg-name": "X",
+    "pg-type": "bogus",
+    "pg-category": "",
+    "pg-filter": ""
+   },
+   "expectedProfiles": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "Auto",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "leastPing",
+        "source": "",
+        "filter": ""
+       }
+      },
+      {
+       "id": "hk",
+       "name": "HK 1",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    },
+    "Sub": {
+     "url": "https://sub.example.com/x",
+     "nodes": [
+      {
+       "id": "s1",
+       "name": "SG 2",
+       "protocol": "trojan",
+       "address": "s.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@s:443"
+      },
+      {
+       "id": "g2",
+       "name": "Other",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g2",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    }
+   },
+   "toasts": []
+  }
+ ],
+ "moveNode": [
+  {
+   "id": "move-collision-active",
+   "profiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    }
+   },
+   "active": "A:n1",
+   "expanded": {},
+   "category": "A",
+   "nodeId": "n1",
+   "newCat": "",
+   "target": "B",
+   "expectedProfiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      },
+      {
+       "id": "n1-2",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    }
+   },
+   "expectedActive": "B:n1-2",
+   "expectedExpanded": {
+    "B": true
+   },
+   "toasts": [
+    [
+     "Moved to B",
+     "success"
+    ]
+   ]
+  },
+  {
+   "id": "move-new-cat",
+   "profiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    }
+   },
+   "active": "A:g1",
+   "expanded": {},
+   "category": "A",
+   "nodeId": "g1",
+   "newCat": " C ",
+   "target": "B",
+   "expectedProfiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    },
+    "C": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ],
+     "custom": true
+    }
+   },
+   "expectedActive": "C:g1",
+   "expectedExpanded": {
+    "C": true
+   },
+   "toasts": [
+    [
+     "Moved to C",
+     "success"
+    ]
+   ]
+  },
+  {
+   "id": "same-cat",
+   "profiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    }
+   },
+   "active": "A:n1",
+   "expanded": {},
+   "category": "A",
+   "nodeId": "n1",
+   "newCat": "",
+   "target": "A",
+   "expectedProfiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    }
+   },
+   "expectedActive": "A:n1",
+   "expectedExpanded": {},
+   "toasts": []
+  },
+  {
+   "id": "empty-dest",
+   "profiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    }
+   },
+   "active": "A:n1",
+   "expanded": {},
+   "category": "A",
+   "nodeId": "n1",
+   "newCat": "",
+   "target": "",
+   "expectedProfiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    }
+   },
+   "expectedActive": "A:n1",
+   "expectedExpanded": {},
+   "toasts": []
+  },
+  {
+   "id": "bad-name",
+   "profiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    }
+   },
+   "active": "A:n1",
+   "expanded": {},
+   "category": "A",
+   "nodeId": "n1",
+   "newCat": "bad:name",
+   "target": "B",
+   "expectedProfiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    }
+   },
+   "expectedActive": "A:n1",
+   "expectedExpanded": {},
+   "toasts": [
+    [
+     "Category name is required and cannot contain \":\"",
+     "error"
+    ]
+   ]
+  },
+  {
+   "id": "missing-node",
+   "profiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    }
+   },
+   "active": "A:n1",
+   "expanded": {},
+   "category": "A",
+   "nodeId": "nope",
+   "newCat": "",
+   "target": "B",
+   "expectedProfiles": {
+    "A": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "N",
+       "protocol": "vless",
+       "address": "a.example.com",
+       "port": 443,
+       "rawUri": "vless://u@a:443"
+      },
+      {
+       "id": "g1",
+       "name": "G",
+       "protocol": "policygroup",
+       "address": "",
+       "port": "",
+       "rawUri": "pgroup://g1",
+       "pg": {
+        "type": "random",
+        "source": "",
+        "filter": ""
+       }
+      }
+     ]
+    },
+    "B": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "b.example.com",
+       "port": 443,
+       "rawUri": "trojan://p@b:443"
+      }
+     ]
+    }
+   },
+   "expectedActive": "A:n1",
+   "expectedExpanded": {},
+   "toasts": []
+  }
+ ],
+ "latency": [
+  {
+   "samples": [],
+   "expected": {
+    "current": "— ms",
+    "timeout_class": false,
+    "avg": "—",
+    "min": "—",
+    "max": "—",
+    "loss": "—",
+    "svg": "",
+    "empty_display": "",
+    "viewbox": ""
+   }
+  },
+  {
+   "samples": [
+    null
+   ],
+   "expected": {
+    "current": "Timeout",
+    "timeout_class": true,
+    "avg": "—",
+    "min": "—",
+    "max": "—",
+    "loss": "100%",
+    "svg": "<line x1=\"10\" y1=\"190\" x2=\"310\" y2=\"190\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"186\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">0ms</text><line x1=\"10\" y1=\"100\" x2=\"310\" y2=\"100\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"96\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">1500ms</text><line x1=\"10\" y1=\"10\" x2=\"310\" y2=\"10\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"10\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">3000ms</text><rect x=\"7.4576271186440675\" y=\"10\" width=\"5.084745762711864\" height=\"180\" fill=\"var(--md-error)\" opacity=\"0.28\"/>",
+    "empty_display": "none",
+    "viewbox": "0 0 320 200"
+   }
+  },
+  {
+   "samples": [
+    10,
+    null,
+    30
+   ],
+   "expected": {
+    "current": "30 ms",
+    "timeout_class": false,
+    "avg": "20 ms",
+    "min": "10 ms",
+    "max": "30 ms",
+    "loss": "33%",
+    "svg": "<line x1=\"10\" y1=\"190\" x2=\"310\" y2=\"190\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"186\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">0ms</text><line x1=\"10\" y1=\"100\" x2=\"310\" y2=\"100\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"96\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">1500ms</text><line x1=\"10\" y1=\"10\" x2=\"310\" y2=\"10\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"10\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">3000ms</text><circle cx=\"10\" cy=\"189.4\" r=\"2.5\" fill=\"var(--md-success)\"/><rect x=\"12.542372881355933\" y=\"10\" width=\"5.084745762711864\" height=\"180\" fill=\"var(--md-error)\" opacity=\"0.28\"/><circle cx=\"20.16949152542373\" cy=\"188.2\" r=\"2.5\" fill=\"var(--md-success)\"/><circle cx=\"20.16949152542373\" cy=\"188.2\" r=\"3.5\" fill=\"var(--md-success)\" stroke=\"var(--md-surface)\" stroke-width=\"1.5\"/>",
+    "empty_display": "none",
+    "viewbox": "0 0 320 200"
+   }
+  },
+  {
+   "samples": [
+    null,
+    null
+   ],
+   "expected": {
+    "current": "Timeout",
+    "timeout_class": true,
+    "avg": "—",
+    "min": "—",
+    "max": "—",
+    "loss": "100%",
+    "svg": "<line x1=\"10\" y1=\"190\" x2=\"310\" y2=\"190\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"186\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">0ms</text><line x1=\"10\" y1=\"100\" x2=\"310\" y2=\"100\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"96\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">1500ms</text><line x1=\"10\" y1=\"10\" x2=\"310\" y2=\"10\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"10\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">3000ms</text><rect x=\"7.4576271186440675\" y=\"10\" width=\"5.084745762711864\" height=\"180\" fill=\"var(--md-error)\" opacity=\"0.28\"/><rect x=\"12.542372881355933\" y=\"10\" width=\"5.084745762711864\" height=\"180\" fill=\"var(--md-error)\" opacity=\"0.28\"/>",
+    "empty_display": "none",
+    "viewbox": "0 0 320 200"
+   }
+  },
+  {
+   "samples": [
+    500,
+    700,
+    900
+   ],
+   "expected": {
+    "current": "900 ms",
+    "timeout_class": false,
+    "avg": "700 ms",
+    "min": "500 ms",
+    "max": "900 ms",
+    "loss": "0%",
+    "svg": "<line x1=\"10\" y1=\"190\" x2=\"310\" y2=\"190\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"186\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">0ms</text><line x1=\"10\" y1=\"100\" x2=\"310\" y2=\"100\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"96\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">1500ms</text><line x1=\"10\" y1=\"10\" x2=\"310\" y2=\"10\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"10\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">3000ms</text><polyline points=\"10,160 15.084745762711865,148 20.16949152542373,136\" fill=\"none\" stroke=\"var(--md-success)\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/><circle cx=\"20.16949152542373\" cy=\"136\" r=\"3.5\" fill=\"var(--md-success)\" stroke=\"var(--md-surface)\" stroke-width=\"1.5\"/>",
+    "empty_display": "none",
+    "viewbox": "0 0 320 200"
+   }
+  },
+  {
+   "samples": [
+    100,
+    250,
+    400
+   ],
+   "expected": {
+    "current": "400 ms",
+    "timeout_class": false,
+    "avg": "250 ms",
+    "min": "100 ms",
+    "max": "400 ms",
+    "loss": "0%",
+    "svg": "<line x1=\"10\" y1=\"190\" x2=\"310\" y2=\"190\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"186\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">0ms</text><line x1=\"10\" y1=\"100\" x2=\"310\" y2=\"100\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"96\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">1500ms</text><line x1=\"10\" y1=\"10\" x2=\"310\" y2=\"10\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"10\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">3000ms</text><polyline points=\"10,184 15.084745762711865,175 20.16949152542373,166\" fill=\"none\" stroke=\"var(--md-success)\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/><circle cx=\"20.16949152542373\" cy=\"166\" r=\"3.5\" fill=\"var(--md-success)\" stroke=\"var(--md-surface)\" stroke-width=\"1.5\"/>",
+    "empty_display": "none",
+    "viewbox": "0 0 320 200"
+   }
+  },
+  {
+   "samples": [
+    4000,
+    5000
+   ],
+   "expected": {
+    "current": "5000 ms",
+    "timeout_class": false,
+    "avg": "4500 ms",
+    "min": "4000 ms",
+    "max": "5000 ms",
+    "loss": "0%",
+    "svg": "<line x1=\"10\" y1=\"190\" x2=\"310\" y2=\"190\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"186\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">0ms</text><line x1=\"10\" y1=\"100\" x2=\"310\" y2=\"100\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"96\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">3150ms</text><line x1=\"10\" y1=\"10\" x2=\"310\" y2=\"10\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"10\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">6300ms</text><polyline points=\"10,75.71428571428572 15.084745762711865,47.14285714285714\" fill=\"none\" stroke=\"var(--md-success)\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/><circle cx=\"15.084745762711865\" cy=\"47.14285714285714\" r=\"3.5\" fill=\"var(--md-success)\" stroke=\"var(--md-surface)\" stroke-width=\"1.5\"/>",
+    "empty_display": "none",
+    "viewbox": "0 0 320 200"
+   }
+  },
+  {
+   "samples": [
+    30,
+    40,
+    50,
+    60,
+    70,
+    80,
+    90,
+    100,
+    110,
+    120
+   ],
+   "expected": {
+    "current": "120 ms",
+    "timeout_class": false,
+    "avg": "75 ms",
+    "min": "30 ms",
+    "max": "120 ms",
+    "loss": "0%",
+    "svg": "<line x1=\"10\" y1=\"190\" x2=\"310\" y2=\"190\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"186\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">0ms</text><line x1=\"10\" y1=\"100\" x2=\"310\" y2=\"100\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"96\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">1500ms</text><line x1=\"10\" y1=\"10\" x2=\"310\" y2=\"10\" stroke=\"var(--md-outline-variant)\" stroke-width=\"1\" stroke-dasharray=\"3,4\"/><text x=\"14\" y=\"10\" font-size=\"10\" fill=\"var(--md-on-surface-variant)\" font-family=\"var(--md-font-mono)\">3000ms</text><polyline points=\"10,188.2 15.084745762711865,187.6 20.16949152542373,187 25.25423728813559,186.4 30.338983050847457,185.8 35.42372881355932,185.2 40.50847457627118,184.6 45.59322033898305,184 50.67796610169491,183.4 55.762711864406775,182.8\" fill=\"none\" stroke=\"var(--md-success)\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/><circle cx=\"55.762711864406775\" cy=\"182.8\" r=\"3.5\" fill=\"var(--md-success)\" stroke=\"var(--md-surface)\" stroke-width=\"1.5\"/>",
+    "empty_display": "none",
+    "viewbox": "0 0 320 200"
+   }
+  }
+ ],
+ "probeScripts": [
+  {
+   "tmp": "/tmp/x.json",
+   "b64": "QUJD",
+   "inner": "echo hi",
+   "settle": 0,
+   "expected": "\n        umask 077\n        mkdir -p '/mnt/runtime/magicv2ray/run/nodetest' 2>/dev/null\n        chmod 700 '/mnt/runtime/magicv2ray/run/nodetest' 2>/dev/null\n        XPID=\"\"\n        cleanup() { [ -n \"$XPID\" ] && kill -9 \"$XPID\" 2>/dev/null; rm -f '/tmp/x.json'; }\n        trap cleanup EXIT HUP INT TERM\n        printf '%s' 'QUJD' | base64 -d > '/tmp/x.json'\n        if [ -s '/data/adb/magic_v2ray/location_assets/geoip.dat' ] && [ -s '/data/adb/magic_v2ray/location_assets/geosite.dat' ]; then\n            export XRAY_LOCATION_ASSET='/data/adb/magic_v2ray/location_assets'\n        else\n            export XRAY_LOCATION_ASSET='/data/adb/modules/magic_v2ray/bin'\n        fi\n        /data/adb/modules/magic_v2ray/bin/xhuskydg_helper runas /data/adb/modules/magic_v2ray/bin/xray run -c '/tmp/x.json' >/dev/null 2>&1 &\n        XPID=$!\n        \n        echo hi\n        cleanup\n        trap - EXIT\n        printf '%s' \"$RES\"\n    "
+  },
+  {
+   "tmp": "/tmp/y.json",
+   "b64": "REVG",
+   "inner": "echo bye",
+   "settle": 1,
+   "expected": "\n        umask 077\n        mkdir -p '/mnt/runtime/magicv2ray/run/nodetest' 2>/dev/null\n        chmod 700 '/mnt/runtime/magicv2ray/run/nodetest' 2>/dev/null\n        XPID=\"\"\n        cleanup() { [ -n \"$XPID\" ] && kill -9 \"$XPID\" 2>/dev/null; rm -f '/tmp/y.json'; }\n        trap cleanup EXIT HUP INT TERM\n        printf '%s' 'REVG' | base64 -d > '/tmp/y.json'\n        if [ -s '/data/adb/magic_v2ray/location_assets/geoip.dat' ] && [ -s '/data/adb/magic_v2ray/location_assets/geosite.dat' ]; then\n            export XRAY_LOCATION_ASSET='/data/adb/magic_v2ray/location_assets'\n        else\n            export XRAY_LOCATION_ASSET='/data/adb/modules/magic_v2ray/bin'\n        fi\n        /data/adb/modules/magic_v2ray/bin/xhuskydg_helper runas /data/adb/modules/magic_v2ray/bin/xray run -c '/tmp/y.json' >/dev/null 2>&1 &\n        XPID=$!\n        sleep 1\n        echo bye\n        cleanup\n        trap - EXIT\n        printf '%s' \"$RES\"\n    "
+  },
+  {
+   "tmp": "/tmp/a b.json",
+   "b64": "QQ'==",
+   "inner": "printf %s \"$RES\"",
+   "settle": 2,
+   "expected": "\n        umask 077\n        mkdir -p '/mnt/runtime/magicv2ray/run/nodetest' 2>/dev/null\n        chmod 700 '/mnt/runtime/magicv2ray/run/nodetest' 2>/dev/null\n        XPID=\"\"\n        cleanup() { [ -n \"$XPID\" ] && kill -9 \"$XPID\" 2>/dev/null; rm -f '/tmp/a b.json'; }\n        trap cleanup EXIT HUP INT TERM\n        printf '%s' 'QQ'\\''==' | base64 -d > '/tmp/a b.json'\n        if [ -s '/data/adb/magic_v2ray/location_assets/geoip.dat' ] && [ -s '/data/adb/magic_v2ray/location_assets/geosite.dat' ]; then\n            export XRAY_LOCATION_ASSET='/data/adb/magic_v2ray/location_assets'\n        else\n            export XRAY_LOCATION_ASSET='/data/adb/modules/magic_v2ray/bin'\n        fi\n        /data/adb/modules/magic_v2ray/bin/xhuskydg_helper runas /data/adb/modules/magic_v2ray/bin/xray run -c '/tmp/a b.json' >/dev/null 2>&1 &\n        XPID=$!\n        sleep 2\n        printf %s \"$RES\"\n        cleanup\n        trap - EXIT\n        printf '%s' \"$RES\"\n    "
+  }
+ ],
+ "xrayTestInbound": [
+  {
+   "name": "socks",
+   "base": "{\"log\":{\"loglevel\":\"warning\"},\"inbounds\":[{\"tag\":\"tun-in\"}],\"dns\":{\"servers\":[\"1.1.1.1\"],\"hosts\":{\"a.com\":[\"1.2.3.4\"]}},\"outbounds\":[{\"tag\":\"proxy\",\"protocol\":\"vless\",\"settings\":{\"vnext\":[{\"address\":\"a.com\",\"port\":443}]},\"sockopt\":{\"mark\":255}}],\"burstObservatory\":{\"x\":1}}",
+   "slot": 3,
+   "mode": "socks",
+   "url": "https://www.gstatic.com/generate_204",
+   "expected": {
+    "ok": true,
+    "value": {
+     "testIp": "127.17.1.13",
+     "testPort": 21003,
+     "tmpFile": "/mnt/runtime/magicv2ray/run/nodetest/3.json",
+     "configStr": "{\"log\":{\"loglevel\":\"warning\"},\"inbounds\":[{\"tag\":\"socks-test-in\",\"port\":21003,\"listen\":\"127.17.1.13\",\"protocol\":\"socks\",\"settings\":{\"auth\":\"noauth\",\"udp\":true}}],\"dns\":{\"servers\":[\"1.1.1.1\"],\"hosts\":{\"localhost\":[\"127.0.0.1\",\"::1\"],\"ip6-localhost\":[\"::1\"],\"domain:gateway-magic.huskydg.dpdns.org\":[\"198.18.0.1\",\"fdfe:dcba:9876::1\",\"2001:db8:7872:6179::1\"],\"domain:googleapis.cn\":\"googleapis.com\",\"gateway.local\":\"gateway.magicv2ray.huskydg.internal\",\"hakumaworld.dpdns.org\":[\"198.18.0.1\",\"2001:db8:7872:6179::1\"],\"dns.alidns.com\":[\"223.5.5.5\",\"223.6.6.6\",\"2400:3200::1\",\"2400:3200:baba::1\"],\"dns.sse.cisco.com\":[\"208.67.220.220\",\"208.67.222.222\",\"2620:119:35::35\",\"2620:119:53::53\"],\"dns.umbrella.com\":[\"208.67.220.220\",\"208.67.222.222\",\"2620:119:35::35\",\"2620:119:53::53\"],\"one.one.one.one\":[\"1.1.1.1\",\"1.0.0.1\",\"2606:4700:4700::1111\",\"2606:4700:4700::1001\"],\"1dot1dot1dot1.cloudflare-dns.com\":[\"1.1.1.1\",\"1.0.0.1\",\"2606:4700:4700::1111\",\"2606:4700:4700::1001\"],\"dns.cloudflare.com\":[\"162.159.61.8\",\"172.64.41.8\",\"2a06:98c1:52::8\",\"2803:f800:53::8\"],\"cloudflare-dns.com\":[\"104.16.248.249\",\"104.16.249.249\",\"2606:4700::6810:f8f9\",\"2606:4700::6810:f9f9\"],\"engage.cloudflareclient.com\":[\"162.159.192.1\",\"2606:4700:d0::a29f:c001\"],\"doh.pub\":[\"1.12.12.12\",\"120.53.53.53\"],\"dot.pub\":[\"1.12.12.12\",\"120.53.53.53\"],\"dns.google\":[\"8.8.8.8\",\"8.8.4.4\",\"2001:4860:4860::8888\",\"2001:4860:4860::8844\"],\"dns.quad9.net\":[\"9.9.9.9\",\"149.112.112.112\",\"2620:fe::fe\",\"2620:fe::9\"],\"dns.sb\":[\"45.11.45.11\",\"185.222.222.222\",\"2a09::\",\"2a11::\"],\"common.dot.dns.yandex.net\":[\"77.88.8.8\",\"77.88.8.1\",\"2a02:6b8::feed:0ff\",\"2a02:6b8:0:1::feed:0ff\"]}},\"outbounds\":[{\"tag\":\"proxy\",\"protocol\":\"vless\",\"settings\":{\"vnext\":[{\"address\":\"a.com\",\"port\":443}]},\"sockopt\":{\"mark\":255}}],\"burstObservatory\":{\"x\":1}}"
+    }
+   }
+  },
+  {
+   "name": "obs",
+   "base": "{\"log\":{\"loglevel\":\"warning\"},\"inbounds\":[{\"tag\":\"tun-in\"}],\"dns\":{\"servers\":[\"1.1.1.1\"]},\"outbounds\":[{\"tag\":\"proxy\",\"protocol\":\"vless\",\"settings\":{\"vnext\":[{\"address\":\"a.com\",\"port\":443}]}}],\"burstObservatory\":{\"x\":1}}",
+   "slot": 0,
+   "mode": "obs",
+   "url": "https://www.google.com/generate_204",
+   "expected": {
+    "ok": true,
+    "value": {
+     "testIp": "127.17.1.10",
+     "testPort": 21000,
+     "tmpFile": "/mnt/runtime/magicv2ray/run/nodetest/0.json",
+     "configStr": "{\"log\":{\"loglevel\":\"warning\"},\"inbounds\":[],\"dns\":{\"servers\":[\"1.1.1.1\"],\"hosts\":{\"localhost\":[\"127.0.0.1\",\"::1\"],\"ip6-localhost\":[\"::1\"],\"domain:gateway-magic.huskydg.dpdns.org\":[\"198.18.0.1\",\"fdfe:dcba:9876::1\",\"2001:db8:7872:6179::1\"],\"domain:googleapis.cn\":\"googleapis.com\",\"gateway.local\":\"gateway.magicv2ray.huskydg.internal\",\"hakumaworld.dpdns.org\":[\"198.18.0.1\",\"2001:db8:7872:6179::1\"],\"dns.alidns.com\":[\"223.5.5.5\",\"223.6.6.6\",\"2400:3200::1\",\"2400:3200:baba::1\"],\"dns.sse.cisco.com\":[\"208.67.220.220\",\"208.67.222.222\",\"2620:119:35::35\",\"2620:119:53::53\"],\"dns.umbrella.com\":[\"208.67.220.220\",\"208.67.222.222\",\"2620:119:35::35\",\"2620:119:53::53\"],\"one.one.one.one\":[\"1.1.1.1\",\"1.0.0.1\",\"2606:4700:4700::1111\",\"2606:4700:4700::1001\"],\"1dot1dot1dot1.cloudflare-dns.com\":[\"1.1.1.1\",\"1.0.0.1\",\"2606:4700:4700::1111\",\"2606:4700:4700::1001\"],\"dns.cloudflare.com\":[\"162.159.61.8\",\"172.64.41.8\",\"2a06:98c1:52::8\",\"2803:f800:53::8\"],\"cloudflare-dns.com\":[\"104.16.248.249\",\"104.16.249.249\",\"2606:4700::6810:f8f9\",\"2606:4700::6810:f9f9\"],\"engage.cloudflareclient.com\":[\"162.159.192.1\",\"2606:4700:d0::a29f:c001\"],\"doh.pub\":[\"1.12.12.12\",\"120.53.53.53\"],\"dot.pub\":[\"1.12.12.12\",\"120.53.53.53\"],\"dns.google\":[\"8.8.8.8\",\"8.8.4.4\",\"2001:4860:4860::8888\",\"2001:4860:4860::8844\"],\"dns.quad9.net\":[\"9.9.9.9\",\"149.112.112.112\",\"2620:fe::fe\",\"2620:fe::9\"],\"dns.sb\":[\"45.11.45.11\",\"185.222.222.222\",\"2a09::\",\"2a11::\"],\"common.dot.dns.yandex.net\":[\"77.88.8.8\",\"77.88.8.1\",\"2a02:6b8::feed:0ff\",\"2a02:6b8:0:1::feed:0ff\"]}},\"outbounds\":[{\"tag\":\"proxy\",\"protocol\":\"vless\",\"settings\":{\"vnext\":[{\"address\":\"a.com\",\"port\":443}]}}],\"api\":{\"tag\":\"api\",\"listen\":\"127.17.1.10:21000\",\"services\":[\"ObservatoryService\"]},\"observatory\":{\"subjectSelector\":[\"proxy\"],\"probeUrl\":\"https://www.google.com/generate_204\",\"probeInterval\":\"60s\",\"enableConcurrency\":true}}"
+    }
+   }
+  },
+  {
+   "name": "no-dns",
+   "base": "{\"inbounds\":[],\"outbounds\":[]}",
+   "slot": 15,
+   "mode": "socks",
+   "url": "https://www.gstatic.com/generate_204",
+   "expected": {
+    "ok": true,
+    "value": {
+     "testIp": "127.17.1.25",
+     "testPort": 21015,
+     "tmpFile": "/mnt/runtime/magicv2ray/run/nodetest/15.json",
+     "configStr": "{\"inbounds\":[{\"tag\":\"socks-test-in\",\"port\":21015,\"listen\":\"127.17.1.25\",\"protocol\":\"socks\",\"settings\":{\"auth\":\"noauth\",\"udp\":true}}],\"outbounds\":[]}"
+    }
+   }
+  },
+  {
+   "name": "error",
+   "base": "{\"error\":\"boom\"}",
+   "slot": 0,
+   "mode": "socks",
+   "url": "https://www.gstatic.com/generate_204",
+   "expected": {
+    "ok": false,
+    "error": "boom"
+   }
+  },
+  {
+   "name": "bad-json",
+   "base": "not json",
+   "slot": 0,
+   "mode": "socks",
+   "url": "https://www.gstatic.com/generate_204",
+   "expected": {
+    "ok": false,
+    "error": "Unexpected token 'o', \"not json\" is not valid JSON"
+   }
+  }
+ ],
+ "shizuku": [
+  {
+   "info": {
+    "supported": false
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Needs Android 11 or newer.",
+    "label": "Start sharing",
+    "disabled": true,
+    "adb_display": "",
+    "adb_status": "Not paired. Pair once to share without Shizuku.",
+    "adb_btn": "Pair"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "state": "STARTING"
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Starting...",
+    "label": "Stop sharing",
+    "disabled": false,
+    "adb_display": "",
+    "adb_status": "Not paired. Pair once to share without Shizuku.",
+    "adb_btn": "Pair"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "state": "ACTIVE",
+    "clientCount": 2,
+    "bytesUp": 2048,
+    "bytesDown": 1048576
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Sharing: 2 client(s), up 2.0 KB, down 1.0 MB",
+    "label": "Stop sharing",
+    "disabled": false,
+    "adb_display": "",
+    "adb_status": "Not paired. Pair once to share without Shizuku.",
+    "adb_btn": "Pair"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "state": "ACTIVE",
+    "clientCount": 0
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Sharing: 0 client(s), up 0 B, down 0 B",
+    "label": "Stop sharing",
+    "disabled": false,
+    "adb_display": "",
+    "adb_status": "Not paired. Pair once to share without Shizuku.",
+    "adb_btn": "Pair"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "shizuku": "not_installed"
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Shizuku is not installed.",
+    "label": "Get Shizuku",
+    "disabled": false,
+    "adb_display": "",
+    "adb_status": "Not paired. Pair once to share without Shizuku.",
+    "adb_btn": "Pair"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "shizuku": "not_installed",
+    "adbPaired": true
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Start the proxy first.",
+    "label": "Start sharing",
+    "disabled": true,
+    "adb_display": "",
+    "adb_status": "Paired. Turn on Wireless debugging (and Wi-Fi) when you start sharing.",
+    "adb_btn": "Pair again"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "shizuku": "not_running"
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Shizuku is not running. Start it first.",
+    "label": "Open Shizuku",
+    "disabled": false,
+    "adb_display": "",
+    "adb_status": "Not paired. Pair once to share without Shizuku.",
+    "adb_btn": "Pair"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "shizuku": "permission"
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Shizuku permission is required.",
+    "label": "Grant Shizuku permission",
+    "disabled": false,
+    "adb_display": "",
+    "adb_status": "Not paired. Pair once to share without Shizuku.",
+    "adb_btn": "Pair"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "state": "ERROR",
+    "code": "sdk",
+    "detail": "x"
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Needs Android 11 or newer (x)",
+    "label": "Start sharing",
+    "disabled": false,
+    "adb_display": "",
+    "adb_status": "Not paired. Pair once to share without Shizuku.",
+    "adb_btn": "Pair"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "state": "ERROR",
+    "code": "weird-code!",
+    "detail": ""
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Could not start sharing",
+    "label": "Start sharing",
+    "disabled": false,
+    "adb_display": "",
+    "adb_status": "Not paired. Pair once to share without Shizuku.",
+    "adb_btn": "Pair"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "state": "STOPPED",
+    "engineRunning": false
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Start the proxy first.",
+    "label": "Start sharing",
+    "disabled": true,
+    "adb_display": "",
+    "adb_status": "Not paired. Pair once to share without Shizuku.",
+    "adb_btn": "Pair"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "state": "STOPPED",
+    "engineRunning": true
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Ready to share.",
+    "label": "Start sharing",
+    "disabled": false,
+    "adb_display": "",
+    "adb_status": "Not paired. Pair once to share without Shizuku.",
+    "adb_btn": "Pair"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "state": "STOPPED",
+    "engineRunning": true,
+    "root": true
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Ready to share.",
+    "label": "Start sharing",
+    "disabled": false,
+    "adb_display": "none",
+    "adb_status": "",
+    "adb_btn": ""
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "shizuku": "not_installed",
+    "adbPaired": true,
+    "adbTcp": true,
+    "engineRunning": true
+   },
+   "lang": "en",
+   "expected": {
+    "msg": "Ready to share.",
+    "label": "Start sharing",
+    "disabled": false,
+    "adb_display": "",
+    "adb_status": "Paired. Wireless debugging (and Wi-Fi) is only needed the first time after the phone boots.",
+    "adb_btn": "Pair again"
+   }
+  },
+  {
+   "info": {
+    "supported": true,
+    "state": "ACTIVE",
+    "clientCount": 3,
+    "bytesUp": 1024,
+    "bytesDown": 2048
+   },
+   "lang": "vi",
+   "expected": {
+    "msg": "Đang chia sẻ: 3 thiết bị, tải lên 1.0 KB, tải xuống 2.0 KB",
+    "label": "Dừng chia sẻ",
+    "disabled": false,
+    "adb_display": "",
+    "adb_status": "Chưa ghép nối. Ghép nối một lần để chia sẻ mà không cần Shizuku.",
+    "adb_btn": "Ghép nối"
+   }
+  }
+ ],
+ "pinfo": [
+  {
+   "id": "full",
+   "d": {
+    "ip": "1.2.3.4",
+    "isp": "ISP",
+    "organization": "Org",
+    "asn": "64512",
+    "country": "Vietnam",
+    "country_code": "VN",
+    "region": "Hanoi",
+    "region_code": "HN",
+    "city": "Hanoi",
+    "timezone": "Asia/Bangkok",
+    "postal_code": "100000",
+    "continent_code": "AS",
+    "latitude": 21,
+    "longitude": 105.8
+   },
+   "ms": 123,
+   "expected": {
+    "fields": {
+     "ip": "1.2.3.4",
+     "isp": "ISP",
+     "org": "Org",
+     "asn": "AS64512",
+     "node": "HK 1",
+     "latency": "123 ms",
+     "country": "Vietnam (VN)",
+     "region": "Hanoi (HN)",
+     "city": "Hanoi",
+     "timezone": "Asia/Bangkok",
+     "postal": "100000",
+     "continent": "AS",
+     "lat": "21",
+     "lon": "105.8"
+    },
+    "state_text": "Check succeeded: IP lookup took 123 ms",
+    "state_class": "pinfo-state ok",
+    "state_hidden": false
+   }
+  },
+  {
+   "id": "partial-no-ms",
+   "d": {
+    "ip": "5.6.7.8",
+    "asn": 99
+   },
+   "ms": null,
+   "expected": {
+    "fields": {
+     "ip": "5.6.7.8",
+     "isp": "-",
+     "org": "-",
+     "asn": "AS99",
+     "node": "HK 1",
+     "latency": "-",
+     "country": "-",
+     "region": "-",
+     "city": "-",
+     "timezone": "-",
+     "postal": "-",
+     "continent": "-",
+     "lat": "-",
+     "lon": "-"
+    },
+    "state_text": "",
+    "state_class": "pinfo-state",
+    "state_hidden": true
+   }
+  },
+  {
+   "id": "only-country-code",
+   "d": {
+    "ip": "5.6.7.8",
+    "country_code": "SG",
+    "region_code": "01"
+   },
+   "ms": 50,
+   "expected": {
+    "fields": {
+     "ip": "5.6.7.8",
+     "isp": "-",
+     "org": "-",
+     "asn": "-",
+     "node": "HK 1",
+     "latency": "50 ms",
+     "country": "SG",
+     "region": "01",
+     "city": "-",
+     "timezone": "-",
+     "postal": "-",
+     "continent": "-",
+     "lat": "-",
+     "lon": "-"
+    },
+    "state_text": "Check succeeded: IP lookup took 50 ms",
+    "state_class": "pinfo-state ok",
+    "state_hidden": false
+   }
+  },
+  {
+   "id": "failed",
+   "d": null,
+   "ms": null,
+   "expected": {
+    "fields": {
+     "ip": "-",
+     "isp": "-",
+     "org": "-",
+     "asn": "-",
+     "node": "-",
+     "latency": "-",
+     "country": "-",
+     "region": "-",
+     "city": "-",
+     "timezone": "-",
+     "postal": "-",
+     "continent": "-",
+     "lat": "-",
+     "lon": "-"
+    },
+    "state_text": "Could not get connection info",
+    "state_class": "pinfo-state error",
+    "state_hidden": false
+   }
+  }
+ ],
+ "providerCreate": [
+  {
+   "id": "wanted",
+   "profiles": {},
+   "url": "https://shop.example.com/x",
+   "wanted": " Shop ",
+   "expected": {
+    "created": "Shop",
+    "profiles": {
+     "Shop": {
+      "url": null,
+      "nodes": [],
+      "custom": true,
+      "website": "https://shop.example.com/x"
+     }
+    },
+    "expanded": {
+     "Shop": true
+    },
+    "toasts": [
+     [
+      "Provider \"Shop\" added",
+      "success"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "dedupe",
+   "profiles": {
+    "Shop": {
+     "url": null,
+     "nodes": []
+    },
+    "Shop (2)": {
+     "url": null,
+     "nodes": []
+    }
+   },
+   "url": "https://shop.example.com/x",
+   "wanted": "Shop",
+   "expected": {
+    "created": "Shop (3)",
+    "profiles": {
+     "Shop": {
+      "url": null,
+      "nodes": []
+     },
+     "Shop (2)": {
+      "url": null,
+      "nodes": []
+     },
+     "Shop (3)": {
+      "url": null,
+      "nodes": [],
+      "custom": true,
+      "website": "https://shop.example.com/x"
+     }
+    },
+    "expanded": {
+     "Shop (3)": true
+    },
+    "toasts": [
+     [
+      "Provider \"Shop (3)\" added",
+      "success"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "host-fallback",
+   "profiles": {},
+   "url": "https://shop.example.com:8443/x",
+   "wanted": "   ",
+   "expected": {
+    "created": "shop.example.com",
+    "profiles": {
+     "shop.example.com": {
+      "url": null,
+      "nodes": [],
+      "custom": true,
+      "website": "https://shop.example.com:8443/x"
+     }
+    },
+    "expanded": {
+     "shop.example.com": true
+    },
+    "toasts": [
+     [
+      "Provider \"shop.example.com\" added",
+      "success"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "bad-name",
+   "profiles": {},
+   "url": "https://shop.example.com/x",
+   "wanted": "a:b",
+   "expected": {
+    "created": null,
+    "profiles": {},
+    "expanded": {},
+    "toasts": [
+     [
+      "Category name is required and cannot contain \":\"",
+      "error"
+     ]
+    ]
+   }
+  }
+ ],
+ "injectGateway": [
+  {
+   "id": "gw-simple",
+   "cfg": "{\"dns\":{\"hosts\":{\"a.com\":[\"1.2.3.4\"]}},\"outbounds\":[]}",
+   "addrs": [
+    {
+     "iface": "wlan0",
+     "addr": "192.168.1.5",
+     "v6": false
+    }
+   ],
+   "expected": "{\"dns\":{\"hosts\":{\"a.com\":[\"1.2.3.4\"],\"gateway.local\":[\"192.168.1.5\"]}},\"outbounds\":[]}"
+  },
+  {
+   "id": "gw-existing",
+   "cfg": "{\"dns\":{\"hosts\":{\"gateway.local\":[\"10.0.0.1\"]}}}",
+   "addrs": [
+    {
+     "iface": "wlan0",
+     "addr": "192.168.1.5",
+     "v6": false
+    }
+   ],
+   "expected": "{\"dns\":{\"hosts\":{\"gateway.local\":[\"10.0.0.1\"]}}}"
+  },
+  {
+   "id": "gw-empty-addrs",
+   "cfg": "{\"dns\":{}}",
+   "addrs": [],
+   "expected": "{\"dns\":{}}"
+  },
+  {
+   "id": "gw-no-dns",
+   "cfg": "{\"outbounds\":[]}",
+   "addrs": [
+    {
+     "iface": "wlan0",
+     "addr": "192.168.1.5",
+     "v6": false
+    }
+   ],
+   "expected": "{\"outbounds\":[]}"
+  },
+  {
+   "id": "gw-bad-json",
+   "cfg": "not json",
+   "addrs": [
+    {
+     "iface": "wlan0",
+     "addr": "192.168.1.5",
+     "v6": false
+    }
+   ],
+   "expected": "not json"
+  }
+ ],
+ "injectLocalDns": [
+  {
+   "id": "servers",
+   "cfg": "{\"dns\":{}}",
+   "servers": [
+    "1.1.1.1",
+    "8.8.8.8"
+   ],
+   "expected": "{\"dns\":{\"hosts\":{\"localdns\":[\"1.1.1.1\",\"8.8.8.8\"],\"dns-gateway.local\":[\"1.1.1.1\",\"8.8.8.8\"]}}}"
+  },
+  {
+   "id": "no-servers",
+   "cfg": "{\"dns\":{}}",
+   "servers": [],
+   "expected": "{\"dns\":{\"hosts\":{\"localdns\":[\"#3\"],\"dns-gateway.local\":[\"#3\"]}}}"
+  },
+  {
+   "id": "existing-localdns",
+   "cfg": "{\"dns\":{\"hosts\":{\"localdns\":[\"9.9.9.9\"]}}}",
+   "servers": [
+    "1.1.1.1"
+   ],
+   "expected": "{\"dns\":{\"hosts\":{\"localdns\":[\"9.9.9.9\"],\"dns-gateway.local\":[\"1.1.1.1\"]}}}"
+  },
+  {
+   "id": "existing-both",
+   "cfg": "{\"dns\":{\"hosts\":{\"localdns\":[\"9.9.9.9\"],\"dns-gateway.local\":[\"8.8.8.8\"]}}}",
+   "servers": [
+    "1.1.1.1"
+   ],
+   "expected": "{\"dns\":{\"hosts\":{\"localdns\":[\"9.9.9.9\"],\"dns-gateway.local\":[\"8.8.8.8\"]}}}"
+  },
+  {
+   "id": "no-dns",
+   "cfg": "{\"outbounds\":[]}",
+   "servers": [
+    "1.1.1.1"
+   ],
+   "expected": "{\"outbounds\":[]}"
+  }
+ ]
+}

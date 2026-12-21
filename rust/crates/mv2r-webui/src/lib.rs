@@ -35,7 +35,9 @@ use wasm_bindgen::prelude::*;
 pub(crate) mod app_state;
 pub mod appsettings;
 pub mod backnav;
+pub mod core_exports;
 pub mod dashboard;
+pub mod dns_flow;
 /// wasm32-only browser helpers used by the DOM glue of ported JS modules.
 #[cfg(target_arch = "wasm32")]
 mod dom;
@@ -50,17 +52,24 @@ mod js_async;
 pub mod logtab;
 pub mod main_logic;
 pub mod main_shell;
+pub mod monitors;
 pub mod native_shim;
 pub mod node_modal;
 pub mod paths;
+pub mod probes;
+pub mod providers;
 pub mod remote_login;
 pub mod remote_override;
 pub mod remote_shim;
 pub mod remotewebui;
+pub mod routing_tab;
+pub mod settings_tabs;
 pub mod settingsio;
 pub mod state_flow;
 pub mod theme;
 pub mod updatecheck;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod web_common;
 
 /// Initializes the Rust-implemented WebUI modules (DOM listeners, theme
 /// apply, modal watchers, ...). Called by the page loader after the WASM
@@ -89,6 +98,7 @@ pub fn webui_init() {
         backnav::init_back_nav();
         remotewebui::init();
         remote_login::init();
+        monitors::init();
     }
 }
 
@@ -284,6 +294,27 @@ mod browser {
 
     pub fn call_packages_info(wanted: &[String]) -> Vec<(String, i64)> {
         packages(wanted)
+    }
+
+    /// `rememberUserUid(token, uid)` from `helper.js`: persists the
+    /// `pkg@user -> uid` cache in `window.__mvUserUids` and localStorage.
+    pub fn remember_uid(token: &str, uid: i64) {
+        let mut cache = user_uid_cache();
+        if !mv2r_core::context::remember_user_uid(token, uid, &mut cache) {
+            return;
+        }
+        let mut map = Map::new();
+        for (k, v) in &cache {
+            map.insert(k.clone(), json!(v));
+        }
+        let val = Value::Object(map);
+        let g = global();
+        let _ = js_sys::Reflect::set(
+            &g,
+            &JsValue::from_str("__mvUserUids"),
+            &crate::dom::json_to_js(&val),
+        );
+        crate::dom::store_set("mv_user_uid_cache", &mv2r_core::util::to_js_json(&val));
     }
 }
 
@@ -627,6 +658,28 @@ pub fn build_exposed_socks_inbounds_js(settings: JsValue, sniffing: JsValue) -> 
 
 /// `_resolveProcessUids(tokens)`: reads packages from `window.ksu` and the
 /// `mv_user_uid_cache` in localStorage, mirroring the original helper.
+/// `rememberUserUid(token, uid)` from `helper.js`: remembers a
+/// `"<pkg>@<user>"` UID in the local cache (`localStorage["mv_user_uid_cache"]`
+/// / `window.__mvUserUids`). Non-integer / negative / invalid tokens are
+/// ignored like the original.
+#[wasm_bindgen(js_name = rememberUserUid)]
+pub fn remember_user_uid_js(token: &str, uid: JsValue) {
+    let Some(n) = uid.as_f64() else {
+        return;
+    };
+    if !n.is_finite() || n.fract() != 0.0 || n < 0.0 {
+        return;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        browser::remember_uid(token, n as i64);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = token;
+    }
+}
+
 #[wasm_bindgen(js_name = _resolveProcessUids)]
 pub fn resolve_process_uids_js(tokens: JsValue) -> JsValue {
     let tokens: Vec<String> = from_js(tokens)
@@ -713,7 +766,37 @@ pub fn set_socks_test_endpoint(spec: &str) -> bool {
     if !host_ok || port.is_empty() || port.len() > 5 || !port.chars().all(|c| c.is_ascii_digit()) {
         return false;
     }
-    matches!(port.parse::<u32>(), Ok(p) if (1024..=65535).contains(&p))
+    let Ok(p) = port.parse::<u32>() else {
+        return false;
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        (1024..=65535).contains(&p)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        if !(1024..=65535).contains(&p) {
+            return false;
+        }
+        let g = js_sys::global();
+        let _ = js_sys::Reflect::set(
+            &g,
+            &JsValue::from_str("__mvSocksAddr"),
+            &JsValue::from_str(host),
+        );
+        let _ = js_sys::Reflect::set(
+            &g,
+            &JsValue::from_str("__mvSocksPort"),
+            &JsValue::from_f64(p as f64),
+        );
+        let _ = js_sys::eval(
+            "try { if (typeof SOCKS_TEST_ADDR !== 'undefined') SOCKS_TEST_ADDR = __mvSocksAddr; } catch (e) {}",
+        );
+        let _ = js_sys::eval(
+            "try { if (typeof SOCKS_TEST_PORT !== 'undefined') SOCKS_TEST_PORT = __mvSocksPort; } catch (e) {}",
+        );
+        true
+    }
 }
 
 #[wasm_bindgen(js_name = isIpv4Addr)]
