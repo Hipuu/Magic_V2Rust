@@ -158,6 +158,125 @@ assert(typeof globalThis.ksu === 'undefined', 'installRemoteShim must not instal
 // Let the spawned microtasks run; none may throw.
 await new Promise((r) => setTimeout(r, 10));
 
+// ---- U9 main.js port: same global names as main.js + DOM-less no-ops
+const mainFns = [
+  'applyI18n', 'changeLanguage', 'showLoading', 'asyncShowLoading', 'hideLoading', 'showToast',
+  'showConfirm', 'showChoice', 'execShell', 'execShellAsync', 'writeFileB64', 'switchTab',
+  '_switchTabNow', 'markTabClean', 'isTabDirty', 'closeAllMenus', 'toggleDashMenu', 'closeDashMenu',
+  'toggleTabMenu', 'closeTabMenu', 'toggleImportAddMenu', 'closeImportAddMenu', 'openExternalLink',
+  'onAboutTabOpened', 'onDomainStrategyChange', 'syncDomainStrategyForm', '_currentDomainStrategy',
+  'dropRoutingRule', 'dropCategory', '_hostOf', '_isReservedLocalName',
+  'refreshLog', '_logRenderLines', 'startLogAutoRefresh', 'stopLogAutoRefresh',
+  'toggleLogAutoRefresh', 'updateLogRefreshInterval', 'toggleLogTail', 'changeLogFontSize',
+  'toggleLogWrap', 'setLogFilter', 'clearLogView', 'copyLogToClipboard', '_logClassifyLine',
+  '_logSlideOffset', '_mergeHostsText', 'initHostsFileIfNeeded', 'persistHostsEntries',
+  'reloadHostsFile', 'resetHostsList', 'onHostsTabOpened', 'onHostsSearchInput',
+  'loadHostsDomainList', 'onHostsListScroll', 'updateHostsEmptyState', 'loadHostsPage',
+  'renderHostsPage', 'buildHostRowEl', 'openAddHostModal', 'openEditHostModal', 'closeHostModal',
+  'saveHostEntry', 'deleteHostEntry', 'importHostsFromFile', 'handleHostsFileImport',
+  'importHostsFromClipboard', 'exportHostsFile', 'clearAllHosts',
+  'escapeHtml', 'validateCustomConfig', '_fmtBytesGB', '_mkSubUsageRow',
+  '_getSystemDnsServers', '_getOutboundResolverServers', '_collectOutboundDomains',
+  '_collectDnsServerDomains', '_policyGroupMeta', '_shizukuErrorText', '_ruleMayNotWork',
+];
+for (const name of mainFns) assert(typeof wasm[name] === 'function', `main.js export ${name} present`);
+assertEq(wasm._hostOf('https://Example.COM:8443/x'), 'Example.COM', '_hostOf');
+assertEq(wasm._hostOf(0), '', '_hostOf falsy');
+assertEq(wasm._isReservedLocalName('gateway.local.'), true, '_isReservedLocalName');
+assertEq(wasm._logClassifyLine('2024 ERROR boom'), 'error', '_logClassifyLine');
+assertEq(wasm._logSlideOffset(['a', 'b', 'c'], ['b', 'c', 'd']), 1, '_logSlideOffset');
+assertEq(wasm._currentDomainStrategy(), 'AsIs', '_currentDomainStrategy no settings');
+assertEq(wasm._mergeHostsText(''), 0, '_mergeHostsText empty');
+assertEq(wasm.escapeHtml('<b>&"x"</b>'), '&lt;b&gt;&amp;&quot;x&quot;&lt;/b&gt;', 'escapeHtml');
+assertEq(wasm._fmtBytesGB(1024 * 1024, { format: (x) => String(x) }), '1 MB', '_fmtBytesGB');
+assertEq(
+  wasm._collectOutboundDomains({ outbounds: [{ protocol: 'vless', settings: { vnext: [{ address: 'Example.COM' }] } }] }),
+  ['example.com'],
+  '_collectOutboundDomains'
+);
+assertEq(
+  wasm._collectDnsServerDomains({ dns: { servers: ['tls://dns.adguard.com', '1.1.1.1'] } }),
+  ['dns.adguard.com'],
+  '_collectDnsServerDomains'
+);
+assertEq(wasm._getSystemDnsServers(), [], '_getSystemDnsServers without bridge');
+assertEq(wasm._getOutboundResolverServers(), [], '_getOutboundResolverServers without bridge');
+assertEq(wasm.validateCustomConfig(''), { ok: false, error: 'config is empty', warnings: [] }, 'validateCustomConfig empty');
+assertEq(wasm._shizukuErrorText('sdk', 'extra'), 'Needs Android 11 or newer (extra)', '_shizukuErrorText');
+assertEq(
+  wasm._policyGroupMeta({ type: 'random', category: '', filter: '' }),
+  '\u2696 Random (random) | All categories | 0 nodes',
+  '_policyGroupMeta'
+);
+assertEq(wasm._mkSubUsageRow({ up: 1, down: 2, total: 100, expire: 0 }), null, '_mkSubUsageRow without DOM');
+assertEq(wasm._ruleMayNotWork(null), false, '_ruleMayNotWork null');
+
+wasm.applyI18n();
+wasm.showToast('hello', 'info');
+wasm.showLoading('loading_please_wait');
+wasm.hideLoading();
+wasm.setLogFilter('all');
+wasm.toggleLogTail();
+wasm.changeLogFontSize(1);
+wasm.toggleLogWrap();
+wasm.refreshLog();
+wasm.clearLogView();
+wasm.copyLogToClipboard();
+wasm.startLogAutoRefresh();
+wasm.stopLogAutoRefresh();
+wasm.toggleLogAutoRefresh();
+wasm.updateLogRefreshInterval();
+wasm.closeAllMenus();
+wasm.toggleDashMenu({ stopPropagation() {} });
+wasm.closeDashMenu();
+wasm.toggleTabMenu({ stopPropagation() {} });
+wasm.closeTabMenu();
+wasm.toggleImportAddMenu({ stopPropagation() {} });
+wasm.closeImportAddMenu();
+wasm.openExternalLink({ preventDefault() {} }, { getAttribute() { return 'https://example.com'; } });
+wasm.onAboutTabOpened();
+wasm.syncDomainStrategyForm();
+wasm.onDomainStrategyChange({ value: 'IPOnDemand' });
+wasm.markTabClean('tab-settings');
+assertEq(wasm.isTabDirty('tab-settings'), false, 'isTabDirty without DOM');
+wasm.dropRoutingRule(0, 1);
+wasm.dropCategory([]);
+wasm.resetHostsList();
+wasm.onHostsTabOpened();
+wasm.onHostsSearchInput();
+wasm.onHostsListScroll();
+wasm.updateHostsEmptyState();
+wasm.loadHostsPage();
+wasm.loadHostsDomainList();
+wasm.openAddHostModal();
+wasm.openEditHostModal('a.com', ['1.1.1.1']);
+wasm.closeHostModal();
+wasm.saveHostEntry();
+wasm.importHostsFromFile();
+wasm.handleHostsFileImport({});
+wasm.exportHostsFile();
+wasm.clearAllHosts();
+wasm.importHostsFromClipboard();
+wasm.deleteHostEntry('a.com');
+wasm.buildHostRowEl('a.com', ['1.1.1.1']);
+wasm.renderHostsPage([]);
+wasm.initHostsFileIfNeeded('', () => {});
+wasm.persistHostsEntries(() => {});
+wasm.switchTab('tab-dashboard', {});
+assertEq(await wasm.showConfirm('ok?'), true, 'showConfirm without DOM resolves true');
+assertEq(await wasm.showChoice('pick', { okText: 'a', neutralText: 'b', cancelText: 'c' }), 'ok', 'showChoice without DOM resolves ok');
+const asyncLoad = wasm.asyncShowLoading('x');
+assert(asyncLoad && typeof asyncLoad.then === 'function', 'asyncShowLoading returns promise');
+await asyncLoad;
+const ea = await wasm.execShellAsync('echo hi');
+assert(typeof ea === 'string', 'execShellAsync resolves string');
+wasm.execShell('echo hi', () => {});
+wasm.writeFileB64('/x', 'y', () => {});
+wasm.changeLanguage('vi');
+assertEq(wasm.getCurrentLang(), 'vi', 'changeLanguage vi');
+wasm.changeLanguage('en');
+assertEq(wasm.getCurrentLang(), 'en', 'changeLanguage en');
+
 // helper.js exports still present alongside the new ones.
 assertEq(wasm.isPlainVlessUri('vless://u@h:80'), true, 'helper.js isPlainVlessUri');
 assertEq(wasm.setSocksTestEndpoint('127.0.0.1:1080'), true, 'helper.js setSocksTestEndpoint');

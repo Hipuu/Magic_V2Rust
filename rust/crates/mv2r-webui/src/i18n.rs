@@ -66,6 +66,13 @@ pub fn en_entry(key: &str) -> Option<&'static str> {
     entry(DEFAULT_LANG, key)
 }
 
+/// Truthy entry in one specific table (`i18n[lang][key]` without the English
+/// fallback, e.g. `applyI18n` and `showLoading` guard their assignments with
+/// `if (i18n[currentLang][key])`).
+pub fn entry_in(lang: &str, key: &str) -> Option<&'static str> {
+    entry(lang, key)
+}
+
 /// `i18n[lang][key] || i18n.en[key] || key` (JS `||`: an empty translation
 /// falls through to English and then to the key itself).
 pub fn lookup(lang: &str, key: &str) -> String {

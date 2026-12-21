@@ -38,9 +38,13 @@ pub mod excludeapps;
 pub mod exportlogs;
 pub mod external;
 pub mod geoassets;
+pub mod hoststab;
 pub mod i18n;
 #[cfg(target_arch = "wasm32")]
 mod js_async;
+pub mod logtab;
+pub mod main_logic;
+pub mod main_shell;
 pub mod native_shim;
 pub mod paths;
 pub mod remote_login;
@@ -71,6 +75,7 @@ pub fn webui_init() {
         exportlogs::init();
         settingsio::init();
         appsettings::init();
+        main_shell::init();
         geoassets::init();
         external::init();
         backnav::init_back_nav();
@@ -291,11 +296,11 @@ mod browser {
     }
 }
 
-fn from_js(v: JsValue) -> Option<Value> {
+pub(crate) fn from_js(v: JsValue) -> Option<Value> {
     serde_wasm_bindgen::from_value(v).ok()
 }
 
-fn to_js(v: Value) -> JsValue {
+pub(crate) fn to_js(v: Value) -> JsValue {
     // JS `JSON.parse`: keeps plain objects in JS key order. (serde-wasm-bindgen's
     // default serializer would turn serde_json objects into JS `Map`s, which the
     // page call sites do not expect.)

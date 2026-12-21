@@ -514,6 +514,22 @@ pub fn doc_query_all(selector: &str) -> Vec<Element> {
         .collect()
 }
 
+/// `el.querySelectorAll(selector)` as a Vec of Elements.
+pub fn query_all(el: &Element, selector: &str) -> Vec<Element> {
+    let Ok(list) = el.query_selector_all(selector) else {
+        return Vec::new();
+    };
+    (0..list.length())
+        .filter_map(|i| list.item(i))
+        .filter_map(|n| n.dyn_into::<Element>().ok())
+        .collect()
+}
+
+/// `el.querySelector(selector)`.
+pub fn query_one(el: &Element, selector: &str) -> Option<Element> {
+    el.query_selector(selector).ok().flatten()
+}
+
 /// `el.classList.contains('active')` style check for optional elements.
 pub fn el_has_class(id: &str, class: &str) -> bool {
     el(id).map(|e| has_class(&e, class)).unwrap_or(false)

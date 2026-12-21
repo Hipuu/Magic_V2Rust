@@ -11,8 +11,8 @@ use mv2r_webui::exportlogs::{self, Session};
 use mv2r_webui::geoassets::{self, GeoPaths, GeoRow};
 use mv2r_webui::settingsio;
 use mv2r_webui::{
-    appsettings, external, i18n, remote_login, remote_override, remote_shim, remotewebui, theme,
-    updatecheck,
+    appsettings, external, hoststab, i18n, logtab, main_logic, remote_login, remote_override,
+    remote_shim, remotewebui, theme, updatecheck,
 };
 use serde_json::{json, Map, Value};
 
@@ -31,6 +31,7 @@ fn fixture(name: &str) -> Value {
         "remote_override" => include_str!("fixtures/remote_override.json"),
         "remotewebui" => include_str!("fixtures/remotewebui.json"),
         "remote_login" => include_str!("fixtures/remote_login.json"),
+        "main_logic" => include_str!("fixtures/main_logic.json"),
         other => panic!("unknown fixture {other}"),
     };
     serde_json::from_str(text).expect("fixture is valid JSON")
@@ -2367,5 +2368,693 @@ fn remote_login_matches_js() {
                 }
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// main.js remaining pure logic (main_logic.json)
+// ---------------------------------------------------------------------------
+
+fn main_fx() -> Value {
+    fixture("main_logic")
+}
+
+#[test]
+fn main_host_dns_helpers_match_js() {
+    let f = main_fx();
+    for c in arr(&f["hostOf"]) {
+        assert_eq!(
+            main_logic::host_of(s(&c["input"])),
+            s(&c["expected"]),
+            "hostOf({:?})",
+            s(&c["input"])
+        );
+    }
+    for c in arr(&f["reservedLocal"]) {
+        assert_eq!(
+            main_logic::is_reserved_local_name(s(&c["input"])),
+            c["expected"].as_bool().unwrap(),
+            "isReservedLocalName({:?})",
+            s(&c["input"])
+        );
+    }
+    for c in arr(&f["collectOutboundDomains"]) {
+        let got: Vec<Value> = main_logic::collect_outbound_domains(&c["cfg"])
+            .into_iter()
+            .map(Value::String)
+            .collect();
+        assert_eq!(Value::Array(got), c["expected"], "cfg={}", c["cfg"]);
+    }
+    for c in arr(&f["collectDnsServerDomains"]) {
+        let got: Vec<Value> = main_logic::collect_dns_server_domains(&c["cfg"])
+            .into_iter()
+            .map(Value::String)
+            .collect();
+        assert_eq!(Value::Array(got), c["expected"], "cfg={}", c["cfg"]);
+    }
+    for c in arr(&f["systemDns"]) {
+        let got = if c["present"].as_bool().unwrap() && !c["throws"].as_bool().unwrap() {
+            main_logic::parse_system_dns_servers(s(&c["ret"]))
+        } else {
+            Vec::new()
+        };
+        let got: Vec<Value> = got.into_iter().map(Value::String).collect();
+        assert_eq!(Value::Array(got), c["expected"], "systemDns case {c}");
+    }
+    for c in arr(&f["outboundResolvers"]) {
+        let sys = main_logic::parse_system_dns_servers(s(&c["sys"]));
+        let got: Vec<Value> = main_logic::outbound_resolver_servers(&c["adv"], &sys)
+            .into_iter()
+            .map(Value::String)
+            .collect();
+        assert_eq!(
+            Value::Array(got),
+            c["expected"],
+            "adv={} sys={}",
+            c["adv"],
+            c["sys"]
+        );
+    }
+}
+
+#[test]
+fn main_validate_custom_config_matches_js() {
+    let f = main_fx();
+    let cases = arr(&f["validateCustomConfig"]);
+    assert!(cases.len() >= 30);
+    for c in cases {
+        let lang = s(&c["lang"]);
+        let env = main_logic::ValidateEnv {
+            non_root: c["nonRoot"].as_bool().unwrap(),
+            socks_test_addr: s(&c["socksAddr"]).to_string(),
+            socks_test_port: s(&c["socksPort"]).to_string(),
+        };
+        let res = main_logic::validate_custom_config(s(&c["text"]), &env);
+        let exp = &c["expected"];
+        let render = |m: &main_logic::I18nMsg| -> String {
+            let owned: Vec<(&str, &str)> = m
+                .params
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            i18n::tr_for(lang, m.key, &owned)
+        };
+        if c["reasonAny"].as_bool().unwrap() {
+            assert!(!res.ok, "{}", c["id"]);
+            let err = res.error.expect("parse error");
+            assert_eq!(err.key, "pro_err_json", "{}", c["id"]);
+            assert!(
+                err.params
+                    .iter()
+                    .any(|(k, v)| k == "reason" && !v.is_empty()),
+                "{}: params missing reason",
+                c["id"]
+            );
+            let rendered = render(&err);
+            assert!(
+                rendered.starts_with("not valid JSON ("),
+                "{}: {rendered}",
+                c["id"]
+            );
+            assert!(res.warnings.is_empty(), "{}", c["id"]);
+            continue;
+        }
+        assert_eq!(res.ok, exp["ok"].as_bool().unwrap(), "id={} ok", c["id"]);
+        if exp["ok"].as_bool().unwrap() {
+            assert_eq!(res.config, s(&exp["config"]), "id={} config", c["id"]);
+            assert!(res.error.is_none(), "id={}", c["id"]);
+        } else {
+            let got_err = render(res.error.as_ref().expect("error"));
+            assert_eq!(got_err, s(&exp["error"]), "id={} error", c["id"]);
+            assert!(res.config.is_empty(), "id={}", c["id"]);
+        }
+        let got_warnings: Vec<String> = res.warnings.iter().map(&render).collect();
+        let exp_warnings: Vec<String> = arr(&exp["warnings"])
+            .iter()
+            .map(|v| s(v).to_string())
+            .collect();
+        assert_eq!(got_warnings, exp_warnings, "id={} warnings", c["id"]);
+    }
+}
+
+#[test]
+fn main_edit_form_helpers_match_js() {
+    let f = main_fx();
+    let input = |c: &Value, id: &str| -> String {
+        c["inputs"].get(id).map(js_to_string).unwrap_or_default()
+    };
+    for c in arr(&f["editCollect"]) {
+        let exp = &c["expected"];
+        let id = s(&c["id"]);
+        assert_eq!(
+            main_logic::edit_json_field(&input(c, "edit-finalmask")),
+            s(&exp["finalMask"]),
+            "id={id} finalMask"
+        );
+        assert_eq!(
+            main_logic::edit_json_field(&input(c, "edit-masque-headers")),
+            s(&exp["masqueHeaders"]),
+            "id={id} masqueHeaders"
+        );
+        assert_eq!(
+            main_logic::edit_json_field(&input(c, "edit-xdrive-extra")),
+            s(&exp["xdriveExtra"]),
+            "id={id} xdriveExtra"
+        );
+        if s(&c["protocol"]) == "hysteria2" {
+            let ty = input(c, "edit-hy2-obfs-type");
+            let pw = input(c, "edit-hy2-obfs-password").trim().to_string();
+            let mn = input(c, "edit-hy2-min-packet").trim().to_string();
+            let mx = input(c, "edit-hy2-max-packet").trim().to_string();
+            let (p, a, b) = main_logic::hy2_obfs_cleanup(&ty, pw, mn, mx);
+            assert_eq!(p, s(&exp["hy2ObfsPassword"]), "id={id} hy2 password");
+            assert_eq!(a, s(&exp["hy2MinPacket"]), "id={id} hy2 min");
+            assert_eq!(b, s(&exp["hy2MaxPacket"]), "id={id} hy2 max");
+        }
+    }
+    // defaults & defaults-with-custom-fields cases exercise the pure field helpers
+    let cases = arr(&f["editCollect"]);
+    let defaults = cases.iter().find(|c| s(&c["id"]) == "defaults").unwrap();
+    let d = &defaults["expected"];
+    assert_eq!(
+        main_logic::edit_trim_default("", "Unnamed Node"),
+        s(&d["name"])
+    );
+    assert_eq!(main_logic::edit_trim_default("", "443"), s(&d["port"]));
+    assert_eq!(
+        main_logic::edit_trim_default("", "none"),
+        s(&d["vlessEncryption"])
+    );
+    for (key, path) in [
+        ("tcpHttpPath", "/"),
+        ("wsPath", "/"),
+        ("httpupgradePath", "/"),
+        ("xhttpPath", "/"),
+        ("h2Path", "/"),
+    ] {
+        assert_eq!(main_logic::edit_trim_default("", path), s(&d[key]), "{key}");
+    }
+    assert_eq!(
+        main_logic::edit_trim_default("", "172.16.0.2/32"),
+        s(&d["wgLocalAddress"])
+    );
+    assert_eq!(main_logic::edit_trim_default("", "0"), s(&d["alterId"]));
+    assert_eq!(main_logic::edit_wg_mtu(""), d["wgMTU"].as_i64().unwrap());
+    let custom = cases
+        .iter()
+        .find(|c| s(&c["id"]) == "fields-custom")
+        .unwrap();
+    let ce = &custom["expected"];
+    assert_eq!(
+        main_logic::edit_trim_default(&input(custom, "edit-remarks"), "Unnamed Node"),
+        s(&ce["name"])
+    );
+    assert_eq!(
+        main_logic::edit_trim_default(&input(custom, "edit-port"), "443"),
+        s(&ce["port"])
+    );
+    assert_eq!(
+        main_logic::edit_trim_default(&input(custom, "edit-vless-encryption"), "none"),
+        s(&ce["vlessEncryption"])
+    );
+    assert_eq!(
+        main_logic::edit_wg_mtu(&input(custom, "edit-wg-mtu")),
+        ce["wgMTU"].as_i64().unwrap()
+    );
+    for c in cases {
+        if s(&c["id"]).starts_with("wg-mtu") {
+            assert_eq!(
+                main_logic::edit_wg_mtu(&input(c, "edit-wg-mtu")),
+                c["expected"]["wgMTU"].as_i64().unwrap(),
+                "id={}",
+                s(&c["id"])
+            );
+        }
+    }
+    for c in arr(&f["editValidation"]) {
+        let got = main_logic::edit_form_json_error(
+            s(&c["protocol"]),
+            s(&c["finalMask"]),
+            s(&c["masqueHeaders"]),
+        );
+        assert_eq!(
+            got.map(|x| x.to_string()),
+            c["expected"].as_str().map(|x| x.to_string()),
+            "protocol={} fm={:?} mh={:?}",
+            s(&c["protocol"]),
+            s(&c["finalMask"]),
+            s(&c["masqueHeaders"])
+        );
+    }
+}
+
+#[test]
+fn main_rule_and_domain_strategy_match_js() {
+    let f = main_fx();
+    for c in arr(&f["ruleMayNotWork"]) {
+        let sdk = if c["sdkPresent"].as_bool().unwrap() {
+            mv2r_core::util::to_number(Some(&c["sdk"])).unwrap_or(f64::NAN)
+        } else {
+            f64::NAN
+        };
+        let route_only = match &c["routeOnlyEl"] {
+            Value::Bool(b) => *b,
+            _ => c["advRouteOnly"].as_bool().unwrap(),
+        };
+        let got = main_logic::rule_may_not_work(Some(&c["rule"]), sdk, route_only);
+        assert_eq!(
+            got,
+            c["expected"].as_bool().unwrap(),
+            "rule={} sdkPresent={} sdk={} el={} adv={}",
+            c["rule"],
+            c["sdkPresent"],
+            c["sdk"],
+            c["routeOnlyEl"],
+            c["advRouteOnly"]
+        );
+    }
+    let ds = &f["domainStrategy"];
+    let values: Vec<String> = serde_json::from_str::<Vec<String>>(s(&ds["values"])).unwrap();
+    assert_eq!(
+        values,
+        main_logic::DOMAIN_STRATEGY_VALUES
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<Vec<_>>()
+    );
+    for c in arr(&ds["current"]) {
+        assert_eq!(
+            main_logic::current_domain_strategy(&c["adv"]),
+            s(&c["expected"]),
+            "adv={}",
+            c["adv"]
+        );
+    }
+    for c in arr(&ds["changes"]) {
+        let raw = s(&c["selectValue"]);
+        let choice = main_logic::normalize_domain_strategy(raw);
+        let hint_key = main_logic::domain_strategy_hint_key(choice);
+        let exp = &c["expected"];
+        assert_eq!(s(&exp["strategy"]), choice, "select={raw}");
+        assert_eq!(s(&exp["selectValue"]), choice, "select={raw}");
+        assert_eq!(s(&exp["hintKey"]), hint_key, "select={raw}");
+        assert_eq!(
+            s(&exp["hintHtml"]),
+            i18n::tr_for(s(&c["lang"]), hint_key, &[]),
+            "lang={} select={raw}",
+            s(&c["lang"])
+        );
+        assert_eq!(exp["persistCount"].as_u64().unwrap(), 1);
+        let hints = ds["hints"].as_object().unwrap();
+        if let Some(hk) = hints.get(choice) {
+            assert_eq!(s(hk), hint_key);
+        }
+    }
+}
+
+#[test]
+fn main_reorder_helpers_match_js() {
+    let f = main_fx();
+    for c in arr(&f["dropRoutingRule"]) {
+        let mut settings = json!({});
+        if !c["rulesMissing"].as_bool().unwrap() {
+            settings["routingRules"] = c["rules"].clone();
+        }
+        let from = c["from"].as_i64().unwrap();
+        let to = c["to"].as_i64().unwrap();
+        let changed = main_logic::reorder_routing_rules(&mut settings, from, to);
+        let exp = &c["expected"];
+        if exp["rulesJson"].is_null() {
+            assert!(
+                settings.get("routingRules").is_none(),
+                "case {} from={from} to={to}",
+                c["id"]
+            );
+        } else {
+            assert_eq!(
+                to_js_json(&settings["routingRules"]),
+                s(&exp["rulesJson"]),
+                "case {} from={from} to={to}",
+                c["id"]
+            );
+        }
+        let timer = exp["timerMs"].as_i64().unwrap();
+        if timer > 0 {
+            assert!(
+                changed,
+                "expected timer case {} from={from} to={to}",
+                c["id"]
+            );
+            assert_eq!(timer, 800);
+        } else {
+            assert!(
+                !changed,
+                "unexpected change case {} from={from} to={to}",
+                c["id"]
+            );
+        }
+    }
+    for c in arr(&f["dropCategory"]) {
+        let mut profiles = json!({
+            "A": {"nodes": [1]}, "B": {"nodes": [2]}, "C": {"nodes": [3]}, "D": {"nodes": [4]}
+        });
+        let order: Vec<String> = arr(&c["order"]).iter().map(|v| s(v).to_string()).collect();
+        main_logic::reorder_profiles(&mut profiles, &order);
+        assert_eq!(
+            to_js_json(&profiles),
+            s(&c["expectedJson"]),
+            "order={order:?}"
+        );
+    }
+}
+
+#[test]
+fn main_hosts_helpers_match_js() {
+    let f = main_fx();
+    for c in arr(&f["mergeHostsText"]) {
+        let mut entries = main_logic::entries_from_value(&c["entries"]);
+        let ret = main_logic::merge_hosts_entries(&mut entries, s(&c["text"]));
+        let exp = &c["expected"];
+        assert_eq!(ret as u64, exp["ret"].as_u64().unwrap(), "id={}", c["id"]);
+        let got = main_logic::entries_to_json(&entries);
+        assert_eq!(got, exp["entries"], "id={} entries", c["id"]);
+        if !exp["persisted"].is_null() {
+            assert_eq!(
+                got,
+                main_logic::entries_to_json(&main_logic::entries_from_value(&exp["persisted"])),
+                "id={} persisted",
+                c["id"]
+            );
+        }
+        if let Some(toast) = arr(&exp["toasts"]).first() {
+            assert_eq!(
+                s(&toast["m"]),
+                i18n::tr_for("en", "toast_hosts_imported", &[("count", &ret.to_string())]),
+                "id={} toast",
+                c["id"]
+            );
+            assert_eq!(s(&toast["k"]), "success");
+        }
+    }
+    for c in arr(&f["saveHostEntry"]) {
+        let mut entries = main_logic::entries_from_value(&c["entries"]);
+        let exp = &c["expected"];
+        match main_logic::validate_host_entry(s(&c["domain"]), s(&c["ips"])) {
+            Err(key) => {
+                assert_eq!(
+                    main_logic::entries_to_json(&entries),
+                    exp["entries"],
+                    "id={} unchanged",
+                    c["id"]
+                );
+                let toasts = arr(&exp["toasts"]);
+                assert_eq!(toasts.len(), 1, "id={}", c["id"]);
+                assert_eq!(s(&toasts[0]["m"]), i18n::tr_for("en", key, &[]));
+                assert_eq!(s(&toasts[0]["k"]), "error");
+                assert!(exp["persisted"].is_null());
+                assert!(!exp["closed"].as_bool().unwrap());
+            }
+            Ok((domain, ips)) => {
+                main_logic::upsert_host_entry(&mut entries, &domain, ips);
+                let got = main_logic::entries_to_json(&entries);
+                assert_eq!(got, exp["entries"], "id={} entries", c["id"]);
+                assert_eq!(
+                    got,
+                    main_logic::entries_to_json(&main_logic::entries_from_value(&exp["persisted"])),
+                    "id={} persisted",
+                    c["id"]
+                );
+                let toasts = arr(&exp["toasts"]);
+                assert_eq!(
+                    s(&toasts[0]["m"]),
+                    i18n::tr_for("en", "toast_host_saved", &[])
+                );
+                assert_eq!(s(&toasts[0]["k"]), "success");
+                assert!(exp["closed"].as_bool().unwrap());
+            }
+        }
+    }
+    for c in arr(&f["filterHosts"]) {
+        let entries = main_logic::entries_from_value(&c["entries"]);
+        let got = main_logic::filter_hosts_entries(&entries, s(&c["query"]));
+        assert_eq!(
+            main_logic::entries_to_json(&got),
+            c["expected"],
+            "query={:?}",
+            s(&c["query"])
+        );
+    }
+    // The hosts tab DOM glue shares the page size constant from main.js.
+    assert_eq!(hoststab::HOSTS_PAGE_SIZE, 40);
+}
+
+#[test]
+fn main_hosts_init_matches_js() {
+    use base64::Engine as _;
+    let f = main_fx();
+    for c in arr(&f["hostsInit"]) {
+        let legacy = if c["legacy"].is_null() {
+            None
+        } else {
+            Some(&c["legacy"])
+        };
+        let res = main_logic::hosts_init_result(s(&c["raw"]), legacy);
+        let exp = &c["expected"];
+        assert_eq!(
+            main_logic::entries_to_json(&res.entries),
+            exp["entries"],
+            "id={} entries",
+            c["id"]
+        );
+        assert_eq!(res.text, s(&exp["finalText"]), "id={} finalText", c["id"]);
+        assert_eq!(
+            res.changed,
+            exp["hostsWritten"].as_bool().unwrap(),
+            "id={} hostsWritten",
+            c["id"]
+        );
+        if exp["hostsWriteText"].is_string() {
+            assert_eq!(res.text, s(&exp["hostsWriteText"]), "id={}", c["id"]);
+        }
+        assert_eq!(
+            exp["settingsWritten"].as_bool().unwrap(),
+            legacy.is_some(),
+            "id={} settingsWritten",
+            c["id"]
+        );
+        if let Some(b64) = exp["settingsB64"].as_str() {
+            let decoded = base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .expect("settings base64");
+            let decoded = String::from_utf8(decoded).expect("utf8 settings");
+            assert_eq!(decoded, s(&exp["advAfterText"]), "id={} settings", c["id"]);
+            assert!(!decoded.contains("customHosts"), "id={}", c["id"]);
+        }
+    }
+}
+
+#[test]
+fn main_usage_formatting_matches_js() {
+    let f = main_fx();
+    for c in arr(&f["fmtBytesGB"]) {
+        let n = c["n"].as_f64().unwrap();
+        let got = main_logic::fmt_bytes_gb_with(n, |x| {
+            format!("\u{1}{}\u{2}", mv2r_core::util::js_number_to_string(x))
+        });
+        assert_eq!(got, s(&c["expected"]), "n={n}");
+    }
+    for c in arr(&f["subUsage"]) {
+        let model = main_logic::sub_usage_model(&c["usage"], c["nowMs"].as_f64().unwrap());
+        let exp = &c["expected"]["model"];
+        assert_eq!(
+            model.has_bar,
+            exp["hasBar"].as_bool().unwrap(),
+            "id={}",
+            c["id"]
+        );
+        assert_eq!(
+            mv2r_core::util::js_number_to_string(model.used),
+            s(&exp["used"]),
+            "id={} used",
+            c["id"]
+        );
+        assert_eq!(
+            mv2r_core::util::js_number_to_string(model.total),
+            s(&exp["total"]),
+            "id={} total",
+            c["id"]
+        );
+        if exp["pct"].is_null() {
+            assert!(!model.has_bar, "id={}", c["id"]);
+        } else {
+            assert_eq!(
+                mv2r_core::util::js_number_to_string(model.pct),
+                s(&exp["pct"]),
+                "id={} pct",
+                c["id"]
+            );
+        }
+        assert_eq!(
+            model.danger,
+            exp["danger"].as_bool().unwrap(),
+            "id={}",
+            c["id"]
+        );
+        assert_eq!(
+            mv2r_core::util::js_number_to_string(model.expire),
+            s(&exp["expire"]),
+            "id={} expire",
+            c["id"]
+        );
+        match &exp["expired"] {
+            Value::Null => assert_eq!(model.expired, None, "id={}", c["id"]),
+            Value::Bool(b) => assert_eq!(model.expired, Some(*b), "id={}", c["id"]),
+            other => panic!("bad expired tag {other}"),
+        }
+        assert_eq!(s(&c["expected"]["row"]["className"]), "sub-usage-row");
+        assert_eq!(c["expected"]["nf"].as_u64().unwrap(), 1);
+    }
+}
+
+#[test]
+fn main_policy_group_and_shizuku_match_js() {
+    let f = main_fx();
+    for c in arr(&f["policyGroupMeta"]) {
+        let got = main_logic::policy_group_meta(&c["profiles"], &c["group"], s(&c["lang"]));
+        assert_eq!(
+            got,
+            s(&c["expected"]),
+            "lang={} group={}",
+            s(&c["lang"]),
+            c["group"]
+        );
+    }
+    let meta_entries = arr(&f["policyGroupMeta"]);
+    let counts = arr(&f["policyGroupMetaCounts"]);
+    assert!(meta_entries.len() >= counts.len());
+    for (i, count) in counts.iter().enumerate() {
+        let c = &meta_entries[i];
+        let got = mv2r_core::routing_ui::policy_group_nodes(&c["profiles"], &c["group"]).len();
+        assert_eq!(got as u64, count.as_u64().unwrap(), "group {i}");
+    }
+    for c in arr(&f["shizukuError"]) {
+        let code = if c["codeUndefined"].as_bool().unwrap() {
+            None
+        } else {
+            Some(&c["code"])
+        };
+        let detail = if c["detailUndefined"].as_bool().unwrap() {
+            None
+        } else {
+            Some(&c["detail"])
+        };
+        let got = main_logic::shizuku_error_text(s(&c["lang"]), code, detail);
+        assert_eq!(
+            got,
+            s(&c["expected"]),
+            "lang={} code={} detail={}",
+            s(&c["lang"]),
+            c["code"],
+            c["detail"]
+        );
+    }
+}
+
+#[test]
+fn main_log_about_and_misc_match_js() {
+    let f = main_fx();
+    for c in arr(&f["logClassify"]) {
+        assert_eq!(
+            logtab::log_classify_line(s(&c["input"])),
+            s(&c["expected"]),
+            "input={:?}",
+            s(&c["input"])
+        );
+    }
+    for c in arr(&f["logSlide"]) {
+        let old: Vec<String> = arr(&c["old"]).iter().map(|v| s(v).to_string()).collect();
+        let new: Vec<String> = arr(&c["new"]).iter().map(|v| s(v).to_string()).collect();
+        assert_eq!(
+            logtab::log_slide_offset(&old, &new),
+            c["expected"].as_i64().unwrap(),
+            "old={old:?} new={new:?}"
+        );
+    }
+    for c in arr(&f["escapeHtml"]) {
+        assert_eq!(
+            main_logic::escape_html(s(&c["input"])),
+            s(&c["expected"]),
+            "input={:?}",
+            s(&c["input"])
+        );
+    }
+    let about = &f["aboutUrl"];
+    for c in arr(&about["valid"]) {
+        let url = s(&c["url"]);
+        assert_eq!(
+            main_logic::is_valid_about_link(url),
+            c["about"].as_bool().unwrap(),
+            "about {url:?}"
+        );
+        assert_eq!(
+            main_logic::is_valid_external_url(url),
+            c["external"].as_bool().unwrap(),
+            "external {url:?}"
+        );
+    }
+    for (key, val) in about["links"].as_object().unwrap() {
+        assert_eq!(
+            main_logic::about_link(key),
+            Some(s(val)),
+            "about link {key}"
+        );
+    }
+    assert_eq!(main_logic::about_link("nope"), None);
+    let misc = &f["logMisc"];
+    for c in arr(&misc["tail"]) {
+        assert_eq!(
+            logtab::log_tail_count(s(&c["raw"])).to_string(),
+            s(&c["expected"]),
+            "tail {:?}",
+            s(&c["raw"])
+        );
+    }
+    for c in arr(&misc["count"]) {
+        let got = logtab::log_count_text(
+            c["total"].as_u64().unwrap() as usize,
+            s(&c["filter"]),
+            c["visible"].as_u64().unwrap() as usize,
+        );
+        assert_eq!(got, s(&c["expected"]));
+    }
+    for c in arr(&misc["font"]) {
+        assert_eq!(
+            logtab::log_font_size_clamp(c["cur"].as_i64().unwrap(), c["delta"].as_i64().unwrap())
+                .to_string(),
+            s(&c["expected"])
+        );
+    }
+    for c in arr(&misc["read"]) {
+        assert_eq!(
+            logtab::log_read_cmd(
+                c["nonRoot"].as_bool().unwrap(),
+                s(&c["moddir"]),
+                s(&c["logFile"]),
+                c["n"].as_i64().unwrap()
+            ),
+            s(&c["expected"]),
+            "read {c}"
+        );
+    }
+    for c in arr(&misc["flush"]) {
+        assert_eq!(
+            logtab::log_flush_cmd(
+                c["nonRoot"].as_bool().unwrap(),
+                s(&c["moddir"]),
+                s(&c["logFile"])
+            ),
+            s(&c["expected"]),
+            "flush {c}"
+        );
     }
 }

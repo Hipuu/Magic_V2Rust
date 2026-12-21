@@ -90,9 +90,17 @@ decision because the original relies on a non-Rust third-party binary.
       verified by Node-oracle fixtures and WASM smoke checks. DOM-only bits (XHR execution,
       chunked geo upload picker, inline rename, modals) compile for wasm32 but need a
       WebView check.
-- [ ] All tabs still driven by `main.js`: Dashboard, Traffic Settings, Network Settings,
-      Routing Settings, Custom Hosts, Xray Log, Network Latency, Traffic Monitor, App
-      Settings, About, proxy-info tab (logic/DOM flows).
+- [~] Batch 3 `main.js` port: page shell (`applyI18n`, language switch, loading/toast/confirm/
+      choice, `execShell`/`writeFileB64`, `switchTab` with dirty tracking, menus, external
+      links), **Xray Log tab**, **Custom Hosts tab** (paged list, add/edit/delete, merge,
+      import/export, file sync), pure helpers (DNS/host discovery, `validateCustomConfig`,
+      edit-form JSON checks, routing reorder/domain strategy, usage formatting, policy group
+      meta, Shizuku errors, escapeHtml).
+- [ ] Remaining `main.js` DOM flows: Dashboard/profile list rendering, node add/edit modal,
+      subscription import/fetch/reload, provider sites, Traffic/Network settings forms & DNS
+      modals, Routing tab UI, chain modal, probe pipelines (TCPing/real delay/IP check/flags),
+      Traffic Monitor & Latency monitor pollers/charts, proxy-info panel, Shizuku share card,
+      deep links, `loadState`/`applyActiveConfig`/`_forceRestart` shell orchestration.
 - [ ] Host bridge `window.ksu` host side (in `KsuBridge` Rust dispatcher now; Android host
       wiring open), provider website category browser; `index.html`/`login.html` cut-over to
       the wasm bundle and deletion of reference JS files.

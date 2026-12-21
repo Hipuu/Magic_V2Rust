@@ -127,10 +127,20 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `rust/dist/magic_v2rust-arm64-v8a.apk` (2.32 MiB) and `-x86_64.apk` (2.36 MiB), verified
   by apksigner/aapt2. 29 xtask tests pass, clippy clean. Shim is currently blank (lifecycle
   → JNI not wired), engine/helper/busybox/bpf2socks and third-party libs not bundled yet.
-- In flight at 2026-12-21 03:45: WebUI `main.js` DOM batch (hoststab/logtab/main_logic/
-  main_shell files appearing in mv2r-webui) and the bpf2socks Rust rewrite on the fork.
-- Next: verify/gate those; then wire shim lifecycle ↔ JNI + bundle payload binaries; WebUI
-  cut-over; emulator run; release signing.
+- **WebUI `main.js` batch 3: done 2026-12-21 04:00.** New in `mv2r-webui`: `main_logic`
+  (DNS/host discovery, `validateCustomConfig`, edit-form JSON checks, routing/domain-strategy/
+  reorder helpers, formatting/i18n helpers, hosts data ops), `logtab` (Xray Log tab),
+  `hoststab` (Custom Hosts tab), `main_shell` (applyI18n, changeLanguage, loading/toast/
+  confirm/choice, execShell/writeFileB64, switchTab dirty tracking, menus, about/domain
+  strategy hooks) + `webuiInit` wiring. 105 unit + 31 oracle tests pass; `xtask webui` + wasm
+  smoke OK.
+- Workspace gate at 2026-12-21 04:05: clippy clean, **930 tests pass**, wasm32 +
+  aarch64-linux-android checks clean, `cargo run -p xtask -- webui` + wasm smoke OK.
+- In flight: bpf2socks Rust rewrite on `Hipuu/bpf2socks` (separate directory C:\bpf2socks).
+- Next: remaining `main.js` DOM flows (dashboard/profiles, node modal, subscriptions,
+  settings/routing forms, probes, monitors) + index.html cut-over; shim lifecycle ↔ JNI
+  wiring + bundling payload binaries/3rd-party libs into the APK; emulator run; release
+  signing; then delete reference trees.
 - Next: `main.js` DOM/UI port + index.html cut-over, generated Android shim + APK build
   (`xtask android`), bpf2socks eBPF rewrite (fork ready).
 

@@ -2314,6 +2314,903 @@ function buildRemoteLoginFixtures() {
   writeFixture('remote_login.json', { labelCases, submitCases });
 }
 
+// ---------------------------------------------------------------------------
+// 14. main.js remaining pure logic (U9)
+// ---------------------------------------------------------------------------
+
+function extractMainFunction(source, name) {
+  const start = source.indexOf('function ' + name + '(');
+  if (start < 0) throw new Error('main.js function not found: ' + name);
+  const open = source.indexOf('{', start);
+  if (open < 0) throw new Error('function body not found: ' + name);
+  let depth = 0, inStr = null, inLine = false, inBlock = false, inRe = false, inReClass = false, prevSig = '';
+  for (let i = open; i < source.length; i++) {
+    const c = source[i], n = source[i + 1];
+    if (inLine) { if (c === '\n') inLine = false; continue; }
+    if (inBlock) { if (c === '*' && n === '/') { inBlock = false; i++; } continue; }
+    if (inStr) { if (c === '\\') { i++; continue; } if (c === inStr) inStr = null; continue; }
+    if (inRe) {
+      if (c === '\\') { i++; continue; }
+      if (c === '[') inReClass = true;
+      else if (c === ']') inReClass = false;
+      else if (c === '/' && !inReClass) { inRe = false; prevSig = '/'; }
+      continue;
+    }
+    if (c === '/' && n === '/') { inLine = true; i++; continue; }
+    if (c === '/' && n === '*') { inBlock = true; i++; continue; }
+    if (c === '"' || c === "'" || c === '`') { inStr = c; prevSig = c; continue; }
+    if (c === '/' && n !== '=' && '(,=:[!&|?{};'.includes(prevSig)) { inRe = true; inReClass = false; continue; }
+    if (c === '{') depth++;
+    else if (c === '}') { depth--; if (depth === 0) return source.slice(start, i + 1); }
+    if (!/\s/.test(c)) prevSig = c;
+  }
+  throw new Error('unbalanced braces extracting ' + name);
+}
+
+function extractMainConstObj(source, name) {
+  const start = source.indexOf('const ' + name + ' = ');
+  if (start < 0) throw new Error('main.js const not found: ' + name);
+  let open = -1;
+  for (let i = start; i < source.length; i++) {
+    if (source[i] === '{' || source[i] === '[') { open = i; break; }
+    if (source[i] === ';' || source[i] === '\n') break;
+  }
+  if (open < 0) {
+    const nl = source.indexOf('\n', start);
+    return source.slice(start, nl < 0 ? undefined : nl).trim();
+  }
+  let depth = 0, inStr = null;
+  for (let i = open; i < source.length; i++) {
+    const c = source[i];
+    if (inStr) { if (c === '\\') i++; else if (c === inStr) inStr = null; continue; }
+    if (c === '"' || c === "'" || c === '`') { inStr = c; continue; }
+    if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') {
+      depth--;
+      if (depth === 0) return source.slice(start, i + 1) + ';';
+    }
+  }
+  throw new Error('unbalanced const ' + name);
+}
+
+function extractMainConstLine(source, name) {
+  const m = source.match(new RegExp('^const ' + name + ' = .*;$', 'm'));
+  if (!m) throw new Error('main.js const line not found: ' + name);
+  return m[0];
+}
+
+function makeMainCtx({ elements = {}, ksu = undefined, fakeDom = false } = {}) {
+  const ctx = makeWebContext({ elements, ksu });
+  if (fakeDom) ctx.document = makeFakeDom();
+  loadBaseScripts(ctx);
+  return ctx;
+}
+
+function loadMainExtras(ctx, main, fns, constObjs = [], constLines = []) {
+  const code = [
+    ...fns.map((n) => extractMainFunction(main, n)),
+    ...constObjs.map((n) => extractMainConstObj(main, n)),
+    ...constLines.map((n) => extractMainConstLine(main, n)),
+    'this.__mf = {' + fns.map((n) => n + ': ' + n).join(', ') + '};',
+  ].join('\n');
+  vm.runInContext(code, ctx, { filename: 'main.js#extracted-main-logic' });
+  vm.runInContext('this.__cm = {' + constObjs.concat(constLines).map((n) => n + ': ' + n).join(', ') + '};', ctx);
+  return ctx.__mf;
+}
+
+function setMainAdv(ctx, obj) {
+  ctx.__adv = JSON.stringify(obj);
+  vm.runInContext('advSettings = JSON.parse(__adv);', ctx);
+}
+function setMainProfiles(ctx, obj) {
+  ctx.__profiles = JSON.stringify(obj);
+  vm.runInContext('profiles = JSON.parse(__profiles);', ctx);
+}
+function setMainLang(ctx, lang) {
+  ctx.__lang = lang;
+  vm.runInContext('currentLang = __lang;', ctx);
+}
+const cloneJson = (x) => JSON.parse(JSON.stringify(x));
+
+function buildMainLogicFixtures() {
+  const main = read('main.js');
+  const fx = {};
+
+  // ---- A. host/DNS helpers -------------------------------------------------
+  {
+    const ctx = makeMainCtx();
+    const fn = loadMainExtras(ctx, main, [
+      '_isReservedLocalName', '_hostOf', '_collectOutboundDomains', '_collectDnsServerDomains',
+      '_getSystemDnsServers', '_getOutboundResolverServers', 'dnsSetting',
+    ], [], ['RESERVED_LOCAL_NAMES', 'RESERVED_LOCAL_SUFFIX_RE', 'SYSDNS_DOMAIN_RE']);
+    fx.hostOf = ['example.com', 'example.com:443', '[2001:db8::1]:443', '[2001:db8::1]',
+      'https://Foo.COM:8443/path?x=1#frag', 'quic+local://223.5.5.5', '  spaced  ', '',
+      '2606:4700::1111', '[broken', 'host?x', 'HOST#frag', 'http://[::1]:80/x', '1.2.3.4:53',
+      'a@b.example', 'tcp://host:53', 'QUIC+LOCAL://[::1]'].map((input) => ({ input, expected: fn._hostOf(input) }));
+
+    fx.reservedLocal = ['localhost', 'LOCALHOST.', 'gateway.local', 'gateway.local.', 'a.local',
+      'x.localdomain', 'foo.localhost', 'localdns', 'local', 'example.com', 'localdns.example.com',
+      '.local', 'a.b.LOCAL', 'sub.local.\n', ' gateway.local ', 'notlocal'].map((input) => ({
+      input, expected: fn._isReservedLocalName(input),
+    }));
+
+    const deep = (n, leaf) => (n <= 0 ? leaf : { child: deep(n - 1, leaf) });
+    const outCfg = {
+      outbounds: [
+        { protocol: 'vless', tag: 'proxy', settings: { vnext: [{ address: 'Example.COM', port: 443, users: [] }], response: { headers: { Host: 'cdn.example.net' } } } },
+        { protocol: 'freedom', tag: 'direct', settings: { vnext: [{ address: 'ignored.example.com' }] } },
+        { protocol: 'blackhole', tag: 'block' },
+        { protocol: 'dns', tag: 'dns-out', settings: { address: 'dns.example.com' } },
+        { protocol: 'loopback', tag: 'loop', settings: { address: 'loop.example.com' } },
+        { protocol: 'trojan', settings: { servers: [
+          { address: 'https://srv.example.org:443/path' }, { address: '[2001:db8::1]:443' },
+          { address: '1.1.1.1' }, { address: 'localhost' }, { address: 'foo.local' },
+          { address: 'localdns' }, { address: 'dotless' }, { address: 'foo.localdomain' },
+          { address: 'engage.cloudflareclient.com:2408' } ] } },
+        { protocol: 'wireguard', settings: { peers: [{ endpoint: 'Engage.CloudflareClient.com:2408' }], address: '172.16.0.2' } },
+        { protocol: 'socks', settings: { servers: [{ address: 'user.example.com?x=1' }] } },
+        { protocol: 'http', settings: { host: 'h1.example.com', nested: deep(4, { address: 'deep5.example.com' }) } },
+        { protocol: 'http', settings: { nested: deep(7, { address: 'deep8.example.com' }) } },
+        { protocol: 'vmess', settings: null },
+        null,
+        { protocol: 'vless', settings: { a: [{ server: 'arr.example.com' }, 'str', 5, null, { address: 'x.example.com:443' }] } },
+      ],
+    };
+    const outCfg2 = { outbounds: [{ protocol: 'trojan', settings: { address: 'dup.example.com', other: { endpoint: 'DUP.example.com' } } }] };
+    fx.collectOutboundDomains = [outCfg, outCfg2, { outbounds: [] }, {}, { outbounds: 'nope' }, { outbounds: [null, { protocol: 'vless' }] }]
+      .map((cfg) => ({ cfg, expected: fn._collectOutboundDomains(cfg) }));
+
+    const dnsCfg = { dns: { servers: [
+      'tls://dns.adguard.com', 'https://Dns.AdGuard.com/dns-query', 'quic+local://223.5.5.5',
+      'tcp://host.example.com:53', '8.8.8.8', 'dns.google', 'localhost', 'fakedns', 'dotless',
+      'foo.local', 'a.localhost', { address: 'https://one.one.one.one/dns-query' },
+      { address: 123 }, { foo: 'x' }, null, 42, 'dns.google', 'udp://[2606:4700::1111]:53',
+      'https://dns.example.org:443/q', 'tls://a.b',
+    ] } };
+    fx.collectDnsServerDomains = [dnsCfg, { dns: { servers: [] } }, { dns: {} }, {}, null, { dns: { servers: 'x' } }]
+      .map((cfg) => ({ cfg, expected: fn._collectDnsServerDomains(cfg) }));
+
+    ctx.console = { ...console, warn() {} };
+    const sysCases = [
+      { present: false },
+      { present: true, ret: 'not json' },
+      { present: true, ret: '{"a":1}' },
+      { present: true, ret: 'null' },
+      { present: true, ret: '[]' },
+      { present: true, ret: '""' },
+      { present: true, ret: '["1.1.1.1"," 8.8.8.8 ","8.8.8.8","0.0.0.0","::","fe80::1%wlan0","bad","1.1.1.1","",null,123," 2001:db8::1  "]' },
+      { present: true, throws: true },
+    ];
+    fx.systemDns = sysCases.map((c) => {
+      if (!c.present) delete ctx.ksu;
+      else if (c.throws) ctx.ksu = { getSystemDnsServers() { throw new Error('x'); } };
+      else ctx.ksu = { getSystemDnsServers() { return c.ret; } };
+      return { present: c.present, ret: c.throws ? null : c.ret, throws: !!c.throws, expected: fn._getSystemDnsServers() };
+    });
+
+    const sysJson = '["1.1.1.1"," 8.8.8.8 ","8.8.8.8","0.0.0.0","::","fe80::1%wlan0","bad","2001:db8::1"]';
+    ctx.ksu = { getSystemDnsServers() { return sysJson; } };
+    const resolverCases = [
+      { adv: { localDns: false }, sys: sysJson },
+      { adv: { localDns: true, dnsSystemResolveOutbound: true, dnsOutboundDomain: 'whatever' }, sys: sysJson },
+      { adv: { localDns: true, dnsSystemResolveOutbound: false, dnsOutboundDomain: 'quic+local://223.5.5.5, 1.1.1.1:53; [2606:4700::1111]\nhttps://one.one.one.one/dns-query tcp://8.8.4.4:53 0.0.0.0 :: hostname.example localdns 223.5.5.5' }, sys: sysJson },
+      { adv: { localDns: true, dnsSystemResolveOutbound: false, dnsOutboundDomain: '' }, sys: sysJson },
+      { adv: { localDns: true, dnsSystemResolveOutbound: false, dnsOutboundDomain: '   ' }, sys: sysJson },
+      { adv: { localDns: true, dnsSystemResolveOutbound: false, dnsOutboundDomain: 123 }, sys: sysJson },
+      { adv: { localDns: true, dnsSystemResolveOutbound: false, dnsOutboundDomain: '1.1.1.1, tcp://8.8.8.8:53, host.example' }, sys: sysJson },
+      { adv: { localDns: false, dnsSystemResolveOutbound: false, dnsOutboundDomain: '1.2.3.4' }, sys: sysJson },
+      { adv: { localDns: true, dnsSystemResolveOutbound: false, dnsOutboundDomain: 'localdns 9.9.9.9 localdns' }, sys: sysJson },
+      { adv: { localDns: true, dnsSystemResolveOutbound: false, dnsOutboundDomain: 'localdns' }, sys: '[]' },
+      { adv: { localDns: true, dnsSystemResolveOutbound: false, dnsOutboundDomain: 'localdns' }, sys: 'bad' },
+      { adv: { localDns: true, dnsSystemResolveOutbound: 0, dnsOutboundDomain: '1.2.3.4' }, sys: sysJson },
+      { adv: { localDns: true, dnsSystemResolveOutbound: null, dnsOutboundDomain: '1.2.3.4' }, sys: sysJson },
+    ];
+    fx.outboundResolvers = resolverCases.map((c) => {
+      setMainAdv(ctx, c.adv);
+      ctx.ksu = { getSystemDnsServers() { return c.sys; } };
+      return { adv: c.adv, sys: c.sys, expected: fn._getOutboundResolverServers() };
+    });
+    setMainAdv(ctx, {});
+  }
+
+  // ---- B. validateCustomConfig --------------------------------------------
+  {
+    const ctxRoot = makeMainCtx();
+    const ctxNR = makeMainCtx({ ksu: { mode: () => 'nonroot', moddir: () => '/m', datadir: () => '/d', stubdir: () => '/s' } });
+    const fnsRoot = loadMainExtras(ctxRoot, main, ['validateCustomConfig', '_stripMark255']);
+    const fnsNR = loadMainExtras(ctxNR, main, ['validateCustomConfig', '_stripMark255']);
+    const socksNR = vm.runInContext('SOCKS_TEST_ADDR + ":" + SOCKS_TEST_PORT', ctxNR);
+    const socksRoot = vm.runInContext('SOCKS_TEST_ADDR + ":" + SOCKS_TEST_PORT', ctxRoot);
+
+    const base = () => ({
+      log: { loglevel: 'warning' },
+      inbounds: [
+        { tag: 'socks-test-in', protocol: 'socks', port: 808, listen: '127.17.1.3', settings: { auth: 'noauth', udp: true } },
+        { tag: 'tun-in', protocol: 'tun', settings: { name: 'xraytun0', mtu: 1350 } },
+      ],
+      outbounds: [
+        { tag: 'proxy', protocol: 'vless', settings: { vnext: [] }, streamSettings: { network: 'tcp' } },
+        { tag: 'direct', protocol: 'freedom' },
+        { tag: 'block', protocol: 'blackhole', settings: { response: { type: 'http' } } },
+      ],
+      routing: { domainStrategy: 'IPIfNonMatch', rules: [{ type: 'field', port: 53, outboundTag: 'direct' }] },
+    });
+    const cases = [];
+    const push = (id, text, opts = {}) => cases.push({ id, text, nonRoot: !!opts.nonRoot, lang: opts.lang || 'en', reasonAny: !!opts.reasonAny });
+    push('empty', '');
+    push('whitespace', '  \n\t ');
+    push('invalid-json', '{bad', { reasonAny: true });
+    push('root-array', '[1,2]');
+    push('root-null', 'null');
+    push('root-number', '5');
+    push('root-string', '"x"');
+    push('missing-outbounds', '{}');
+    push('outbounds-object', '{"outbounds":{}}');
+    push('outbounds-empty', '{"outbounds":[]}');
+    {
+      const c = base(); c.inbounds = [c.inbounds[0]]; push('no-tun', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds[1].settings = {}; push('tun-name-missing', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds[1].settings.name = 'tun0'; push('tun-name-wrong', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds[1].settings.name = 123; push('tun-name-number', JSON.stringify(c));
+    }
+    push('minimal-ok', JSON.stringify(base()));
+    push('minimal-ok-pretty', JSON.stringify(base(), null, 2));
+    {
+      const c = base(); delete c.inbounds[1].tag; push('tun-tag-missing', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds[1].tag = 'tun-x'; push('tun-tag-other', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds[1].tag = 5; push('tun-tag-number', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.outbounds[0].streamSettings.sockopt = { mark: 255 };
+      c.outbounds[1].streamSettings = { sockopt: { mark: 255 } };
+      c.outbounds[2].streamSettings = { sockopt: { mark: 255 } };
+      c.outbounds.push({ protocol: 'vless', streamSettings: { sockopt: { mark: 255 } } });
+      c.outbounds.push({ tag: '', protocol: '', streamSettings: { sockopt: { mark: 255 } } });
+      c.outbounds.push({ tag: 'keep', protocol: 'trojan', streamSettings: { sockopt: { mark: 254 } } });
+      c.outbounds.push({ tag: 'strmark', protocol: 'trojan', streamSettings: { sockopt: { mark: '255' } } });
+      push('marks', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds = [c.inbounds[1]]; push('socks-missing', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds[0].port = 809; push('socks-port-wrong', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds[0].port = '809'; push('socks-port-string-wrong', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds[0].port = '808'; push('socks-port-string-ok', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds[0].port = '0808'; push('socks-port-leading-zero', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds[0].listen = '0.0.0.0'; push('socks-listen-wrong', JSON.stringify(c));
+    }
+    {
+      const c = base(); delete c.inbounds[0].port; push('socks-port-missing', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.inbounds[0].port = 1808; c.inbounds[0].listen = '127.99.1.3';
+      push('socks-wrong-nonroot-ok', JSON.stringify(c), { nonRoot: true });
+    }
+    {
+      const c = base(); c.outbounds = c.outbounds.filter((o) => o.tag !== 'direct'); push('no-direct', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.outbounds = c.outbounds.filter((o) => o.tag !== 'block'); push('no-block', JSON.stringify(c));
+    }
+    {
+      const c = base(); delete c.routing; push('no-routing', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.routing.rules = {}; push('rules-not-array', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.routing.rules = []; push('rules-empty', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.routing.rules = [{ port: 54 }, { port: '' }]; push('rules-no-53', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.routing.rules = [{ port: '53' }, null]; push('rules-53-string', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.routing.rules = [{ type: 'field', port: 443 }]; push('rules-only-falsy', JSON.stringify(c));
+    }
+    {
+      const c = base(); c.routing.rules = [null, false, 0, '']; push('rules-falsy-elements', JSON.stringify(c));
+    }
+    {
+      const c = base();
+      delete c.inbounds[1].tag;
+      c.inbounds[0].port = 999;
+      c.outbounds[0].streamSettings.sockopt = { mark: 255 };
+      c.outbounds = c.outbounds.filter((o) => o.tag === 'proxy');
+      c.routing.rules = [{ port: 443 }];
+      push('combined', JSON.stringify(c));
+      push('combined-vi', JSON.stringify(c), { lang: 'vi' });
+      push('combined-zh', JSON.stringify(c), { lang: 'zh' });
+      push('combined-zh-tw', JSON.stringify(c), { lang: 'zh-tw' });
+      push('combined-ru', JSON.stringify(c), { lang: 'ru' });
+    }
+    push('root-not-object-vi', '[1]', { lang: 'vi' });
+    push('empty-zh-tw', '', { lang: 'zh-tw', reasonAny: false });
+    {
+      const c = base(); c.extra = { list: [1.0, 1.5, 'é'], z: 1, '2': 'two', '1': 'one' };
+      push('weird-keys', JSON.stringify(c));
+    }
+
+    fx.validateCustomConfig = [];
+    for (const c of cases) {
+      const ctx = c.nonRoot ? ctxNR : ctxRoot;
+      const fn = c.nonRoot ? fnsNR : fnsRoot;
+      setMainLang(ctx, c.lang);
+      const res = fn.validateCustomConfig(c.text);
+      const socks = c.nonRoot ? socksNR : socksRoot;
+      fx.validateCustomConfig.push({
+        id: c.id, text: c.text, nonRoot: c.nonRoot, lang: c.lang, reasonAny: c.reasonAny,
+        socksAddr: socks.split(':')[0], socksPort: socks.slice(socks.indexOf(':') + 1),
+        expected: JSON.parse(JSON.stringify(res)),
+      });
+    }
+  }
+
+  // ---- C. edit-form JSON fields & hy2 cleanup -----------------------------
+  {
+    const ctx = makeMainCtx({ fakeDom: true });
+    const fn = loadMainExtras(ctx, main, ['_collectEditFormData']);
+    const projKeys = ['name', 'address', 'port', 'uuid', 'vlessEncryption', 'security', 'sni', 'alpn',
+      'fingerprint', 'pcs', 'vcn', 'ech', 'allowInsecure', 'finalMask', 'masqueHeaders', 'xdriveExtra',
+      'hy2ObfsType', 'hy2ObfsPassword', 'hy2MinPacket', 'hy2MaxPacket', 'wgLocalAddress', 'wgMTU',
+      'alterId', 'tcpHttpPath', 'wsPath', 'httpupgradePath', 'xhttpPath', 'h2Path'];
+    const collectCases = [
+      { id: 'defaults', protocol: 'vless', inputs: {} },
+      { id: 'finalmask-valid', protocol: 'vless', inputs: { 'edit-finalmask': ' { "a": 1, "b": [1, 2] } ' } },
+      { id: 'finalmask-invalid', protocol: 'vless', inputs: { 'edit-finalmask': ' {bad ' } },
+      { id: 'finalmask-blank', protocol: 'vless', inputs: { 'edit-finalmask': '   ' } },
+      { id: 'finalmask-array', protocol: 'vless', inputs: { 'edit-finalmask': ' [1,2] ' } },
+      { id: 'finalmask-scalar', protocol: 'vless', inputs: { 'edit-finalmask': ' 5 ' } },
+      { id: 'masque-headers-valid', protocol: 'masque', inputs: { 'edit-masque-headers': ' { "Host": "x", "N": 1 } ', 'edit-masque-sni': ' masque.example ', 'edit-masque-alpn': 'h2', 'edit-masque-fp': 'chrome', 'edit-masque-pcs': ' abc ', 'edit-masque-vcn': ' v1 ' } },
+      { id: 'masque-headers-invalid', protocol: 'masque', inputs: { 'edit-masque-headers': '{bad' } },
+      { id: 'masque-headers-array', protocol: 'masque', inputs: { 'edit-masque-headers': '[1]' } },
+      { id: 'xdrive-extra-valid', protocol: 'xhttp', inputs: { 'edit-xdrive-extra': ' { "z": 2, "a": 1 } ' } },
+      { id: 'xdrive-extra-invalid', protocol: 'xhttp', inputs: { 'edit-xdrive-extra': ' nope ' } },
+      { id: 'hy2-none', protocol: 'hysteria2', inputs: { 'edit-hy2-obfs-type': 'none', 'edit-hy2-obfs-password': ' pw ', 'edit-hy2-min-packet': '10', 'edit-hy2-max-packet': '20', 'edit-hy2-ech': ' ech ', 'edit-hy2-pcs': ' pcs ', 'edit-hy2-allowinsecure': true } },
+      { id: 'hy2-salamander', protocol: 'hysteria2', inputs: { 'edit-hy2-obfs-type': 'salamander', 'edit-hy2-obfs-password': ' pw ', 'edit-hy2-min-packet': '10', 'edit-hy2-max-packet': '20' } },
+      { id: 'hy2-gecko', protocol: 'hysteria2', inputs: { 'edit-hy2-obfs-type': 'gecko', 'edit-hy2-obfs-password': ' pw ', 'edit-hy2-min-packet': ' 10 ', 'edit-hy2-max-packet': ' 20 ' } },
+      { id: 'fields-custom', protocol: 'vless', inputs: { 'edit-remarks': ' My Node ', 'edit-address': ' example.com ', 'edit-port': ' 8443 ', 'edit-uuid': ' uuid ', 'edit-vless-encryption': ' mlkem ', 'edit-wg-mtu': ' 1400 ', 'edit-wg-local-address': ' 10.0.0.2/32 ', 'edit-alterid': ' 2 ', 'edit-tcp-http-path': ' /tcp ', 'edit-ws-path': ' ', 'edit-httpupgrade-path': '/hu', 'edit-xhttp-path': '/xh', 'edit-h2-path': '/h2', 'edit-allowinsecure': true } },
+      { id: 'wg-mtu-bad', protocol: 'wireguard', inputs: { 'edit-wg-mtu': ' abc ' } },
+      { id: 'wg-mtu-zero', protocol: 'wireguard', inputs: { 'edit-wg-mtu': '0' } },
+    ];
+    const expectedCollect = collectCases.map((c) => {
+      ctx.document._els = {};
+      for (const [id, v] of Object.entries(c.inputs)) {
+        if (id === 'edit-hy2-allowinsecure') ctx.document._els[id] = Object.assign(ctx.document.getElementById(id), { checked: !!v });
+        else ctx.document._els[id] = Object.assign(ctx.document.getElementById(id), { value: String(v) });
+      }
+      setMainProfiles(ctx, {});
+      ctx.__p = c.protocol;
+      vm.runInContext('currentEditingProtocol = __p;', ctx);
+      const d = fn._collectEditFormData();
+      const proj = {};
+      for (const k of projKeys) proj[k] = d[k];
+      return { id: c.id, protocol: c.protocol, inputs: c.inputs, expected: proj };
+    });
+    fx.editCollect = expectedCollect;
+
+    const editCheck = (protocol, finalMask, masqueHeaders) => {
+      if (finalMask) {
+        let fmOk = false;
+        try { const parsed = JSON.parse(finalMask); fmOk = parsed && typeof parsed === 'object' && !Array.isArray(parsed); } catch (e) { fmOk = false; }
+        if (!fmOk) return 'toast_finalmask_invalid';
+      }
+      if (protocol === 'masque' && masqueHeaders) {
+        let hOk = false;
+        try { const parsed = JSON.parse(masqueHeaders); hOk = parsed && typeof parsed === 'object' && !Array.isArray(parsed); } catch (e) { hOk = false; }
+        if (!hOk) return 'toast_masque_headers_invalid';
+      }
+      return null;
+    };
+    fx.editValidation = [
+      ['vless', '', ''], ['vless', '{}', ''], ['vless', '[]', ''], ['vless', '{bad', ''],
+      ['vless', '', '[]'], ['masque', '{}', '[]'], ['masque', '{}', '{bad'], ['masque', '[]', '[]'],
+      ['masque', '{}', '{"a":"b"}'], ['masque', '{bad', '[]'], ['masque', '', '"str"'], ['masque', 'null', '{}'],
+      ['hysteria2', 'true', '[1]'], ['hysteria2', '"str"', ''], ['hysteria2', '{"a":1}', ''],
+    ].map(([protocol, fm, mh]) => ({ protocol, finalMask: fm, masqueHeaders: mh, expected: editCheck(protocol, fm, mh) }));
+  }
+
+  // ---- D. _ruleMayNotWork --------------------------------------------------
+  {
+    const ctx = makeMainCtx();
+    ctx.document = makeFakeDom();
+    const baseGet = ctx.document.getElementById.bind(ctx.document);
+    ctx.document.getElementById = (id) => {
+      if (id === 'set-routeonly') return ctx.__routeEl;
+      return baseGet(id);
+    };
+    const fn = loadMainExtras(ctx, main, ['_ruleHasProcess', '_ruleMayNotWork']);
+    const rules = [
+      null, {}, { process: '' }, { process: '   ' }, { process: [] }, { process: ['', ' '] },
+      { process: 'com.a' }, { process: ['com.a', ''] }, { process: 123 }, { process: ['x'] },
+    ];
+    const sdkVariants = [
+      { present: false, val: null, kind: 'none' },
+      { present: true, val: 28, kind: 'num' },
+      { present: true, val: 28.9, kind: 'num' },
+      { present: true, val: 29, kind: 'num' },
+      { present: true, val: 30, kind: 'num' },
+      { present: true, val: '30', kind: 'str' },
+      { present: true, val: 'abc', kind: 'str' },
+      { present: true, val: null, kind: 'null' },
+      { present: true, val: true, kind: 'bool' },
+    ];
+    const routeVariants = [
+      { el: null, adv: false }, { el: null, adv: true },
+      { el: false, adv: true }, { el: true, adv: false },
+    ];
+    const cases = [];
+    for (const rule of rules) {
+      for (const s of sdkVariants) {
+        for (const r of routeVariants) {
+          if (s.present === false && r.el !== null) continue;
+          if (s.kind === 'num' && ![28, 29].includes(s.val) && r.el !== null) continue;
+          ctx.document._els = {};
+          if (r.el === null) ctx.__routeEl = null;
+          else ctx.__routeEl = Object.assign(baseGet('set-routeonly'), { checked: r.el });
+          setMainAdv(ctx, { routeOnly: r.adv });
+          if (!s.present) delete ctx.ksu;
+          else ctx.ksu = { sdk: () => s.val };
+          cases.push({
+            rule, sdkPresent: s.present, sdk: s.val, sdkKind: s.kind,
+            routeOnlyEl: r.el, advRouteOnly: r.adv,
+            expected: !!fn._ruleMayNotWork(rule),
+          });
+        }
+      }
+    }
+    fx.ruleMayNotWork = cases;
+  }
+
+  // ---- E. domain strategy --------------------------------------------------
+  {
+    const ctx = makeMainCtx({ fakeDom: true });
+    const fn = loadMainExtras(ctx, main, ['_currentDomainStrategy', 'syncDomainStrategyForm', 'onDomainStrategyChange'],
+      ['DOMAIN_STRATEGY_VALUES', 'DOMAIN_STRATEGY_HINT_KEYS']);
+    fx.domainStrategy = {
+      values: vm.runInContext('JSON.stringify(DOMAIN_STRATEGY_VALUES)', ctx),
+      hints: cloneJson(vm.runInContext('DOMAIN_STRATEGY_HINT_KEYS', ctx)),
+      current: ['AsIs', 'IPIfNonMatch', 'IPOnDemand', 'auto', 'IPIFNONMATCH', '', null, 5, undefined].map((v) => {
+        const adv = {};
+        if (v !== undefined) adv.domainStrategy = v;
+        setMainAdv(ctx, adv);
+        return { adv, expected: fn._currentDomainStrategy() };
+      }),
+      changes: [],
+    };
+    ctx.__persistCount = 0;
+    ctx.persistRoutingRules = () => { ctx.__persistCount++; };
+    for (const [lang, selectValue] of [['en', 'AsIs'], ['en', 'IPIfNonMatch'], ['en', 'IPOnDemand'], ['en', 'bad'], ['en', ''], ['vi', 'IPOnDemand'], ['zh-tw', 'AsIs']]) {
+      setMainLang(ctx, lang);
+      setMainAdv(ctx, { domainStrategy: 'IPIfNonMatch' });
+      ctx.__persistCount = 0;
+      ctx.document._els = {};
+      ctx.select = { value: selectValue };
+      ctx.__persistCount = 0;
+      fn.onDomainStrategyChange({ value: selectValue });
+      const strategy = vm.runInContext('advSettings.domainStrategy', ctx);
+      const hint = ctx.document.getElementById('domain-strategy-hint');
+      const selectEl = ctx.document.getElementById('set-domain-strategy');
+      fx.domainStrategy.changes.push({
+        lang, selectValue, expected: {
+          strategy,
+          selectValue: selectEl.value,
+          hintKey: hint.attrs['data-i18n'],
+          hintHtml: hint.innerHTML,
+          persistCount: ctx.__persistCount,
+        },
+      });
+    }
+  }
+
+  // ---- F. reorder helpers --------------------------------------------------
+  {
+    const ctx = makeMainCtx();
+    const fn = loadMainExtras(ctx, main, ['dropRoutingRule', 'dropCategory']);
+    ctx.renderRoutingRules = () => { ctx.__rendered = (ctx.__rendered || 0) + 1; };
+    ctx.persistRoutingRules = () => { ctx.__persisted = (ctx.__persisted || 0) + 1; };
+    ctx.clearTimeout = () => {};
+    ctx.setTimeout = (f, ms) => { ctx.__timerMs = ms; return 1; };
+    const ruleCases = [];
+    const ruleSets = [
+      { id: 'array', rules: ['a', 'b', 'c', 'd'] },
+      { id: 'objects', rules: [{ id: 1 }, { id: 2 }, { id: 3 }] },
+      { id: 'null-element', rules: [1, null, 3] },
+      { id: 'false-element', rules: [false, 1] },
+      { id: 'not-array', rules: 'nope' },
+      { id: 'missing', rules: undefined },
+    ];
+    for (const rs of ruleSets) {
+      for (const [from, to] of [[0, 2], [2, 0], [3, 10], [0, 0], [5, 1], [-1, 0], [1, -1], [2, -2], [1, 1]]) {
+        const adv = {};
+        if (rs.rules !== undefined) adv.routingRules = cloneJson(rs.rules);
+        setMainAdv(ctx, adv);
+        ctx.__rendered = 0; ctx.__persisted = 0; ctx.__timerMs = null;
+        fn.dropRoutingRule(from, to);
+        const after = vm.runInContext('JSON.stringify(advSettings.routingRules)', ctx);
+        ruleCases.push({
+          id: rs.id, rules: rs.rules === undefined ? null : rs.rules, rulesMissing: rs.rules === undefined,
+          from, to, expected: { rulesJson: after === undefined ? null : after, timerMs: ctx.__timerMs || 0 },
+        });
+      }
+    }
+    fx.dropRoutingRule = ruleCases;
+
+    const profiles = () => ({
+      A: { nodes: [1] }, B: { nodes: [2] }, C: { nodes: [3] }, D: { nodes: [4] },
+    });
+    fx.dropCategory = [
+      { order: ['C', 'A', 'B', 'D'] },
+      { order: ['D', 'C'] },
+      { order: [] },
+      { order: ['A', 'missing', 'C'] },
+      { order: ['C', 'A', 'C'] },
+      { order: ['B', 'B'] },
+    ].map((c) => {
+      ctx.saveProfiles = () => {};
+      ctx.renderProfiles = () => {};
+      setMainProfiles(ctx, profiles());
+      fn.dropCategory(c.order);
+      return { order: c.order, expectedJson: vm.runInContext('JSON.stringify(profiles)', ctx) };
+    });
+  }
+
+  // ---- G. _mergeHostsText --------------------------------------------------
+  {
+    const ctx = makeMainCtx();
+    const fn = loadMainExtras(ctx, main, ['_mergeHostsText']);
+    ctx.persistHostsEntries = (cb) => { ctx.__persistedEntries = vm.runInContext('JSON.stringify(hostsEntries)', ctx); if (cb) cb(); };
+    ctx.loadHostsDomainList = () => {};
+    ctx.applyActiveConfig = () => {};
+    ctx.__toasts = [];
+    ctx.showToast = (m, k) => { ctx.__toasts.push({ m, k }); };
+    const mergeCases = [
+      { id: 'empty', entries: [{ domain: 'a.com', ips: ['1.1.1.1'] }], text: '' },
+      { id: 'comments-only', entries: [{ domain: 'a.com', ips: ['1.1.1.1'] }], text: '# nothing\ninvalid line\n' },
+      { id: 'new-domains', entries: [{ domain: 'b.com', ips: ['2.2.2.2'] }], text: '1.1.1.1 a.com c.com\n2.2.2.2 b.com\n' },
+      { id: 'merge-existing', entries: [{ domain: 'a.com', ips: ['1.1.1.1'] }, { domain: 'z.com', ips: ['9.9.9.9'] }], text: '1.1.1.1 a.com\n2.2.2.2 a.com 3.3.3.3 z.com\n' },
+      { id: 'sort-case', entries: [{ domain: 'z.org', ips: ['1.1.1.1'] }], text: '1.1.1.1 b.com\n1.1.1.1 a.com\n1.1.1.1 B2.com\n1.1.1.1 a-1.com\n' },
+      { id: 'duplicate-hosts', entries: [], text: '1.1.1.1 a.com a.com\n2.2.2.2 a.com\n' },
+    ];
+    fx.mergeHostsText = mergeCases.map((c) => {
+      ctx.__entries = JSON.stringify(c.entries);
+      vm.runInContext('hostsEntries = JSON.parse(__entries);', ctx);
+      ctx.__toasts = [];
+      ctx.__persistedEntries = null;
+      const ret = fn._mergeHostsText(c.text);
+      return {
+        id: c.id, entries: c.entries, text: c.text,
+        expected: {
+          ret,
+          entries: JSON.parse(vm.runInContext('JSON.stringify(hostsEntries)', ctx)),
+          persisted: ctx.__persistedEntries ? JSON.parse(ctx.__persistedEntries) : null,
+          toasts: ctx.__toasts,
+        },
+      };
+    });
+  }
+
+  // ---- H. initHostsFileIfNeeded -------------------------------------------
+  {
+    const ctx = makeMainCtx();
+    const fn = loadMainExtras(ctx, main, ['initHostsFileIfNeeded']);
+    const hostsFile = vm.runInContext('HOSTS_FILE', ctx);
+    const settingsFile = vm.runInContext('SETTINGS_FILE', ctx);
+    const header = vm.runInContext('HOSTS_HEADER_TEXT', ctx);
+    let writes = [];
+    ctx.writeFileB64 = (p, c, cb) => { writes.push({ path: p, text: c }); if (cb) cb('', '', 0); };
+    const cases = [
+      { id: 'empty', raw: '', legacy: null },
+      { id: 'legacy-format', raw: 'example.com 1.2.3.4, 5.6.7.8\n# comment\nexample.com 5.6.7.8 2001:db8::1\nnotip foo\n1.2.3.4 real.com\nbad line\n', legacy: null },
+      { id: 'crlf-comments', raw: 'b.com 2.2.2.2 # trailing\r\na.com 1.1.1.1\r\n\r\nA.COM 3.3.3.3\r\n', legacy: null },
+      { id: 'standard-unsorted', raw: header + '\n2.2.2.2 b.com\n1.1.1.1 a.com\n1.1.1.1 a.com\n', legacy: null },
+      { id: 'customhosts-string', raw: '', legacy: '1.2.3.4 c.com\n!blocked.com\n# x\n' },
+      { id: 'customhosts-json', raw: '', legacy: '{"c.com":["4.4.4.4","bad"],"blocked.com":null,"d.com":"alias.com"}' },
+      { id: 'customhosts-with-entries', raw: '1.1.1.1 a.com\n', legacy: '2.2.2.2 c.com' },
+      { id: 'already-canonical', raw: null, legacy: null },
+    ];
+    const results = [];
+    for (const c of cases) {
+      let raw = c.raw;
+      if (c.id === 'already-canonical') raw = results[3].expected.finalText;
+      writes = [];
+      const adv = {};
+      if (c.legacy !== null) adv.customHosts = c.legacy;
+      setMainAdv(ctx, adv);
+      vm.runInContext('hostsEntries = [];', ctx);
+      ctx.__finalText = null;
+      fn.initHostsFileIfNeeded(raw, (t) => { ctx.__finalText = t; });
+      const entriesJson = vm.runInContext('JSON.stringify(hostsEntries)', ctx);
+      const advAfter = vm.runInContext('JSON.stringify(advSettings)', ctx);
+      results.push({
+        id: c.id, raw, legacy: c.legacy,
+        expected: {
+          entries: JSON.parse(entriesJson),
+          finalText: ctx.__finalText,
+          hostsWritten: writes.some((w) => w.path === hostsFile),
+          settingsWritten: writes.some((w) => w.path === settingsFile),
+          hostsWriteText: (writes.find((w) => w.path === hostsFile) || {}).text || null,
+          settingsB64: (writes.find((w) => w.path === settingsFile) || {}).text || null,
+          advAfterText: advAfter,
+        },
+      });
+    }
+    fx.hostsInit = results;
+  }
+
+  // ---- I. saveHostEntry ----------------------------------------------------
+  {
+    const ctx = makeMainCtx({ fakeDom: true });
+    const fn = loadMainExtras(ctx, main, ['saveHostEntry']);
+    ctx.persistHostsEntries = (cb) => { ctx.__persisted = vm.runInContext('JSON.stringify(hostsEntries)', ctx); if (cb) cb(); };
+    ctx.closeHostModal = () => { ctx.__closed = true; };
+    ctx.loadHostsDomainList = () => {};
+    ctx.applyActiveConfig = () => {};
+    ctx.__toasts = [];
+    ctx.showToast = (m, k) => { ctx.__toasts.push({ m, k }); };
+    const cases = [
+      { id: 'add', entries: [], domain: ' Example.COM. ', ips: '1.1.1.1, 2.2.2.2' },
+      { id: 'replace', entries: [{ domain: 'a.com', ips: ['9.9.9.9'] }, { domain: 'z.com', ips: ['1.1.1.1'] }], domain: ' a.com ', ips: ' 3.3.3.3 1.1.1.1 ' },
+      { id: 'dedupe-ips', entries: [], domain: 'b.com', ips: '1.1.1.1,1.1.1.1  1.1.1.1' },
+      { id: 'ipv6', entries: [], domain: 'v6.example', ips: '2001:db8::1 ::1' },
+      { id: 'empty-domain', entries: [], domain: '   ', ips: '1.1.1.1' },
+      { id: 'empty-ips', entries: [], domain: 'a.com', ips: '  , ' },
+      { id: 'bad-ip', entries: [], domain: 'a.com', ips: '1.1.1.1 nope' },
+      { id: 'domain-prefix', entries: [], domain: 'domain:Example.com', ips: '1.1.1.1' },
+    ];
+    fx.saveHostEntry = cases.map((c) => {
+      ctx.document._els = {};
+      ctx.document.getElementById('host-domain-input').value = c.domain;
+      ctx.document.getElementById('host-ips-input').value = c.ips;
+      ctx.__entries = JSON.stringify(c.entries);
+      vm.runInContext('hostsEntries = JSON.parse(__entries);', ctx);
+      ctx.__toasts = []; ctx.__persisted = null; ctx.__closed = false;
+      fn.saveHostEntry();
+      return {
+        id: c.id, entries: c.entries, domain: c.domain, ips: c.ips,
+        expected: {
+          entries: JSON.parse(vm.runInContext('JSON.stringify(hostsEntries)', ctx)),
+          toasts: ctx.__toasts, persisted: ctx.__persisted ? JSON.parse(ctx.__persisted) : null,
+          closed: ctx.__closed,
+        },
+      };
+    });
+  }
+
+  // ---- J. hosts filter -----------------------------------------------------
+  {
+    const filterRef = (entries, query) => {
+      const q = query.toLowerCase();
+      return q ? entries.filter((e) => e.domain.toLowerCase().includes(q) || e.ips.some((ip) => ip.includes(q))) : entries;
+    };
+    const entries = [
+      { domain: 'a.com', ips: ['1.1.1.1', '2001:db8::1'] },
+      { domain: 'b.example.org', ips: ['2.2.2.2'] },
+      { domain: 'CDN.Example.net', ips: ['9.9.9.9', '2001:DB8::2'] },
+    ];
+    fx.filterHosts = ['', '  ', 'A.Co', 'example', '2001:db8', '2001:DB8', '2.2.2', 'zzz'].map((query) => ({
+      entries, query, expected: cloneJson(filterRef(entries, query)),
+    }));
+  }
+
+  // ---- K. _fmtBytesGB / _mkSubUsageRow -------------------------------------
+  {
+    const ctx = makeMainCtx({ fakeDom: true });
+    const fn = loadMainExtras(ctx, main, ['_fmtBytesGB', '_mkSubUsageRow']);
+    const fmtNf = { format: (x) => '\u0001' + String(x) + '\u0002' };
+    const vals = [0, 1, 1024, 1048575, 1048576, 1024 ** 3 - 1, 1024 ** 3, 1.5 * 1024 ** 3,
+      1024 ** 4 - 1, 1024 ** 4, 1.25 * 1024 ** 4, 1024 ** 5, -5, 123.456];
+    fx.fmtBytesGB = vals.map((n) => ({ n, expected: fn._fmtBytesGB(n, fmtNf) }));
+
+    const nfCalls = [];
+    ctx.Intl = {
+      NumberFormat: function (locale, opts) {
+        const call = { locale, opts: cloneJson(opts), values: [] };
+        nfCalls.push(call);
+        return { format: (x) => { call.values.push(String(x)); return '[' + locale + '|' + opts.minimumFractionDigits + opts.maximumFractionDigits + '|' + String(x) + ']'; } };
+      },
+    };
+    ctx.__nowMs = 1700000000000;
+    class FakeDate {
+      constructor(ms) { this.ms = ms; }
+      toLocaleString(locale, opts) { return `DATE(${this.ms}|${locale}|${opts.dateStyle}/${opts.timeStyle})`; }
+      static now() { return ctx.__nowMs; }
+    }
+    ctx.Date = FakeDate;
+    const snap = (e) => ({
+      className: e.className || '',
+      textContent: e.textContent === undefined ? '' : String(e.textContent),
+      style: Object.assign({}, e.style),
+      children: (e.children || []).map(snap),
+    });
+    const usages = [
+      { id: 'with-bar', usage: { up: 100, down: 200, total: 1000, expire: 0 }, nowMs: 1700000000000, lang: 'en' },
+      { id: 'danger-90', usage: { up: 450, down: 450, total: 1000, expire: 0 }, nowMs: 1700000000000, lang: 'en' },
+      { id: 'danger-over', usage: { up: 900, down: 300, total: 1000, expire: 0 }, nowMs: 1700000000000, lang: 'en' },
+      { id: 'no-total', usage: { up: 1048576, down: 0.5 * 1048576, total: 0, expire: 0 }, nowMs: 1700000000000, lang: 'en' },
+      { id: 'valid-until', usage: { up: 0, down: 0, total: 10 * 1024 ** 3, expire: 1700000100 }, nowMs: 1700000000000, lang: 'en' },
+      { id: 'expired-vi', usage: { up: 100, down: 200, total: 1000, expire: 1699999999 }, nowMs: 1700000000000, lang: 'vi' },
+      { id: 'zh-tw', usage: { up: 0, down: 1024 ** 4, total: 2 * 1024 ** 4, expire: 1700000100 }, nowMs: 1700000000000, lang: 'zh-tw' },
+      { id: 'ru', usage: { up: 1024 ** 3, down: 0, total: 0, expire: 1699999990 }, nowMs: 1700000000000, lang: 'ru' },
+      { id: 'exact-now', usage: { up: 1, down: 1, total: 100, expire: 1700000000 }, nowMs: 1700000000000, lang: 'en' },
+    ];
+    fx.subUsage = usages.map((c) => {
+      setMainLang(ctx, c.lang);
+      ctx.__nowMs = c.nowMs;
+      nfCalls.length = 0;
+      const row = fn._mkSubUsageRow(c.usage);
+      const used = c.usage.up + c.usage.down;
+      const total = c.usage.total;
+      const hasBar = total > 0;
+      const pct = hasBar ? Math.min(100, used / total * 100) : null;
+      const expire = c.usage.expire;
+      return {
+        id: c.id, usage: c.usage, nowMs: c.nowMs, lang: c.lang,
+        expected: {
+          model: {
+            hasBar, used: String(used), total: String(total),
+            pct: hasBar ? String(pct) : null,
+            danger: hasBar && pct >= 90,
+            expire: String(expire),
+            expired: expire > 0 ? expire * 1000 < c.nowMs : null,
+          },
+          row: snap(row),
+          nf: nfCalls.length,
+        },
+      };
+    });
+  }
+
+  // ---- L. _policyGroupMeta -------------------------------------------------
+  {
+    const ctx = makeMainCtx();
+    const fn = loadMainExtras(ctx, main, ['_policyGroupMeta', '_policyGroupNodes', '_isGroupNode', '_nodeRemark'],
+      ['POLICY_GROUP_TYPE_KEYS']);
+    const profiles = {
+      Manual: { nodes: [
+        { id: 'n1', name: 'US Node 1', rawUri: 'vless://1' },
+        { id: 'n2', name: 'SG Node 2', rawUri: 'vless://2' },
+        { id: 'n3', name: 'US Node 3', rawUri: 'vless://1' },
+        { id: 'g1', name: 'grp', rawUri: 'pgroup://g1', pg: { type: 'random', source: '', filter: '' } },
+      ] },
+      Sub: { nodes: [
+        { id: 'n4', name: 'US Node 4', rawUri: 'vless://4' },
+        { id: 'n5', address: 'jp.example.com', rawUri: 'vless://5' },
+      ] },
+    };
+    const groups = [
+      { type: 'random', category: '', filter: '' },
+      { type: 'roundRobin', category: 'Manual', filter: 'US' },
+      { type: 'leastPing', category: 'Sub', filter: ' us ' },
+      { type: 'leastLoad', category: 'Nope', filter: '' },
+      { type: 'unknown', category: '', filter: 'US', name: 'x' },
+      { category: 'Manual' },
+      { type: 'leastPing', category: '', filter: '[' },
+      { type: 'leastPing', category: '', filter: '  ' },
+      { type: 'random', category: 'Manual', filter: '' },
+    ];
+    fx.policyGroupMeta = [];
+    for (const lang of ['en', 'vi', 'zh-tw', 'ru']) {
+      setMainLang(ctx, lang);
+      for (const g of groups) {
+        setMainProfiles(ctx, profiles);
+        fx.policyGroupMeta.push({
+          lang, profiles, group: g, expected: fn._policyGroupMeta(g),
+        });
+      }
+    }
+    fx.policyGroupMetaCounts = groups.map((g) => {
+      setMainProfiles(ctx, profiles);
+      return fn._policyGroupNodes(g).length;
+    });
+  }
+
+  // ---- M. _shizukuErrorText ------------------------------------------------
+  {
+    const ctx = makeMainCtx();
+    const fn = loadMainExtras(ctx, main, ['_shizukuErrorText']);
+    const codes = [undefined, null, '', 0, 'failed', 'sdk', 'engine_off', 'shizuku_permission',
+      'compat_no_prefer', 'SDK', 'sdk-1', 'sdk_2', 123, true, 'bogus', 'shizuku_not_installed'];
+    const details = [undefined, null, '', 'detail text', 5, 0, true, 'a b'];
+    fx.shizukuError = [];
+    for (const lang of ['en', 'vi', 'zh-tw', 'ru']) {
+      setMainLang(ctx, lang);
+      for (const code of codes) {
+        for (const detail of details) {
+          if (code !== 'sdk' && detail !== undefined && detail !== 'detail text' && detail !== null) continue;
+          if (code === 'sdk' && detail === null) continue;
+          fx.shizukuError.push({
+            lang, code: code === undefined ? null : code, codeUndefined: code === undefined,
+            detail: detail === undefined ? null : detail, detailUndefined: detail === undefined,
+            expected: fn._shizukuErrorText(code, detail),
+          });
+        }
+      }
+    }
+  }
+
+  // ---- N. log helpers / escapeHtml / about URL checks ---------------------
+  {
+    const ctx = makeMainCtx();
+    const fn = loadMainExtras(ctx, main, ['_logClassifyLine', '_logSlideOffset', 'escapeHtml', 'shQuote']);
+    fx.logClassify = [
+      '2024 ERROR boom', 'errors here', 'x_warning y', 'warning: slow', '[debug] x',
+      'accepted tcp:1.2.3.4:443', 'rejected', '错误error', '错误 error', 'started', '',
+      'DEBUG', 'Error: fail', 'ACCEPTED', 'accepted2 rejected?', 'debugging', 'warnings',
+    ].map((input) => ({ input, expected: fn._logClassifyLine(input) }));
+
+    const slideInputs = [
+      [['a', 'b', 'c'], ['b', 'c', 'd']],
+      [['a', 'b'], ['a', 'b']],
+      [['a', 'b'], ['c', 'd']],
+      [['a'], ['a', 'b']],
+      [[], ['a']],
+      [[], []],
+      [['x', 'y', 'z'], ['y', 'z']],
+      [['x', 'y', 'z'], ['z', 'w']],
+      [['a', 'b', 'c', 'd'], ['d']],
+      [['a', 'b', 'c'], []],
+      [['same'], ['same', 'same']],
+      [['a', 'b', 'a', 'b'], ['a', 'b', 'c']],
+    ];
+    fx.logSlide = slideInputs.map(([oldL, newL]) => ({ old: oldL, new: newL, expected: fn._logSlideOffset(oldL, newL) }));
+
+    fx.escapeHtml = ['', 'plain', '<b>&"x"</b>', '&amp;', "a'b", '`tick`', 'line\nbreak', '<script>'].map((input) => ({ input, expected: fn.escapeHtml(input) }));
+
+    const aboutCheck = (url) => /^https?:\/\/\S+$/i.test(url || '');
+    const extCheck = (url) => /^https?:\/\/[^\s'"]+$/i.test(url);
+    const urls = ['', 'http://a.com', 'https://a.com/x', 'HTTPS://A.COM', 'ftp://a.com', 'http://',
+      'http://a b', 'http://a.com\n', ' https://a.com', 'https://a.com/qu\'ote', 'https://a.com/q"uote',
+      'https://a.com/path?x=1&y=2', 'https://例子.example/路径'];
+    fx.aboutUrl = {
+      valid: urls.map((url) => ({ url, about: aboutCheck(url), external: extCheck(url) })),
+      links: cloneJson(vm.runInContext('ABOUT_LINKS', ctx)),
+    };
+
+    const shq = fn.shQuote;
+    const tailRef = (v) => {
+      const tailLines = (v || 200);
+      return String(Math.max(1, Math.min(5000, parseInt(tailLines, 10) || 200)));
+    };
+    const countRef = (total, filter, visible) => `${total} lines${filter !== 'all' ? ` (${visible} shown)` : ''}`;
+    const fontRef = (cur, delta) => String(Math.min(24, Math.max(8, cur + delta)));
+    const readRef = (nonroot, moddir, logFile, n) => nonroot ? `tail -n ${n} ${shq(logFile)} 2>/dev/null` : `${moddir}/bin/xhuskydg_helper proxy_control log_read ${n}`;
+    const flushRef = (nonroot, moddir, logFile) => nonroot ? `: > ${shq(logFile)}` : `${moddir}/bin/xhuskydg_helper proxy_control log_flush`;
+    fx.logMisc = {
+      tail: ['', 'abc', '0', '12.9', '9999', '-5', ' 200 ', '1'].map((v) => ({ raw: v, expected: tailRef(v) })),
+      count: [[3, 'all', 3], [10, 'error', 2], [0, 'all', 0], [5, 'debug', 0]].map(([a, b, c]) => ({ total: a, filter: b, visible: c, expected: countRef(a, b, c) })),
+      font: [[12, 1], [24, 1], [8, -1], [23, 5], [10, -5], [12, 0]].map(([c, d]) => ({ cur: c, delta: d, expected: fontRef(c, d) })),
+      read: [[false, '/m', '/s/logs/xray.log', 50], [true, '/m', "/a b/xray.log", 200], [false, '/mod', "/x'y.log", 1]]
+        .map(([nr, md, lf, n]) => ({ nonRoot: nr, moddir: md, logFile: lf, n, expected: readRef(nr, md, lf, n) })),
+      flush: [[false, '/m', '/s/logs/xray.log'], [true, '/m', "/a b/xray.log"]]
+        .map(([nr, md, lf]) => ({ nonRoot: nr, moddir: md, logFile: lf, expected: flushRef(nr, md, lf) })),
+    };
+  }
+
+  writeFixture('main_logic.json', fx);
+}
+
 buildI18nFixtures();
 buildUpdatecheckFixtures();
 buildExportlogsFixtures();
@@ -2327,4 +3224,5 @@ buildRemoteShimFixtures();
 await buildRemoteOverrideFixtures();
 buildRemotewebuiFixtures();
 buildRemoteLoginFixtures();
+buildMainLogicFixtures();
 console.log('webui-oracle: done');
