@@ -356,7 +356,9 @@ pub fn assemble_apk(
         let mut entry = archive
             .by_index(i)
             .map_err(|e| format!("cannot read APK entry #{i}: {e}"))?;
-        let name = entry.name().to_string();
+        // aapt2 on Windows can emit asset entries with `\` separators
+        // (`assets/webroot\index.html`); the Android AssetManager needs `/`.
+        let name = entry.name().replace('\\', "/");
         let method = match entry.compression() {
             zip::CompressionMethod::Stored => EntryCompression::Stored,
             _ => EntryCompression::Deflated,
@@ -667,6 +669,11 @@ mod tests {
             writer.write_all(b"ARSCDATA").unwrap();
             writer.start_file("res/raw/keep.txt", deflated).unwrap();
             writer.write_all(b"keep me").unwrap();
+            // Windows aapt2 emits asset paths with backslashes.
+            writer
+                .start_file("assets/webroot\\index.html", deflated)
+                .unwrap();
+            writer.write_all(b"<html>").unwrap();
             writer.finish().unwrap();
         }
         let dex = dir.path().join("classes.dex");
@@ -687,9 +694,11 @@ mod tests {
             },
         ];
         let names = assemble_apk(&base, &out, &additions).unwrap();
-        assert_eq!(names.len(), 5);
+        assert_eq!(names.len(), 6);
+        assert!(names.iter().all(|n| !n.contains('\\')), "{names:?}");
         let entries = read_apk_entries(&out).unwrap();
         let find = |name: &str| entries.iter().find(|(n, _, _)| n == name).unwrap();
+        assert_eq!(find("assets/webroot/index.html").2, b"<html>");
         assert_eq!(find("resources.arsc").1, EntryCompression::Stored);
         assert_eq!(find("resources.arsc").2, b"ARSCDATA");
         assert_eq!(find("AndroidManifest.xml").2, b"<manifest/>");

@@ -251,87 +251,352 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Spawns `su -c <script>` (root) or `sh -c <script>` with a timeout and
-/// drained pipes. Non-Unix hosts report an error.
+/// Working directory for root-shell script/output capture files (set from
+/// the app cache dir on Android `nativeAttach`; temp dir otherwise).
+static SHELL_DIR: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+/// Sets the directory root shell scripts are staged in (app cache dir).
+pub fn set_shell_dir(dir: &str) {
+    if dir.is_empty() {
+        return;
+    }
+    let p = std::path::PathBuf::from(dir);
+    let _ = std::fs::create_dir_all(&p);
+    if let Ok(mut slot) = SHELL_DIR.lock() {
+        *slot = Some(p);
+    }
+}
+
+#[cfg(unix)]
+pub(crate) fn shell_dir() -> std::path::PathBuf {
+    if let Ok(slot) = SHELL_DIR.lock() {
+        if let Some(p) = slot.as_ref() {
+            return p.clone();
+        }
+    }
+    let fallback = std::env::temp_dir();
+    let _ = std::fs::create_dir_all(&fallback);
+    fallback
+}
+
+/// Spawns `su` (root) or `sh -c <script>` (non-root) with a timeout and
+/// drained pipes. On Android/Unix root scripts are sent to a small pool of
+/// long-lived `su` shells (up to 3, like `RootShell.java`), so the root
+/// manager sees a handful of grants instead of one per command; each script
+/// still runs as `sh <file> </dev/null >out 2>err` so daemons cannot hold the
+/// shared shell pipes. Non-Unix hosts report an error.
 pub fn run_shell_script(script: &str, timeout_ms: u64, root: bool) -> ExecResult {
     #[cfg(unix)]
     {
-        use std::io::Read;
-        use std::process::{Command, Stdio};
-        use std::time::{Duration, Instant};
-
-        let mut cmd = if root {
-            let mut c = Command::new("su");
-            c.arg("-c").arg(script);
-            c
-        } else {
-            let mut c = Command::new("sh");
-            c.arg("-c").arg(script);
-            c
-        };
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = match cmd.spawn() {
-            Ok(c) => c,
-            Err(e) => {
-                return ExecResult::new(
-                    1,
-                    "",
-                    format!("cannot start {}: {e}", if root { "su" } else { "sh" }),
-                )
+        if root {
+            if let Some(r) = root_shell_pool::run(script, timeout_ms) {
+                return r;
             }
-        };
-        let mut out_pipe = child.stdout.take();
-        let mut err_pipe = child.stderr.take();
-        let out_thread = std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(p) = out_pipe.as_mut() {
-                let _ = p.read_to_end(&mut buf);
-            }
-            buf
-        });
-        let err_thread = std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(p) = err_pipe.as_mut() {
-                let _ = p.read_to_end(&mut buf);
-            }
-            buf
-        });
-        let start = Instant::now();
-        let mut timed_out = false;
-        let code = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status.code().unwrap_or(1),
-                Ok(None) => {
-                    if timeout_ms > 0 && start.elapsed() >= Duration::from_millis(timeout_ms) {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        timed_out = true;
-                        break 124;
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(e) => {
-                    let _ = child.kill();
-                    return ExecResult::new(1, "", format!("wait failed: {e}"));
-                }
-            }
-        };
-        let out = String::from_utf8_lossy(&out_thread.join().unwrap_or_default()).into_owned();
-        let mut err = String::from_utf8_lossy(&err_thread.join().unwrap_or_default()).into_owned();
-        if timed_out {
-            if !err.is_empty() && !err.ends_with('\n') {
-                err.push('\n');
-            }
-            err.push_str("timeout");
+            // Root manager has no usable shell: one-shot `su -c` fallback.
+            return run_one_shot(true, script, timeout_ms);
         }
-        ExecResult::new(code, out, err)
+        run_one_shot(false, script, timeout_ms)
     }
     #[cfg(not(unix))]
     {
         let _ = (script, timeout_ms, root);
         ExecResult::new(1, "", "shell scripts are only supported on Unix/Android")
+    }
+}
+
+#[cfg(unix)]
+fn run_one_shot(root: bool, script: &str, timeout_ms: u64) -> ExecResult {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let mut cmd = if root {
+        let mut c = Command::new("su");
+        c.arg("-c").arg(script);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.arg("-c").arg(script);
+        c
+    };
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return ExecResult::new(
+                1,
+                "",
+                format!("cannot start {}: {e}", if root { "su" } else { "sh" }),
+            )
+        }
+    };
+    let mut out_pipe = child.stdout.take();
+    let mut err_pipe = child.stderr.take();
+    let out_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(p) = out_pipe.as_mut() {
+            let _ = p.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(p) = err_pipe.as_mut() {
+            let _ = p.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let start = Instant::now();
+    let mut timed_out = false;
+    let code = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code().unwrap_or(1),
+            Ok(None) => {
+                if timeout_ms > 0 && start.elapsed() >= Duration::from_millis(timeout_ms) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    timed_out = true;
+                    break 124;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                return ExecResult::new(1, "", format!("wait failed: {e}"));
+            }
+        }
+    };
+    let out = String::from_utf8_lossy(&out_thread.join().unwrap_or_default()).into_owned();
+    let mut err = String::from_utf8_lossy(&err_thread.join().unwrap_or_default()).into_owned();
+    if timed_out {
+        if !err.is_empty() && !err.ends_with('\n') {
+            err.push('\n');
+        }
+        err.push_str("timeout");
+    }
+    ExecResult::new(code, out, err)
+}
+
+/// Pool of long-lived `su` shells (`RootShell.java` MAX_SHELLS = 3). Every
+/// command writes its script to a unique file in [`shell_dir`], runs
+/// `sh <file> </dev/null >out 2>err; echo <marker> $?` and waits for the
+/// marker line on the shell's stdout. A timed-out shell is killed and removed
+/// from the pool.
+#[cfg(unix)]
+mod root_shell_pool {
+    use super::{shell_dir, ExecResult};
+    use crate::shell_quote::sq;
+    use std::collections::VecDeque;
+    use std::io::{BufRead, BufReader, Write};
+    use std::path::PathBuf;
+    use std::process::{Child, ChildStdin, Command, Stdio};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{mpsc, Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    const MAX_SHELLS: usize = 3;
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+
+    struct Shell {
+        child: Child,
+        stdin: ChildStdin,
+        rx: mpsc::Receiver<String>,
+    }
+
+    struct Pool {
+        idle: VecDeque<Shell>,
+        open: usize,
+    }
+
+    fn pool() -> &'static Mutex<Pool> {
+        static POOL: OnceLock<Mutex<Pool>> = OnceLock::new();
+        POOL.get_or_init(|| {
+            Mutex::new(Pool {
+                idle: VecDeque::new(),
+                open: 0,
+            })
+        })
+    }
+
+    fn spawn_shell() -> Option<Shell> {
+        let mut child = Command::new("su")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let stdin = child.stdin.take()?;
+        let stdout = child.stdout.take()?;
+        let (tx, rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("mv2r-su-out".into())
+            .spawn(move || {
+                let reader = BufReader::new(stdout);
+                for line in reader.lines() {
+                    match line {
+                        Ok(l) => {
+                            if tx.send(l).is_err() {
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+            })
+            .ok()?;
+        let mut sh = Shell { child, stdin, rx };
+        // Root probe: the shell must answer with uid 0.
+        match run_on(&mut sh, "id -u", 15_000) {
+            Ok(r) if r.code == 0 && r.out.trim() == "0" => Some(sh),
+            _ => {
+                let _ = sh.child.kill();
+                let _ = sh.child.wait();
+                None
+            }
+        }
+    }
+
+    fn run_on(sh: &mut Shell, script: &str, timeout_ms: u64) -> Result<ExecResult, String> {
+        let dir = shell_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let seq = SEQ.fetch_add(1, Ordering::SeqCst);
+        let base = format!("su{}_{}", std::process::id(), seq);
+        let script_file: PathBuf = dir.join(format!("{base}.sh"));
+        let out_file: PathBuf = dir.join(format!("{base}.out"));
+        let err_file: PathBuf = dir.join(format!("{base}.err"));
+        std::fs::write(&script_file, format!("{script}\n"))
+            .map_err(|e| format!("cannot write script: {e}"))?;
+        let _ = std::fs::File::create(&out_file);
+        let _ = std::fs::File::create(&err_file);
+        let marker = format!("__MV2R_DONE_{}_{}__", std::process::id(), seq);
+        let cmd = format!(
+            "sh {} </dev/null >{} 2>{}; echo {} $?\n",
+            sq(&script_file.to_string_lossy()),
+            sq(&out_file.to_string_lossy()),
+            sq(&err_file.to_string_lossy()),
+            marker
+        );
+        let write_res = sh
+            .stdin
+            .write_all(cmd.as_bytes())
+            .and_then(|_| sh.stdin.flush());
+        if let Err(e) = write_res {
+            cleanup(&script_file, &out_file, &err_file);
+            return Err(format!("root shell write failed: {e}"));
+        }
+        let start = Instant::now();
+        let code = loop {
+            let wait = if timeout_ms == 0 {
+                Duration::from_secs(3600)
+            } else {
+                let elapsed = start.elapsed();
+                let limit = Duration::from_millis(timeout_ms);
+                if elapsed >= limit {
+                    cleanup(&script_file, &out_file, &err_file);
+                    return Err("timeout".to_string());
+                }
+                limit - elapsed
+            };
+            match sh.rx.recv_timeout(wait) {
+                Ok(line) => {
+                    if let Some(rest) = line.strip_prefix(&marker) {
+                        let code = rest.trim().parse::<i32>().unwrap_or(1);
+                        break code;
+                    }
+                    // Stray output on the shell's own stdout (not our files).
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    cleanup(&script_file, &out_file, &err_file);
+                    return Err("timeout".to_string());
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    cleanup(&script_file, &out_file, &err_file);
+                    return Err("root shell died".to_string());
+                }
+            }
+        };
+        let out = std::fs::read_to_string(&out_file).unwrap_or_default();
+        let err = std::fs::read_to_string(&err_file).unwrap_or_default();
+        cleanup(&script_file, &out_file, &err_file);
+        Ok(ExecResult::new(code, out, err))
+    }
+
+    fn cleanup(script: &PathBuf, out: &PathBuf, err: &PathBuf) {
+        let _ = std::fs::remove_file(script);
+        let _ = std::fs::remove_file(out);
+        let _ = std::fs::remove_file(err);
+    }
+
+    fn acquire() -> Option<Shell> {
+        loop {
+            let mut p = pool().lock().unwrap_or_else(|e| e.into_inner());
+            while let Some(mut s) = p.idle.pop_front() {
+                match s.child.try_wait() {
+                    Ok(None) => return Some(s),
+                    _ => {
+                        p.open = p.open.saturating_sub(1);
+                        let _ = s.child.kill();
+                        let _ = s.child.wait();
+                    }
+                }
+            }
+            if p.open < MAX_SHELLS {
+                p.open += 1;
+                drop(p);
+                match spawn_shell() {
+                    Some(s) => return Some(s),
+                    None => {
+                        let mut p = pool().lock().unwrap_or_else(|e| e.into_inner());
+                        p.open = p.open.saturating_sub(1);
+                        return None;
+                    }
+                }
+            }
+            drop(p);
+            // All slots busy: wait briefly and retry (another thread finishes).
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn release(shell: Option<Shell>, healthy: bool) {
+        let mut p = pool().lock().unwrap_or_else(|e| e.into_inner());
+        match shell {
+            Some(mut s) => {
+                let alive = healthy && matches!(s.child.try_wait(), Ok(None));
+                if alive {
+                    p.idle.push_front(s);
+                } else {
+                    let _ = s.child.kill();
+                    let _ = s.child.wait();
+                    p.open = p.open.saturating_sub(1);
+                }
+            }
+            None => {
+                p.open = p.open.saturating_sub(1);
+            }
+        }
+    }
+
+    /// Runs a root script through the pool. `None` = no root shell available
+    /// (caller falls back to one-shot `su -c`).
+    pub fn run(script: &str, timeout_ms: u64) -> Option<ExecResult> {
+        let mut shell = acquire()?;
+        match run_on(&mut shell, script, timeout_ms) {
+            Ok(r) => {
+                release(Some(shell), true);
+                Some(r)
+            }
+            Err(e) => {
+                release(Some(shell), false);
+                if e == "timeout" {
+                    Some(ExecResult::new(124, "", "timeout"))
+                } else {
+                    None
+                }
+            }
+        }
     }
 }
 
@@ -840,14 +1105,16 @@ impl<'a> BridgeHost for AndroidBridgeHost<'a> {
         }
     }
     fn set_notification_node(&mut self, node_name: Option<&str>) {
-        let _ = self
-            .ops
-            .call("notif.setNode", &json!({"name": node_name.unwrap_or("")}));
+        let name = crate::proxy_notifier::sanitize_node(node_name);
+        let _ = self.ops.call("notif.setNode", &json!({"name": name}));
     }
     fn update_vpn_node(&mut self) {
         let _ = self.ops.call("notif.updateVpnNode", &json!({}));
     }
     fn show_root_notification(&mut self, running: bool) {
+        // ProxyNotifier.showRoot: the shim reposts/cancels the ongoing
+        // notification with content built by `notifContent`; `running` is kept
+        // in the action for the root meter state.
         self.ops
             .action(json!({"op": "notifyRoot", "running": running}));
     }
@@ -1119,7 +1386,9 @@ impl<'a> VpnHost for AndroidVpnHost<'a> {
         call_bool(self.ops, "activity.present", json!({}))
     }
     fn await_permission(&mut self) -> bool {
-        self.ops.action(json!({"op": "requestVpnPermission"}));
+        // The platform op shows the VpnService consent dialog on the UI thread
+        // and blocks this worker thread until the user answers (up to 120 s),
+        // like VpnController.awaitPermission; no queued action is needed.
         call_bool(self.ops, "vpn.await_permission", json!({}))
     }
     fn start_vpn_service(&mut self) -> Result<(), String> {
@@ -2091,6 +2360,9 @@ pub(crate) mod test_support {
         pub actions: Vec<Value>,
         pub calls: Vec<(String, Value)>,
         pub grants: Vec<String>,
+        /// When non-empty, `prefs.*` ops are served from this in-memory map
+        /// (`"<name>:<key>" -> value`) instead of `responses`.
+        pub prefs: HashMap<String, String>,
     }
 
     impl FakeOps {
@@ -2124,6 +2396,10 @@ pub(crate) mod test_support {
         pub fn called(&self, op: &str) -> bool {
             self.calls.iter().any(|(o, _)| o == op)
         }
+        pub fn with_prefs(mut self, prefs: HashMap<String, String>) -> Self {
+            self.prefs = prefs;
+            self
+        }
     }
 
     impl PlatformOps for FakeOps {
@@ -2144,6 +2420,37 @@ pub(crate) mod test_support {
         }
         fn call(&mut self, op: &str, args: &Value) -> Value {
             self.calls.push((op.to_string(), args.clone()));
+            if !self.prefs.is_empty() && op.starts_with("prefs.") {
+                let name = org_json::opt_str(args, "name");
+                let key = org_json::opt_str(args, "key");
+                let full = format!("{name}:{key}");
+                return match op {
+                    "prefs.get" => self
+                        .prefs
+                        .get(&full)
+                        .map(|s| Value::String(s.clone()))
+                        .unwrap_or(Value::Null),
+                    "prefs.put" => {
+                        self.prefs.insert(full, org_json::opt_str(args, "value"));
+                        Value::Null
+                    }
+                    "prefs.remove" => {
+                        self.prefs.remove(&full);
+                        Value::Null
+                    }
+                    "prefs.all" => {
+                        let mut m = Map::new();
+                        let prefix = format!("{name}:");
+                        for (k, v) in &self.prefs {
+                            if let Some(rest) = k.strip_prefix(&prefix) {
+                                m.insert(rest.to_string(), Value::String(v.clone()));
+                            }
+                        }
+                        Value::String(org_json::to_string(&Value::Object(m)))
+                    }
+                    _ => Value::Null,
+                };
+            }
             self.responses
                 .get(op)
                 .cloned()
@@ -2337,7 +2644,8 @@ mod tests {
         let r = state.vpn_ctl.start(&mut host);
         assert_eq!(r.code, 1);
         assert_eq!(r.err, "cannot start the VPN service: background");
-        assert!(ops
+        assert!(ops.called("vpn.await_permission"));
+        assert!(!ops
             .actions
             .iter()
             .any(|a| a["op"] == "requestVpnPermission"));

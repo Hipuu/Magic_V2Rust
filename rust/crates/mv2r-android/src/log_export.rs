@@ -654,6 +654,208 @@ pub fn downloads_display_path(zip_name: &str) -> String {
     format!("Download/{SAVE_DIR}/{zip_name}")
 }
 
+/// Local `SimpleDateFormat("yyyyMMdd_HHmmss")` stamp of the export zip name.
+pub fn stamp(ms: i64, offset_minutes: i32) -> String {
+    let local = ms + i64::from(offset_minutes) * 60_000;
+    let secs = local.div_euclid(1000);
+    let days = secs.div_euclid(86_400);
+    let tod = secs.rem_euclid(86_400);
+    let (y, mo, d) = days_to_civil(days);
+    let h = tod / 3600;
+    let mi = (tod % 3600) / 60;
+    let s = tod % 60;
+    format!("{y:04}{mo:02}{d:02}_{h:02}{mi:02}{s:02}")
+}
+
+fn device_str(v: &Value, key: &str) -> String {
+    org_json::opt_string(v, key, "")
+}
+
+/// `LogExporter.deviceInfo`: full text from the `device.info` platform JSON
+/// (Build fields, RAM, screen, locale, app/WebView), the filtered `getprop`
+/// map, the runtime script output and the export time.
+#[allow(clippy::too_many_arguments)]
+pub fn device_info_text(
+    device: &Value,
+    props: &BTreeMap<String, String>,
+    runtime_out: &str,
+    now_ms: i64,
+    tz_offset_minutes: i32,
+    tz_id: &str,
+    non_root: bool,
+) -> String {
+    let mut sb = String::new();
+    sb.push_str("Magic V2Ray - device info\n");
+    sb.push_str(&format!(
+        "Generated: {} ({})\n\n",
+        format_timestamp(now_ms, tz_offset_minutes),
+        tz_id
+    ));
+
+    let manufacturer = device_str(device, "manufacturer");
+    let model = device_str(device, "model");
+    let full_name = device_full_name(props, &manufacturer, &model);
+    sb.push_str("== Device ==\n");
+    append_line(&mut sb, "Device (full name)", Some(&full_name));
+    append_line(&mut sb, "Manufacturer", Some(&manufacturer));
+    append_line(&mut sb, "Brand", Some(&device_str(device, "brand")));
+    append_line(&mut sb, "Model", Some(&model));
+    append_line(
+        &mut sb,
+        "Device codename",
+        Some(&device_str(device, "device")),
+    );
+    append_line(&mut sb, "Product", Some(&device_str(device, "product")));
+    let hw_board = format!(
+        "{} / {}",
+        device_str(device, "hardware"),
+        device_str(device, "board")
+    );
+    append_line(&mut sb, "Hardware / board", Some(&hw_board));
+    let soc = format!(
+        "{} {} (platform {})",
+        first_non_empty(props, &["ro.soc.manufacturer"]),
+        first_non_empty(props, &["ro.soc.model"]),
+        first_non_empty(props, &["ro.board.platform"])
+    );
+    append_line(&mut sb, "SoC", Some(&soc));
+    let abis = match device.get("supportedAbis") {
+        Some(Value::Array(a)) => {
+            let items: Vec<String> = a
+                .iter()
+                .map(|x| x.as_str().unwrap_or("").to_string())
+                .collect();
+            format!("[{}]", items.join(", "))
+        }
+        Some(Value::String(s)) => s.clone(),
+        _ => device_str(device, "supportedAbis"),
+    };
+    append_line(&mut sb, "CPU ABIs", Some(&abis));
+    if org_json::opt_bool(device, "hasRam", false) {
+        let low = if org_json::opt_bool(device, "lowMemory", false) {
+            " (LOW MEMORY)"
+        } else {
+            ""
+        };
+        let ram = format!(
+            "{} MB total, {} MB available{}",
+            org_json::opt_long(device, "ramTotalMb", 0),
+            org_json::opt_long(device, "ramAvailMb", 0),
+            low
+        );
+        append_line(&mut sb, "RAM", Some(&ram));
+    }
+    append_line(&mut sb, "Screen", Some(&device_str(device, "screen")));
+    let locale_tz = format!(
+        "{} / {}",
+        device_str(device, "locale"),
+        if tz_id.is_empty() {
+            device_str(device, "timeZone")
+        } else {
+            tz_id.to_string()
+        }
+    );
+    append_line(&mut sb, "Locale / time zone", Some(&locale_tz));
+
+    sb.push_str("\n== Android ==\n");
+    let codename = device_str(device, "codename");
+    let codename_part = if codename == "REL" || codename.is_empty() {
+        String::new()
+    } else {
+        format!(", {codename}")
+    };
+    let version = format!(
+        "{} (SDK {}{})",
+        device_str(device, "release"),
+        org_json::opt_long(device, "sdkInt", 0),
+        codename_part
+    );
+    append_line(&mut sb, "Version", Some(&version));
+    append_line(
+        &mut sb,
+        "Security patch",
+        Some(&device_str(device, "securityPatch")),
+    );
+    let build_id_display = format!(
+        "{} / {}",
+        device_str(device, "buildId"),
+        device_str(device, "display")
+    );
+    append_line(&mut sb, "Build ID / display", Some(&build_id_display));
+    append_line(
+        &mut sb,
+        "Incremental",
+        Some(&device_str(device, "incremental")),
+    );
+    append_line(
+        &mut sb,
+        "Fingerprint",
+        Some(&device_str(device, "fingerprint")),
+    );
+    let type_tags = format!(
+        "{} / {}",
+        device_str(device, "buildType"),
+        device_str(device, "tags")
+    );
+    append_line(&mut sb, "Build type / tags", Some(&type_tags));
+    append_line(
+        &mut sb,
+        "Kernel (java)",
+        Some(&device_str(device, "kernelVersion")),
+    );
+    for k in [
+        "ro.miui.ui.version.name",
+        "ro.mi.os.version.name",
+        "ro.build.version.oplusrom",
+        "ro.build.version.emui",
+        "ro.build.version.opporom",
+        "ro.vivo.os.version",
+        "ro.build.version.oneui",
+    ] {
+        if let Some(v) = props.get(k) {
+            if !v.is_empty() {
+                append_line(&mut sb, k, Some(v));
+            }
+        }
+    }
+
+    sb.push_str("\n== App ==\n");
+    let package = device_str(device, "packageName");
+    if org_json::opt_bool(device, "hasPackageInfo", false) {
+        append_line(&mut sb, "Package", Some(&package));
+        let ver = format!(
+            "{} ({})",
+            device_str(device, "versionName"),
+            org_json::opt_long(device, "versionCode", 0)
+        );
+        append_line(&mut sb, "Version", Some(&ver));
+        append_line(&mut sb, "Installer", Some(&device_str(device, "installer")));
+    } else {
+        append_line(&mut sb, "Package", Some(&package));
+    }
+    let webview = device_str(device, "webview");
+    if !webview.is_empty() {
+        append_line(&mut sb, "WebView", Some(&webview));
+    }
+    append_line(
+        &mut sb,
+        "Run mode",
+        Some(if non_root {
+            "Non-root (VpnService)"
+        } else {
+            "Root (iptables / policy routing)"
+        }),
+    );
+
+    sb.push('\n');
+    sb.push_str(runtime_out);
+    sb.push_str("\n\n== Properties ==\n");
+    for (k, v) in props {
+        sb.push_str(&format!("[{k}]: [{v}]\n"));
+    }
+    sb
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1071,5 +1273,52 @@ foo\n"
             config_json_cat_script("/d/config.v3.json"),
             "if [ -f '/d/config.v3.json' ]; then cat '/d/config.v3.json'; else echo '(file not found: /d/config.v3.json)'; fi"
         );
+    }
+
+    #[test]
+    fn stamp_and_device_info_text_match_log_exporter() {
+        assert_eq!(stamp(0, 0), "19700101_000000");
+        assert_eq!(stamp(0, 420), "19700101_070000");
+        let mut props = BTreeMap::new();
+        props.insert("ro.product.marketname".to_string(), "Pixel 9".to_string());
+        props.insert("ro.soc.model".to_string(), "Tensor".to_string());
+        props.insert("ro.miui.ui.version.name".to_string(), "V816".to_string());
+        let device = json!({
+            "manufacturer": "Google", "brand": "google", "model": "Pixel",
+            "device": "tokay", "product": "tokay", "hardware": "tensor",
+            "board": "tokay", "supportedAbis": ["arm64-v8a", "armeabi-v7a"],
+            "hasRam": true, "ramTotalMb": 8192, "ramAvailMb": 4096, "lowMemory": false,
+            "screen": "1080x2400 @420dpi", "locale": "en-US", "timeZone": "UTC",
+            "sdkInt": 34, "release": "14", "codename": "REL", "securityPatch": "2024-01-05",
+            "buildId": "AP1A", "display": "AP1A.240105", "incremental": "123",
+            "fingerprint": "google/tokay/tokay:14/AP1A", "buildType": "user", "tags": "release-keys",
+            "kernelVersion": "5.15.1", "packageName": "com.huskydg.magicv2ray",
+            "hasPackageInfo": true, "versionName": "v7.1.6", "versionCode": 251,
+            "installer": "com.android.vending", "webview": "com.google.android.webview 120.0"
+        });
+        let out = device_info_text(
+            &device,
+            &props,
+            "== Runtime ==\nid: uid=1\n",
+            0,
+            0,
+            "UTC",
+            true,
+        );
+        let line = |k: &str, v: &str| format!("{:<22} {}\n", format!("{k}:"), v.trim());
+        assert!(out.starts_with("Magic V2Ray - device info\nGenerated: 1970-01-01 00:00:00 +0000 (UTC)\n\n== Device ==\n"));
+        assert!(out.contains(&line("Device (full name)", "Pixel 9 / Google Pixel")));
+        assert!(out.contains(&line("Hardware / board", "tensor / tokay")));
+        assert!(out.contains(&line("SoC", "Tensor (platform )")));
+        assert!(out.contains(&line("CPU ABIs", "[arm64-v8a, armeabi-v7a]")));
+        assert!(out.contains(&line("RAM", "8192 MB total, 4096 MB available")));
+        assert!(out.contains(&line("Version", "14 (SDK 34)")));
+        assert!(out.contains(&line("ro.miui.ui.version.name", "V816")));
+        assert!(out.contains(&line("Version", "v7.1.6 (251)")));
+        assert!(out.contains(&line("Installer", "com.android.vending")));
+        assert!(out.contains(&line("WebView", "com.google.android.webview 120.0")));
+        assert!(out.contains(&line("Run mode", "Non-root (VpnService)")));
+        assert!(out.contains("== Runtime ==\nid: uid=1\n"));
+        assert!(out.ends_with("== Properties ==\n[ro.miui.ui.version.name]: [V816]\n[ro.product.marketname]: [Pixel 9]\n[ro.soc.model]: [Tensor]\n"));
     }
 }

@@ -216,26 +216,31 @@ decision because the original relies on a non-Rust third-party binary.
 
 ## 5. Android app (U10–U15, `mv2r-android`)
 
-- [~] Android JNI bridge + generated Java shim: `jni_bridge` exports 64 `NativeBridge`
+- [~] Android JNI bridge + generated Java shim: `jni_bridge` exports 71 `NativeBridge`
       natives (all `catch_unwind`-guarded); `android_jni::Engine` composes the pure modules;
-      `android_host` implements the host traits over `PlatformOps`. Generated 21-class shim
-      (`xtask/src/android/shim.rs`, `rust/android/shim/**`) is real framework glue:
-      `MainActivity` WebView + asset interception + welcome screen + `KsuJs` JS interface +
-      `NativeBridge` runner, `MagicVpnService` real `VpnService.Builder` tun from the Rust
-      plan, providers/receivers/tile/AIDL services forward to JNI. Batch 3 additions:
-      real HTTP(S)/SOCKS5 client + updater/ApkInstaller flow (`http_client`, `update_runtime`;
-      `http.request`/`http.download`/`update.check` executed in Rust; PackageInstaller
-      session ops, SAF pickers, shortcut pinning, notifications); real Remote WebUI server
-      started from Rust on a background Tokio runtime (`remote_runtime`, `RemoteWebMain` in
-      `app_process`, APK asset source); external API `nodes.list/active` from real profiles/
-      active config, prompt approve/deny/trust actions, node access grants, staged-asset
-      install/discard (`external_assets`); honest `hotspot.info`/Shizuku state and hotspot
-      start/stop runs via adapters. 334 mv2r-android + 44 xtask tests, clippy + Linux-Android
-      checks clean. Remaining: Shizuku binder/UserService, libadb pairing protocol,
-      NsdManager/tethering reflection (hotspot TUN fd still null), live notification text,
-      applog persistence, full LogExporter collection, HTTP via webpki roots without
-      VpnService.protect, root `app_process` apps/icon fallbacks, xray/helper start hand-off
-      in `MagicVpnService`, root-shell pooling; no device/emulator run yet.
+      `android_host` implements the host traits over `PlatformOps`. Generated 25-class shim
+      (`xtask/src/android/shim.rs`, `rust/android/shim/**`): `MainActivity` WebView + asset
+      interception + welcome screen + `KsuJs`, `NativeBridge` runner, `MagicVpnService`,
+      `ProxyNotifier`, `TrafficMeter`, `UidLookupServer`, `SystemDnsServer`, providers/
+      receivers/tile/AIDL services, `RemoteWebMain`/`RemoteWebService`. Batch 3: real
+      HTTP(S)/SOCKS5 client (`http_client`, now loading Android system CA store with webpki
+      fallback), updater/ApkInstaller flow (`update_runtime`, PackageInstaller ops, SAF
+      pickers, shortcut pinning), real Remote WebUI server (`remote_runtime`, Tokio runtime),
+      external API `nodes.list/active` from real profiles/active config, prompt approve/trust/
+      deny, node-access grants, staged-asset install/discard (`external_assets`). Batch 4:
+      `vpn_runtime` + `MagicVpnService` full start hand-off (tun from Rust plan, UidLookup +
+      SystemDns servers, helper `vpnrun` with tun/DNS fds over LocalServerSocket/SCM_RIGHTS,
+      xray log pump/trim, exit watch, reload, foreground notification, network switch
+      debounce, suspend/resume, revoke cleanup; non-root env config transform, settings/
+      active-config/override resolution, asset copies, root control scripts);
+      `proxy_notifier` live notification titles/texts/traffic; `external_app_log` prefs
+      ops (`applog.*`); `log_export_host` full collection/redaction/ZIP (`logsBuildZip`);
+      `ui.palette` dynamic colors; root `app_process` apps/icon via system Context; root
+      shell pooling (3 persistent `su` shells); `hotspot.info`/Shizuku reflective state with
+      honest failures. 353 mv2r-android + 53 xtask tests, clippy + Linux-Android checks
+      clean. Remaining: Shizuku API/UserService binding, libadb pairing protocol,
+      NsdManager/tethering reflection (hotspot TUN fd still null), root-mode engine start
+      CLI mismatch (below), device pass of root mode.
 - [ ] `MainActivity` full UI: welcome/setup screens, Terms, native UI screens (ADB pair,
       external prompt/access actions, theme/insets) — current shim shows a WebView with the
       asset-loaded webroot; prompt screens are minimal info + Close.
@@ -247,11 +252,15 @@ decision because the original relies on a non-Rust third-party binary.
       probe/install scripts (`module_installer`), `AlwaysOn` state/toggle rules,
       `OomGuard` watchdog, `AppPrefs`/`RunMode`/`Terms` ported with tests; Android
       file/process glue open.
-- [~] Non-root VPN: `NonRootEnv`, `VpnSettings` snapshot parser, `TunPlan` (addresses, routes,
+- [x] Non-root VPN: `NonRootEnv`, `VpnSettings` snapshot parser, `TunPlan` (addresses, routes,
       IPv6 drop, LAN bypass excludes, disallowed apps), network-switch state machine,
-      `onStartCommand` table, `proxy_control` interception (`vpn_plan`), `UidLookupServer`
-      protocol, `TrafficMeter`, `LocalProxy` ported with tests; `MagicVpnService` glue,
-      `CoreTileService`, `ProxyNotifier` open.
+      `onStartCommand` table, `proxy_control` interception (`vpn_plan`), `UidLookupServer`,
+      `TrafficMeter`, `LocalProxy`, `vpn_runtime`, `ProxyNotifier`; generated
+      `MagicVpnService`/`CoreTileService` wired to JNI. **Emulator smoke (android-34 x86_64,
+      2026-12-22):** WebUI WASM rendered the dashboard from the APK; start with a
+      contract-valid config established tun0, wrote `config.nonroot.json`, launched
+      `xray-rust` via `vpnrun`, opened the UID-lookup socket and posted the live
+      notification; stop killed xray and removed tun/notification.
 - [~] External API (API level 1–4): `ExternalSession` core (caller identity/trust/signing
       certs, request validation, overrides whitelist/merge/fingerprint, parking/TTL,
       begin/end/abandon/sweepStale root scripts), `ExternalNodes`, `ExternalAssets` pure
@@ -299,14 +308,23 @@ decision because the original relies on a non-Rust third-party binary.
       tests; artifacts verified with `llvm-readelf` (ELF64, `0x4000` LOAD alignment, only
       libc/libdl/libm).
 - [x] Payload staging in `xtask android` (`payload.rs`): prebuilt `libxray.so`,
-      `libxhuskydg_helper.so`, `libbpf2socks.so` copied into APK `lib/<abi>/` and (with
-      `--module-zip`) `bin/<abi>/{xray,xhuskydg_helper,bpf2socks}`; ELF machine/ABI + digest
-      sanity checks; missing payloads skipped with hints. Signed debug APKs rebuilt with
-      payload: `magic_v2rust-arm64-v8a.apk` ~14.75 MiB, `-x86_64.apk` ~15.62 MiB (apksigner
-      v2+v3 verified), `libmv2r_android.so` + 3 payload libs per ABI.
-- [ ] Functional APK still needs: `MagicVpnService` xray/helper start hand-off, Shizuku/
-      libadb/tethering transports, live notifications/app log, BusyBox replacement for
-      non-root mode, WebUI cut-over to wasm, release signing, and an emulator/device test.
+      `libxhuskydg_helper.so`, `libbpf2socks.so`, `libbusybox.so` copied into APK
+      `lib/<abi>/` and (with `--module-zip`) `bin/<abi>/{xray,xhuskydg_helper,bpf2socks,
+      busybox}`; ELF machine/ABI + digest checks; missing payloads skipped with hints;
+      `--module-zip` geo duplicate fixed; APK entry backslashes from aapt2 normalized to
+      `/` (fixed WebView asset 404 seen on the emulator). Signed debug APK with payload 4/4
+      + WASM WebUI + webroot: x86_64 ~19.4 MiB (arm64 rebuild pending after config fix).
+- [!] **Engine config mismatch found on emulator 2026-12-22 (must fix before real use):**
+      WebUI-generated `config.v3.json` carries `dns.servers[].id`/`purpose` and
+      `inbounds[tun].settings.mtu` that the bundled `xray-rust` parser rejects
+      (`unsupported field ...`), so xray exits on WebUI-generated configs; and `mv2r-helper`
+      launches xray with `run -c stdin: -format json` while `xray-rust` CLI expects
+      `-config/--config` (affects root-mode start too). A hand-written contract-valid
+      config works end-to-end on the emulator. Needs a core/helper/WebUI decision (align
+      generated config schema to the engine, or accept/normalize the fields in the engine
+      / CLI flags in helper).
+- [ ] Functional APK still needs: the config/CLI alignment above, Shizuku/libadb/tethering
+      transports, release signing, root-mode device pass, and a real proxied-traffic test.
 
 ## 6. PC edition (U2, `mv2r-desktop`)
 

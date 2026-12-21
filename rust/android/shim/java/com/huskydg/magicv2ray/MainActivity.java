@@ -111,6 +111,10 @@ public class MainActivity extends Activity {
 
         String plan = NativeBridge.activityOnCreate(savedInstanceState != null, NativeBridge.intentJson(getIntent(), this));
         NativeBridge.executePlan(this, web, plan);
+        try {
+            ProxyNotifier.askPermissionOnce(this);
+        } catch (Throwable ignored) {
+        }
         String mode = getSharedPreferences("run_mode", MODE_PRIVATE).getString("mode", null);
         if (mode == null) {
             showWelcome();
@@ -230,6 +234,7 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == REQ_VPN) {
             NativeBridge.vpnGranted = (resultCode == RESULT_OK);
+            NativeBridge.onVpnPermissionResult();
         } else if (requestCode == REQ_SAVE) {
             finishSave(resultCode == RESULT_OK && data != null ? data.getData() : null);
         } else if (requestCode == REQ_SAVE_ZIP) {
@@ -438,7 +443,13 @@ public class MainActivity extends Activity {
             public void run() {
                 File zip = null;
                 try {
-                    zip = buildLogZip(app, filesJson);
+                    JSONObject res = NativeBridge.parse(NativeBridge.logsBuildZip(filesJson));
+                    if (res == null || !res.optBoolean("ok", false)) {
+                        String msg = res == null ? "log export failed" : res.optString("error", "log export failed");
+                        evalCb(cb, "1,\"\", " + JSONObject.quote(msg));
+                        return;
+                    }
+                    zip = new File(res.optString("path"));
                     String where = saveZipToDownloads(app, zip);
                     if (where == null && m != null) {
                         final File pending = zip;
@@ -474,48 +485,6 @@ public class MainActivity extends Activity {
         } catch (Throwable t) {
             return null;
         }
-    }
-
-    private static File buildLogZip(android.content.Context app, String filesJson) throws IOException {
-        LinkedHashMap<String, String> entries = new LinkedHashMap<String, String>();
-        try {
-            JSONObject o = new JSONObject(filesJson == null || filesJson.isEmpty() ? "{}" : filesJson);
-            Iterator<String> it = o.keys();
-            while (it.hasNext()) {
-                String k = it.next();
-                String safe = k.replaceAll("[^A-Za-z0-9._-]", "_");
-                if (!safe.isEmpty()) entries.put(safe, o.optString(k, ""));
-            }
-        } catch (Throwable ignored) {
-        }
-        android.content.SharedPreferences sp = app.getSharedPreferences("run_mode", MODE_PRIVATE);
-        boolean nonRoot = "nonroot".equals(sp.getString("mode", null));
-        entries.put("deviceinfo.txt", "package=" + app.getPackageName()
-                + "\nsdk=" + Build.VERSION.SDK_INT + "\nmode=" + (nonRoot ? "nonroot" : "root") + "\n");
-        File files = app.getFilesDir();
-        if (nonRoot) {
-            File logs = new File(files, "stubs/logs");
-            String xr = readTextFile(new File(logs, "xray.log"), 512 * 1024);
-            entries.put("xray.log", xr == null ? "" : xr);
-            String hs = readTextFile(new File(logs, "hotspot.log"), 512 * 1024);
-            if (hs != null) entries.put("hotspot.log", hs);
-            String cfg = readTextFile(new File(files, "data/config.v3.json"), 2 * 1024 * 1024);
-            if (cfg != null) entries.put("config.json", cfg);
-        }
-        File dir = new File(app.getCacheDir(), "export");
-        //noinspection ResultOfMethodCallIgnored
-        dir.mkdirs();
-        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-        File zip = new File(dir, "MagicV2Ray_logs_" + stamp + ".zip");
-        try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(zip))) {
-            for (Map.Entry<String, String> e : entries.entrySet()) {
-                z.putNextEntry(new ZipEntry(e.getKey()));
-                String text = e.getValue() == null ? "" : e.getValue();
-                z.write(text.getBytes(StandardCharsets.UTF_8));
-                z.closeEntry();
-            }
-        }
-        return zip;
     }
 
     private static String saveZipToDownloads(android.content.Context app, File zip) throws IOException {

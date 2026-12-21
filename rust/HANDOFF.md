@@ -239,11 +239,30 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `xtask build-all` added. Prebuilt helper rebuilt (sha changed). Still open: stage
   `libbusybox.so`/`busybox` in `xtask android` payload (Android session notified), 32-bit
   prebuilts, sed/awk gaps, device test.
-- In flight 2026-12-22: Android glue batch 4 (MagicVpnService xray/helper hand-off,
-  notifications, applog, LogExporter, hotspot/Shizuku transports, plus busybox payload
-  staging + `--module-zip` geo duplicate fix).
-- Next: verify/gate Android batch 4; emulator/device run; release signing; desktop
-  packaging; delete reference trees.
+- **Android glue batch 4: done 2026-12-22 01:20, emulator smoke passed.** New in
+  `mv2r-android`: `vpn_runtime` (start hand-off: tun plan, UidLookup + SystemDns servers,
+  helper `vpnrun` with tun/DNS fds via LocalServerSocket/SCM_RIGHTS, xray log pump,
+  exit watch, reload, suspend/resume, asset copies, root scripts), `proxy_notifier`
+  (live notification titles/texts/traffic), `log_export_host` (full LogExporter
+  collection/redaction/ZIP), `external_app_log` prefs ops, system CA roots in
+  `http_client`, `ui.palette` dynamic colors, root `app_process` apps/icons, root-shell
+  pooling. 71 JNI natives, generated 25-class shim (adds ProxyNotifier/TrafficMeter/
+  UidLookupServer/SystemDnsServer; fixes: proxy_control start lock-free around engine lock
+  (deadlock), vpn.await_permission on UI thread, xray argv `run -config`, RemoteWebService
+  startForeground ordering, aapt2 backslash asset names normalized, payload 4/4 incl.
+  `libbusybox.so`, `--module-zip` geo duplicate fixed). 353 mv2r-android + 53 xtask tests,
+  clippy + linux-android checks clean; x86_64 debug APK 19.4 MiB.
+  Emulator (android-34 x86_64): WebUI WASM rendered; with a hand-written contract-valid
+  config the non-root start established tun0, wrote config.nonroot.json, launched xray-rust
+  via vpnrun, opened UID socket, posted notification; stop cleaned up.
+- **CRITICAL open bug found on emulator:** WebUI-generated `config.v3.json` has
+  `dns.servers[].id`/`purpose` + `inbounds[tun].settings.mtu` that `xray-rust` rejects
+  (`unsupported field ...`), and `mv2r-helper` launches xray as `run -c stdin: -format json`
+  while xray-rust expects `run -config <cfg>` (root mode too). Fix before real use.
+- Next: fix the engine config schema / helper xray CLI mismatch (core/helper/webui);
+  rebuild APKs (`xtask android --abi all`); real proxied-traffic test; Shizuku/libadb/
+  tethering transports; release signing; desktop packaging (ship `pkg/`); delete reference
+  trees.
 
 ## Tools available on this machine
 

@@ -45,10 +45,10 @@ Builds a Rust-driven Magic V2Rust APK into rust/dist/magic_v2rust-<abi>.apk:
   - adds classes.dex + lib/<abi>/libmv2r_android.so, zipaligns and signs
     (debug keystore, generated on first use via keytool)
   - bundles the prebuilt payload binaries from rust/prebuilt/<abi>/
-    (libxray.so, libxhuskydg_helper.so, libbpf2socks.so, built by
+    (libxray.so, libxhuskydg_helper.so, libbpf2socks.so, libbusybox.so, built by
     `cargo xtask native`) into lib/<abi>/ and, with --module-zip, also into
-    bin/<abi>/{xray,xhuskydg_helper,bpf2socks}; missing ones are skipped with
-    a note in the summary
+    bin/<abi>/{xray,xhuskydg_helper,bpf2socks,busybox}; missing ones are skipped
+    with a note in the summary
 
 options:
   --debug             build the native library with cargo profile dev (faster, bigger)
@@ -578,6 +578,21 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
                 source: pf.source.clone(),
                 compression: EntryCompression::Deflated,
             });
+        }
+        // Non-root mode extracts the geo databases from `bin/*.dat` at the
+        // APK root (NonRootEnv.ensure) into files/module/bin. With
+        // --module-zip `module_files()` already adds them at the same paths.
+        if !opts.module_zip {
+            for rel in ["bin/geoip.dat", "bin/geosite.dat"] {
+                let source = repo.join("module").join(rel);
+                if source.is_file() {
+                    additions.push(AddedFile {
+                        name: rel.to_string(),
+                        source,
+                        compression: EntryCompression::Deflated,
+                    });
+                }
+            }
         }
         if opts.module_zip {
             additions.extend(module_files(&repo));

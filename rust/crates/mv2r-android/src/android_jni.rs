@@ -32,13 +32,16 @@ use crate::external_app_log;
 use crate::external_nodes;
 use crate::external_session::{self, SessionHost};
 use crate::ksu_bridge;
+use crate::nonroot_env;
 use crate::org_json;
+use crate::proxy_notifier;
 use crate::remote_config::RemoteConfig;
 use crate::remote_runtime;
 use crate::shizuku_hotspot::{self, HotspotStartHost};
 use crate::update_check;
 use crate::update_runtime;
-use crate::vpn_plan::{self, ApplyAction, NetChange, ServiceUpdate, VpnResult};
+use crate::vpn_plan::{self, ApplyAction, NetChange, ServiceUpdate, VpnResult, VpnState};
+use crate::vpn_runtime;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
@@ -314,6 +317,77 @@ fn bundle_map(pairs: Vec<(&str, Value)>) -> Value {
         m.insert(k.to_string(), v);
     }
     Value::Object(m)
+}
+
+fn call_opt_string(ops: &mut dyn PlatformOps, op: &str, args: Value) -> Option<String> {
+    match ops.call(op, &args) {
+        Value::Null => None,
+        Value::String(s) => Some(s),
+        other => Some(org_json::java_to_string(&other)),
+    }
+}
+
+/// `ProxyNotifier.build` content computed from the stored prefs without the
+/// `Engine` lock (the shim calls `notifContent` from platform callbacks that
+/// may already run inside an engine handler).
+pub fn notif_content_with_ops(
+    ops: &mut dyn PlatformOps,
+    standby: bool,
+    speed: Option<&str>,
+    totals: Option<&str>,
+    meter_running: bool,
+) -> String {
+    let node = call_opt_string(
+        ops,
+        "prefs.get",
+        json!({"name": proxy_notifier::PREFS, "key": proxy_notifier::K_NODE}),
+    )
+    .unwrap_or_default();
+    let traffic_raw = call_opt_string(
+        ops,
+        "prefs.get",
+        json!({"name": proxy_notifier::PREFS, "key": proxy_notifier::K_TRAFFIC}),
+    )
+    .unwrap_or_default();
+    let traffic_enabled = matches!(traffic_raw.as_str(), "true" | "1" | "TRUE");
+    // External session: prefs `ext_session`/`session`, valid while the active
+    // boot count matches (ExternalSession.read).
+    let mut external_name = String::new();
+    let mut caller_label = String::new();
+    if let Some(text) = call_opt_string(
+        ops,
+        "prefs.get",
+        json!({"name": crate::external_session::PREFS, "key": crate::external_session::K_SESSION}),
+    ) {
+        if let Ok(v) = crate::remote_json::parse(&text) {
+            if v.is_object() {
+                let stored_boot = org_json::opt_long(&v, "boot", -1);
+                let current_boot = match ops.call("settings.global", &json!({"key": "boot_count"}))
+                {
+                    Value::String(s) => s.trim().parse::<i64>().unwrap_or(-1),
+                    Value::Number(n) => n.as_i64().unwrap_or(-1),
+                    _ => -1,
+                };
+                let active =
+                    !(stored_boot != -1 && current_boot != -1 && stored_boot != current_boot);
+                if active {
+                    external_name = org_json::opt_string(&v, "name", "");
+                    caller_label = org_json::opt_string(&v, "callerLabel", "");
+                }
+            }
+        }
+    }
+    let v = vpn_runtime::notification_json(
+        &external_name,
+        &caller_label,
+        &node,
+        standby,
+        traffic_enabled,
+        meter_running,
+        speed.unwrap_or(""),
+        totals.unwrap_or(""),
+    );
+    org_json::to_string(&v)
 }
 
 // ------------------------------------------------------------------ Engine
@@ -934,6 +1008,510 @@ impl Engine {
             }
         };
         plan(ops, json!({"action": name}))
+    }
+
+    // ---------------------------------------------------------- non-root engine runtime
+
+    fn session_is_active(&mut self, ops: &mut dyn PlatformOps) -> bool {
+        let mut sh = AndroidSessionHost { ops };
+        self.state.external.is_active(&mut sh)
+    }
+
+    fn call_opt_string(ops: &mut dyn PlatformOps, op: &str, args: Value) -> Option<String> {
+        match ops.call(op, &args) {
+            Value::Null => None,
+            Value::String(s) => Some(s),
+            other => Some(org_json::java_to_string(&other)),
+        }
+    }
+
+    /// `NonRootEnv.prepareAssets` + `runtimeAssets`: makes sure the user geo
+    /// databases exist in `datadir/location_assets` (copying the bundled copy
+    /// from `module/bin` when missing/empty) and picks the session assets
+    /// directory while an external session provides one.
+    fn prepare_runtime_assets(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        env: &AppEnv,
+        session_active: bool,
+    ) -> String {
+        let layout = env.layout();
+        let assets = layout.assets_dir();
+        let _ = std::fs::create_dir_all(&assets);
+        let mut existing: Vec<(&str, bool, u64)> = Vec::new();
+        for name in nonroot_env::GEO_FILES {
+            match std::fs::metadata(assets.join(name)) {
+                Ok(m) => existing.push((name, m.is_file(), m.len())),
+                Err(_) => existing.push((name, false, 0)),
+            }
+        }
+        let (_dir, copies) = vpn_runtime::asset_copies(&layout, &existing);
+        let mut ok = true;
+        for (src, dst) in copies {
+            let tmp = dst.with_extension("dat.new");
+            let copied = std::fs::copy(&src, &tmp).is_ok();
+            let renamed = copied
+                && match std::fs::rename(&tmp, &dst) {
+                    Ok(()) => true,
+                    Err(_) => {
+                        let _ = std::fs::remove_file(&dst);
+                        std::fs::rename(&tmp, &dst).is_ok()
+                    }
+                };
+            if !renamed {
+                let _ = std::fs::remove_file(&tmp);
+                ok = false;
+            }
+        }
+        let user_assets = if ok {
+            assets.to_string_lossy().replace('\\', "/")
+        } else {
+            layout
+                .moddir()
+                .join("bin")
+                .to_string_lossy()
+                .replace('\\', "/")
+        };
+        // Session assets dir: copy the user's other *.dat files beside the
+        // session's own so xray sees one complete directory.
+        if session_active {
+            let ov = std::path::PathBuf::from(env.override_dir()).join("assets");
+            if ov.is_dir() {
+                let mut copy_ok = true;
+                if let Ok(entries) = std::fs::read_dir(&user_assets) {
+                    for e in entries.flatten() {
+                        let p = e.path();
+                        let name = e.file_name().to_string_lossy().into_owned();
+                        if !name.ends_with(".dat") || !p.is_file() {
+                            continue;
+                        }
+                        let to = ov.join(&name);
+                        let already = std::fs::metadata(&to)
+                            .map(|m| m.is_file() && m.len() > 0)
+                            .unwrap_or(false);
+                        if !already && std::fs::copy(&p, &to).is_err() {
+                            copy_ok = false;
+                            break;
+                        }
+                    }
+                }
+                if copy_ok {
+                    return vpn_runtime::runtime_assets_dir(
+                        &user_assets,
+                        Some(&ov.to_string_lossy().replace('\\', "/")),
+                    );
+                }
+            }
+        }
+        let _ = ops;
+        user_assets
+    }
+
+    /// Shared preparation of `MagicVpnService.bringUp` / `startXray`: ensures
+    /// the non-root layout, reads `settings.base64` + `config.v3.json`
+    /// (session override aware), computes the runtime config, tun plan and
+    /// xray start plan, writes `config.nonroot.json` and (on a fresh start)
+    /// truncates `stubs/logs/xray.log`.
+    fn prepare_nonroot(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        reset_log: bool,
+        refresh_dns: Option<&str>,
+    ) -> Result<(vpn_runtime::NonRootBringUp, i32), String> {
+        // NonRootEnv.ensure (Java: dirs, symlinks, bundled geo extraction).
+        let ensured = ops.call("nonroot.ensure", &json!({}));
+        if let Value::Object(o) = &ensured {
+            if o.contains_key("ok") && !org_json::opt_bool(&ensured, "ok", false) {
+                return Err(org_json::opt_string(
+                    &ensured,
+                    "error",
+                    "non-root environment setup failed",
+                ));
+            }
+        }
+        let env = ops.env();
+        let layout = env.layout();
+        let session_active = self.session_is_active(ops);
+        let (override_active, override_dir, _workdir) =
+            vpn_runtime::work_dirs(&env, session_active);
+        let settings_path = layout.settings_file(override_active, &override_dir);
+        let raw_settings = std::fs::read_to_string(&settings_path).unwrap_or_default();
+        let settings_json = nonroot_env::parse_settings_base64(&raw_settings);
+        let config_path = layout.config_file(override_active, &override_dir);
+        // `refreshConfigBeforeStart`: pin the current network's DNS servers and
+        // gateway addresses into the config before xray starts (best effort).
+        let dns_log_line = refresh_dns.map(|why| {
+            let result = {
+                let dns_env = crate::android_host::AndroidDnsEnv::new(ops);
+                match crate::dns_refresh::refresh_file(&config_path, &dns_env) {
+                    Ok(status) => status,
+                    Err(e) => format!("failed: {e}"),
+                }
+            };
+            format!(
+                "{}config before {}: {}\n",
+                vpn_runtime::DNS_LOG_PREFIX,
+                why,
+                result
+            )
+        });
+        let config_text = std::fs::read_to_string(&config_path)
+            .map_err(|_| format!("no config: {}", config_path.display()))?;
+        if config_text.trim().is_empty() {
+            return Err(format!("no config: {}", config_path.display()));
+        }
+        let socks_spec = {
+            let mut fresh = || Self::call_opt_string(ops, "socks.fresh", json!({}));
+            nonroot_env::socks_loopback_with_file(&layout.socks_loopback_file(), &mut fresh)
+        };
+        let exclude_text =
+            std::fs::read_to_string(layout.exclude_list_file(override_active, &override_dir)).ok();
+        let session_exclude_text =
+            std::fs::read_to_string(override_dir.join(nonroot_env::SESSION_EXCLUDE_FILE)).ok();
+        let excluded = nonroot_env::excluded_apps(
+            &settings_json,
+            session_active,
+            exclude_text.as_deref(),
+            session_exclude_text.as_deref(),
+        );
+        let assets_dir = self.prepare_runtime_assets(ops, &env, session_active);
+        let current_kind = match ops.call("net.kind", &json!({})) {
+            Value::Number(n) => n
+                .as_i64()
+                .map(|x| x as i32)
+                .unwrap_or(vpn_plan::NET_UNKNOWN),
+            Value::String(s) => s.parse::<i32>().unwrap_or(vpn_plan::NET_UNKNOWN),
+            Value::Bool(b) => {
+                if b {
+                    vpn_plan::NET_OTHER
+                } else {
+                    vpn_plan::NET_UNKNOWN
+                }
+            }
+            _ => vpn_plan::NET_UNKNOWN,
+        };
+        let pid = std::process::id() as i32;
+        let nano_time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as i64)
+            .unwrap_or(0);
+        let inputs = vpn_runtime::BringUpInputs {
+            env: &env,
+            session_active,
+            settings_json: &settings_json,
+            config_text: &config_text,
+            socks_spec: &socks_spec,
+            excluded_apps: &excluded,
+            assets_dir: &assets_dir,
+            sdk: env.sdk,
+            pid,
+            nano_time,
+            current_kind,
+        };
+        let bring_up = vpn_runtime::plan_bring_up(&inputs)?;
+        let net_mode = bring_up.settings.network_mode;
+        // Write config.nonroot.json (atomic replace).
+        let cfg_dst = std::path::Path::new(&bring_up.runtime_config_path);
+        if let Some(parent) = cfg_dst.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+        }
+        let tmp = std::path::PathBuf::from(format!("{}.new", bring_up.runtime_config_path));
+        std::fs::write(&tmp, bring_up.runtime_config_text.as_bytes())
+            .map_err(|e| format!("cannot write config: {e}"))?;
+        if std::fs::rename(&tmp, cfg_dst).is_err() {
+            let _ = std::fs::remove_file(cfg_dst);
+            std::fs::rename(&tmp, cfg_dst).map_err(|e| {
+                let _ = std::fs::remove_file(&tmp);
+                format!("cannot write config: {e}")
+            })?;
+        }
+        let log_path = std::path::Path::new(&bring_up.log_file);
+        if let Some(parent) = log_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if reset_log {
+            // `resetLog`: start a new session with an empty xray.log.
+            let _ = std::fs::File::create(log_path);
+        }
+        if let Some(line) = dns_log_line {
+            use std::io::Write as _;
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log_path)
+            {
+                let _ = f.write_all(line.as_bytes());
+            }
+        }
+        self.state.vpn.settings = bring_up.settings.clone();
+        self.state.vpn.switch = Some(vpn_plan::NetworkSwitch::from_settings(
+            &bring_up.settings,
+            current_kind,
+        ));
+        self.state.vpn.standby = !bring_up.routed;
+        Ok((bring_up, net_mode))
+    }
+
+    /// First phase of `VpnController.reload` for the JNI bridge: when the
+    /// service is stopped/not running returns the final `stopped` result,
+    /// otherwise `{done:false}` so the caller can invoke the blocking Java
+    /// `vpn.reload` platform op outside the engine lock.
+    pub fn vpn_reload_begin(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let running =
+            self.state.vpn.service_present && self.state.vpn_ctl.state() == VpnState::Running;
+        if !running {
+            return plan(
+                ops,
+                json!({"done": true, "code": 0, "out": "stopped\n", "err": ""}),
+            );
+        }
+        plan(ops, json!({"done": false}))
+    }
+
+    /// Second phase of `VpnController.reload`: turns the `vpn.reload`
+    /// platform result into the `reloaded\n` / error result.
+    pub fn vpn_reload_finish(&mut self, ops: &mut dyn PlatformOps, ok: bool, err: &str) -> String {
+        if ok {
+            plan(
+                ops,
+                json!({"done": true, "code": 0, "out": "reloaded\n", "err": ""}),
+            )
+        } else {
+            plan(ops, json!({"done": true, "code": 1, "out": "", "err": err}))
+        }
+    }
+
+    /// `MagicVpnService.bringUp` preparation: returns `{ok, routed, netMode,
+    /// tun: {...}, start: {...}, configPath, logFile}` or `{ok:false,error}`.
+    pub fn vpn_prepare_bring_up(&mut self, ops: &mut dyn PlatformOps) -> String {
+        match self.prepare_nonroot(ops, true, Some("start")) {
+            Ok((bring_up, _mode)) => plan(ops, vpn_runtime::bring_up_plan_json(&bring_up)),
+            Err(e) => error_plan(&e, ops),
+        }
+    }
+
+    /// `MagicVpnService.applyNetwork` resume ("back on the selected
+    /// network"): like bring-up (tun plan + DNS refresh) but keeps the xray
+    /// log.
+    pub fn vpn_prepare_resume(&mut self, ops: &mut dyn PlatformOps) -> String {
+        match self.prepare_nonroot(ops, false, Some("back on the selected network")) {
+            Ok((bring_up, _mode)) => plan(ops, vpn_runtime::bring_up_plan_json(&bring_up)),
+            Err(e) => error_plan(&e, ops),
+        }
+    }
+
+    /// `MagicVpnService.reloadXray`: regenerates `config.nonroot.json` and
+    /// returns the start plan (no tun plan needed by the caller).
+    pub fn vpn_prepare_xray(&mut self, ops: &mut dyn PlatformOps) -> String {
+        match self.prepare_nonroot(ops, false, None) {
+            Ok((bring_up, _)) => plan(
+                ops,
+                json!({
+                    "routed": bring_up.routed,
+                    "start": bring_up.start.to_json(),
+                    "configPath": bring_up.runtime_config_path,
+                    "logFile": bring_up.log_file,
+                }),
+            ),
+            Err(e) => error_plan(&e, ops),
+        }
+    }
+
+    /// `MagicVpnService.applyNetwork` suspend: a route-less tun plan computed
+    /// from the current settings (`openTun(st, false)`).
+    pub fn vpn_suspend_plan(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let env = ops.env();
+        let layout = env.layout();
+        let session_active = self.session_is_active(ops);
+        let (override_active, override_dir, _) = vpn_runtime::work_dirs(&env, session_active);
+        let settings_path = layout.settings_file(override_active, &override_dir);
+        let raw_settings = std::fs::read_to_string(&settings_path).unwrap_or_default();
+        let settings_json = nonroot_env::parse_settings_base64(&raw_settings);
+        let exclude_text =
+            std::fs::read_to_string(layout.exclude_list_file(override_active, &override_dir)).ok();
+        let session_exclude_text =
+            std::fs::read_to_string(override_dir.join(nonroot_env::SESSION_EXCLUDE_FILE)).ok();
+        let excluded = nonroot_env::excluded_apps(
+            &settings_json,
+            session_active,
+            exclude_text.as_deref(),
+            session_exclude_text.as_deref(),
+        );
+        let tun =
+            vpn_plan::build_tun_plan(&settings_json, false, env.sdk, &env.package_name, &excluded);
+        self.state.vpn.settings = vpn_plan::VpnSettings::from_json(&settings_json);
+        self.state.vpn.standby = true;
+        plan(
+            ops,
+            json!({
+                "routed": false,
+                "tun": vpn_runtime::tun_plan_json(&tun),
+            }),
+        )
+    }
+
+    /// `KsuBridge` `exec` interception of `xhuskydg_helper proxy_control
+    /// start|restart` (non-root): phase 1 under the engine lock (restart stop,
+    /// already-running check, config/permission checks, service start). When
+    /// `done` is false the JNI bridge polls `vpn.poll_update` outside the lock
+    /// and calls [`Self::exec_proxy_control_finish`], so `MagicVpnService`
+    /// callbacks (`nativeAttach`, `vpnOnCreate`, ...) cannot deadlock on the
+    /// engine mutex.
+    pub fn exec_proxy_control_start_phase(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        callback: &str,
+        verb: &str,
+    ) -> String {
+        if !ksu_bridge::valid_callback(Some(callback)) {
+            return plan(ops, json!({"done": true, "error": "invalid callback"}));
+        }
+        if verb == "restart" {
+            let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+            self.state.vpn_ctl.stop(&mut host);
+        }
+        let already = {
+            let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+            self.state.vpn_ctl.is_running(&mut host)
+        };
+        if already {
+            let r = VpnResult::new(0, "running\n", "");
+            let js = ksu_bridge::deliver_js(callback, r.code, &r.out, &r.err);
+            ops.action(json!({"op": "evalJs", "js": js}));
+            return plan(
+                ops,
+                json!({"done": true, "code": r.code, "out": r.out, "err": r.err}),
+            );
+        }
+        let res = {
+            let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+            self.state.vpn_ctl.begin_start(&mut host)
+        };
+        match res {
+            Err(r) => {
+                let js = ksu_bridge::deliver_js(callback, r.code, &r.out, &r.err);
+                ops.action(json!({"op": "evalJs", "js": js}));
+                plan(
+                    ops,
+                    json!({"done": true, "code": r.code, "out": r.out, "err": r.err}),
+                )
+            }
+            Ok(()) => plan(ops, json!({"done": false})),
+        }
+    }
+
+    /// Phase 2 of `proxy_control start|restart` through `exec`: applies the
+    /// polled service update and delivers the `(code, out, err)` JS callback.
+    pub fn exec_proxy_control_finish(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        callback: &str,
+        update_json: Option<&str>,
+    ) -> String {
+        let update = update_json.and_then(parse_service_update);
+        let r = {
+            let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+            self.state.vpn_ctl.finish_start(&mut host, update)
+        };
+        if ksu_bridge::valid_callback(Some(callback)) {
+            let js = ksu_bridge::deliver_js(callback, r.code, &r.out, &r.err);
+            ops.action(json!({"op": "evalJs", "js": js}));
+        }
+        plan(
+            ops,
+            json!({"done": true, "code": r.code, "out": r.out, "err": r.err}),
+        )
+    }
+
+    /// `exec` reload phase 1: stopped / not running answers immediately.
+    pub fn exec_proxy_reload_begin(&mut self, ops: &mut dyn PlatformOps, callback: &str) -> String {
+        if !ksu_bridge::valid_callback(Some(callback)) {
+            return plan(ops, json!({"done": true, "error": "invalid callback"}));
+        }
+        let running =
+            self.state.vpn.service_present && self.state.vpn_ctl.state() == VpnState::Running;
+        if !running {
+            let js = ksu_bridge::deliver_js(callback, 0, "stopped\n", "");
+            ops.action(json!({"op": "evalJs", "js": js}));
+            return plan(
+                ops,
+                json!({"done": true, "code": 0, "out": "stopped\n", "err": ""}),
+            );
+        }
+        plan(ops, json!({"done": false}))
+    }
+
+    /// `exec` reload phase 2: turns the `vpn.reload` platform result into the
+    /// JS callback (`reloaded\n` or the error message).
+    pub fn exec_proxy_reload_finish(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        callback: &str,
+        ok: bool,
+        err: &str,
+    ) -> String {
+        let r = if ok {
+            VpnResult::new(0, "reloaded\n", "")
+        } else {
+            VpnResult::new(1, "", err)
+        };
+        if ksu_bridge::valid_callback(Some(callback)) {
+            let js = ksu_bridge::deliver_js(callback, r.code, &r.out, &r.err);
+            ops.action(json!({"op": "evalJs", "js": js}));
+        }
+        plan(
+            ops,
+            json!({"done": true, "code": r.code, "out": r.out, "err": r.err}),
+        )
+    }
+
+    /// `MagicVpnService` watcher: xray exited unexpectedly (`xray exited
+    /// (code N), see the log tab`): VpnController.setFailed + shutdown.
+    pub fn vpn_engine_exited(&mut self, ops: &mut dyn PlatformOps, code: i32) -> String {
+        let msg = vpn_plan::xray_exited_message(code);
+        {
+            let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+            self.state.vpn_ctl.set_failed(&mut host, Some(&msg));
+        }
+        self.state.vpn.engine_up = false;
+        self.state.vpn.starting = false;
+        ops.action(json!({"op": "vpnShutdown"}));
+        ops.action(json!({
+            "op": "evalJs",
+            "js": "window.onEngineStatus&&window.onEngineStatus()"
+        }));
+        plan(ops, json!({"error": msg, "code": code}))
+    }
+
+    // ---------------------------------------------------------- notifications / app log / logs export
+
+    /// `ProxyNotifier.build` content (title/collapsed/big text) computed in
+    /// Rust from the stored node/traffic prefs, the external session state and
+    /// the traffic meter strings supplied by the shim.
+    #[allow(clippy::too_many_arguments)]
+    pub fn notif_content(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        standby: bool,
+        speed: Option<&str>,
+        totals: Option<&str>,
+        meter_running: bool,
+    ) -> String {
+        notif_content_with_ops(ops, standby, speed, totals, meter_running)
+    }
+
+    /// `LogExporter.build` over PlatformOps: full collection/redaction and
+    /// ZIP creation. Returns `{ok:true,path}` or `{ok:false,error}`.
+    pub fn logs_build_zip(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        files_json: Option<&str>,
+    ) -> String {
+        match crate::log_export_host::build_zip(ops, &mut self.state.external, files_json) {
+            Ok(path) => org_json::to_string(&json!({"ok": true, "path": path})),
+            Err(e) => org_json::to_string(&json!({"ok": false, "error": e})),
+        }
     }
 
     // ---------------------------------------------------------- CoreTileService
@@ -2190,6 +2768,32 @@ pub mod stub {
     }
     pub fn vpn_apply_network() -> String {
         with_engine(|e, ops| e.vpn_apply_network(ops))
+    }
+    pub fn vpn_prepare_bring_up() -> String {
+        with_engine(|e, ops| e.vpn_prepare_bring_up(ops))
+    }
+    pub fn vpn_prepare_resume() -> String {
+        with_engine(|e, ops| e.vpn_prepare_resume(ops))
+    }
+    pub fn vpn_prepare_xray() -> String {
+        with_engine(|e, ops| e.vpn_prepare_xray(ops))
+    }
+    pub fn vpn_suspend_plan() -> String {
+        with_engine(|e, ops| e.vpn_suspend_plan(ops))
+    }
+    pub fn vpn_engine_exited(code: i32) -> String {
+        with_engine(|e, ops| e.vpn_engine_exited(ops, code))
+    }
+    pub fn notif_content(
+        standby: bool,
+        speed: Option<&str>,
+        totals: Option<&str>,
+        meter_running: bool,
+    ) -> String {
+        with_engine(|e, ops| e.notif_content(ops, standby, speed, totals, meter_running))
+    }
+    pub fn logs_build_zip(files_json: Option<&str>) -> String {
+        with_engine(|e, ops| e.logs_build_zip(ops, files_json))
     }
     pub fn tile_refresh() -> String {
         with_engine(|e, ops| e.tile_refresh(ops))
@@ -3612,5 +4216,316 @@ mod tests {
             false,
         );
         assert!(out.contains("\"kind\":\"done\""));
+    }
+
+    #[test]
+    fn vpn_prepare_bring_up_xray_suspend_and_engine_exit() {
+        use base64::Engine as _;
+        let dir = tempfile::tempdir().unwrap();
+        let files = dir.path().join("files");
+        let cache = dir.path().join("cache");
+        let data = files.join("data");
+        let bin = files.join("module").join("bin");
+        let logs = files.join("stubs").join("logs");
+        for d in [&data, &bin, &logs] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let settings_b64 = base64::engine::general_purpose::STANDARD
+            .encode(r#"{"networkMode":0,"mtu":1400,"enableIPv6":false,"excludeApps":true}"#);
+        std::fs::write(data.join("settings.base64"), settings_b64).unwrap();
+        std::fs::write(
+            data.join("config.v3.json"),
+            r#"{"inbounds":[{"tag":"socks-test-in","protocol":"socks","listen":"127.0.0.1","port":1}],"outbounds":[{"settings":{"sockopt":{"mark":255}}}]}"#,
+        )
+        .unwrap();
+        std::fs::write(data.join("excludelist.txt"), "com.a.b\n").unwrap();
+        std::fs::write(files.join("socks_loopback"), "127.9.8.7:45678\n").unwrap();
+        std::fs::write(bin.join("geoip.dat"), b"GEOIP").unwrap();
+        std::fs::write(bin.join("geosite.dat"), b"GEOSITE").unwrap();
+        std::fs::write(logs.join("xray.log"), "old log\n").unwrap();
+
+        let mut env = FakeOps::ops_with_env(true);
+        env.files_dir = files.to_string_lossy().replace('\\', "/");
+        env.cache_dir = cache.to_string_lossy().replace('\\', "/");
+        let mut ops = FakeOps::new()
+            .with_env(env.clone())
+            .respond("nonroot.ensure", json!({"ok": true}))
+            .respond("net.kind", json!(0));
+        let mut engine = Engine::new();
+        engine.attach(Some(&format!(
+            r#"{{"packageName":"com.huskydg.magicv2ray","filesDir":"{}","cacheDir":"{}","sdk":34,"nonRoot":true}}"#,
+            env.files_dir, env.cache_dir
+        )));
+
+        let out = engine.vpn_prepare_bring_up(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["ok"], true, "{out}");
+        assert_eq!(v["routed"], true);
+        assert_eq!(v["netMode"], 0);
+        assert_eq!(v["tun"]["mtu"], 1400);
+        let dis = v["tun"]["disallowed"].as_array().unwrap();
+        assert_eq!(dis[0], "com.huskydg.magicv2ray");
+        assert_eq!(dis[1], "com.a.b");
+        let start = &v["start"];
+        assert!(start["tunSock"].as_str().unwrap().starts_with("mv-tun-"));
+        assert!(start["uidSock"].as_str().unwrap().starts_with("mv-uid-"));
+        assert_eq!(
+            start["helper"].as_str().unwrap(),
+            format!("{}/module/bin/xhuskydg_helper", env.files_dir)
+        );
+        assert_eq!(
+            start["xray"].as_str().unwrap(),
+            format!("{}/module/bin/xray", env.files_dir)
+        );
+        assert_eq!(start["cwd"].as_str().unwrap(), env.files_dir);
+        assert_eq!(
+            start["assetsDir"].as_str().unwrap(),
+            format!("{}/data/location_assets", env.files_dir)
+        );
+        let argv: Vec<&str> = start["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap())
+            .collect();
+        assert_eq!(argv[1], "vpnrun");
+        assert_eq!(argv[4], "run");
+        assert_eq!(argv[5], "-config");
+        assert!(argv[6].ends_with("/data/config.nonroot.json"));
+        assert_eq!(start["env"]["MV_UID_SOCK"], start["uidSock"]);
+
+        // runtime config written, marks stripped, socks pinned, IPv6 drop rule.
+        let cfg_path = v["configPath"].as_str().unwrap();
+        let cfg_text = std::fs::read_to_string(cfg_path).unwrap();
+        let cfg: Value = serde_json::from_str(&cfg_text).unwrap();
+        assert_eq!(cfg["inbounds"][0]["listen"], "127.9.8.7");
+        assert_eq!(cfg["inbounds"][0]["port"], 45678);
+        assert!(cfg["outbounds"][0]["settings"]["sockopt"]
+            .get("mark")
+            .is_none());
+        assert_eq!(cfg["routing"]["rules"][0]["outboundTag"], "block");
+        // xray.log truncated on a fresh bring-up (+ DNS refresh line); geo databases copied.
+        let log_text = std::fs::read_to_string(logs.join("xray.log")).unwrap();
+        assert!(!log_text.contains("old log"), "{log_text}");
+        assert_eq!(
+            log_text,
+            "[dns-refresh] config before start: skipped: no dynamic DNS meta\n"
+        );
+        assert_eq!(
+            std::fs::read(data.join("location_assets").join("geoip.dat")).unwrap(),
+            b"GEOIP"
+        );
+
+        // Reload regeneration keeps the existing log.
+        std::fs::write(logs.join("xray.log"), "kept\n").unwrap();
+        let out = engine.vpn_prepare_xray(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["ok"], true);
+        assert!(v["start"]["tunSock"]
+            .as_str()
+            .unwrap()
+            .starts_with("mv-tun-"));
+        assert_eq!(
+            std::fs::read_to_string(logs.join("xray.log")).unwrap(),
+            "kept\n"
+        );
+
+        // Suspend plan: route-less interface from current settings.
+        let out = engine.vpn_suspend_plan(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["routed"], false);
+        assert!(v["tun"]["routes"].as_array().unwrap().is_empty());
+        assert!(v["tun"]["dnsServers"].as_array().unwrap().is_empty());
+
+        // Missing config -> error plan.
+        std::fs::remove_file(data.join("config.v3.json")).unwrap();
+        let out = engine.vpn_prepare_bring_up(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().starts_with("no config"));
+    }
+
+    #[test]
+    fn proxy_notifier_content_from_prefs_and_external_session() {
+        let mut prefs = std::collections::HashMap::new();
+        prefs.insert("proxy_state:node".to_string(), "Node A".to_string());
+        prefs.insert("proxy_state:notif_traffic".to_string(), "false".to_string());
+        let mut ops = ops_nonroot()
+            .with_prefs(prefs)
+            .respond("settings.global", json!("5"));
+        let out = notif_content_with_ops(&mut ops, false, Some("↑ 1 B/s"), Some("Σ"), false);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["title"], "Proxy is active");
+        assert_eq!(v["contentText"], "Node: Node A");
+        assert_eq!(v["stopLabel"], "Turn off proxy");
+        assert_eq!(v["channel"], "mv_vpn");
+        assert_eq!(v["notifId"], 1);
+
+        // Traffic enabled + meter running -> speed lines.
+        ops.prefs
+            .insert("proxy_state:notif_traffic".into(), "true".into());
+        let out = notif_content_with_ops(&mut ops, true, Some("↑ 1 B/s"), Some("Σ ↑ 1 B"), true);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["title"], "Proxy paused");
+        assert_eq!(
+            v["contentText"],
+            "↑ 1 B/s  ·  Node: Node A VPN connected, proxy paused on this network"
+        );
+        assert_eq!(
+            v["bigText"],
+            "↑ 1 B/s\nΣ ↑ 1 B\nNode: Node A\nVPN connected, proxy paused on this network"
+        );
+
+        // Active external session (boot matches) overrides node/title.
+        ops.prefs.insert(
+            "ext_session:session".into(),
+            r#"{"boot":5,"name":"Session X","callerLabel":"Browser"}"#.into(),
+        );
+        let out = notif_content_with_ops(&mut ops, false, None, None, false);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["title"], "RUNNING - Session X");
+        assert_eq!(v["contentText"], "Requested by Browser");
+        assert_eq!(v["stopLabel"], "Disconnect");
+        // Stale boot -> external session ignored.
+        ops.prefs.insert(
+            "ext_session:session".into(),
+            r#"{"boot":4,"name":"Session X","callerLabel":"Browser"}"#.into(),
+        );
+        let out = notif_content_with_ops(&mut ops, false, None, None, false);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["title"], "Proxy is active");
+    }
+
+    #[test]
+    fn sync_status_stores_sanitized_node_and_updates_notification() {
+        let mut ops = ops_nonroot();
+        let mut engine = Engine::new();
+        let out = engine.ksu_call(
+            &mut ops,
+            "syncStatus",
+            Some(r#"{"running":true,"nodeName":"  A\r\nB  "}"#),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["ok"], true);
+        let set_node = ops
+            .calls
+            .iter()
+            .find(|(o, _)| o == "notif.setNode")
+            .expect("notif.setNode call");
+        assert_eq!(set_node.1["name"], "A B");
+        assert!(ops.called("notif.updateVpnNode"));
+        // Root mode: notifyRoot action instead.
+        let mut root_ops = ops_root();
+        let mut engine = Engine::new();
+        let out = engine.ksu_call(
+            &mut root_ops,
+            "syncStatus",
+            Some(r#"{"running":true,"nodeName":"N"}"#),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "notifyRoot" && a["running"] == true));
+        assert!(!root_ops.called("notif.updateVpnNode"));
+    }
+
+    #[test]
+    fn engine_logs_build_zip_produces_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = dir.path().join("files");
+        std::fs::create_dir_all(files.join("data")).unwrap();
+        std::fs::write(files.join("data").join("config.v3.json"), "{}").unwrap();
+        let mut env = FakeOps::ops_with_env(true);
+        env.files_dir = files.to_string_lossy().replace('\\', "/");
+        env.cache_dir = dir
+            .path()
+            .join("cache")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let mut ops = FakeOps::new()
+            .with_env(env)
+            .respond(
+                "device.info",
+                json!({"manufacturer":"G","model":"M","packageName":"com.huskydg.magicv2ray",
+                       "timeZone":"UTC","tzOffsetMinutes":0}),
+            )
+            .respond("log.logcat", json!("I/mv2r: hi\n"))
+            .script(
+                "getprop",
+                ExecResult::new(0, "[ro.product.model]: [M]\n", ""),
+            )
+            .script("== Runtime ==", ExecResult::new(0, "== Runtime ==\n", ""))
+            .script("### ip addr", ExecResult::new(0, "### ip addr\n", ""))
+            .script("tail -c 2097152", ExecResult::new(0, "logline\n", ""))
+            .script("cat '", ExecResult::new(0, "{}", ""));
+        let mut engine = Engine::new();
+        let out = engine.logs_build_zip(&mut ops, Some(r#"{"settings.txt":"x=1"}"#));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["ok"], true, "{out}");
+        let path = v["path"].as_str().unwrap();
+        assert!(std::path::Path::new(path).is_file());
+        let file = std::fs::File::open(path).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        assert!(archive.by_name("settings.txt").is_ok());
+        assert!(archive.by_name("deviceinfo.txt").is_ok());
+        assert!(archive.by_name("app.log").is_ok());
+        assert!(archive.by_name("xray.log").is_ok());
+        assert!(archive.by_name("config.json").is_ok());
+        assert!(archive.by_name("network.txt").is_ok());
+    }
+
+    #[test]
+    fn applog_jni_ops_use_rust_storage() {
+        let mut prefs: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        let mut call = |op: &str, args: &Value| -> Value {
+            let name = org_json::opt_str(args, "name");
+            let key = org_json::opt_str(args, "key");
+            let full = format!("{name}:{key}");
+            match op {
+                "prefs.get" => prefs
+                    .get(&full)
+                    .map(|s| Value::String(s.clone()))
+                    .unwrap_or(Value::Null),
+                "prefs.put" => {
+                    prefs.insert(full, org_json::opt_str(args, "value"));
+                    Value::Null
+                }
+                "prefs.remove" => {
+                    prefs.remove(&full);
+                    Value::Null
+                }
+                "prefs.all" => {
+                    let mut m = Map::new();
+                    let prefix = format!("{name}:");
+                    for (k, v) in &prefs {
+                        if let Some(rest) = k.strip_prefix(&prefix) {
+                            m.insert(rest.to_string(), Value::String(v.clone()));
+                        }
+                    }
+                    Value::String(org_json::to_string(&Value::Object(m)))
+                }
+                _ => Value::Null,
+            }
+        };
+        crate::external_app_log::platform_op_with(
+            "applog.add",
+            &json!({"pkg":"com.a","kind":"connected","detail":"d"}),
+            &mut call,
+        );
+        let got = crate::external_app_log::platform_op_with(
+            "applog.get",
+            &json!({"pkg":"com.a"}),
+            &mut call,
+        )
+        .unwrap();
+        let Value::String(text) = got else {
+            panic!("expected string")
+        };
+        let arr: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["k"], "connected");
     }
 }

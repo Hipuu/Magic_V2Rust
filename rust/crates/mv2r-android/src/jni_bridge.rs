@@ -143,7 +143,25 @@ impl PlatformOps for JniOps {
             "update.check" => {
                 crate::update_runtime::check_update_platform(self, crate::update_runtime::now_ms())
             }
-            _ => platform_call(op, args),
+            "remote.ensure" => {
+                // RemoteWebService.ensure: only start the foreground service
+                // for a usable remote config (enabled + credentials), like the
+                // reference app; otherwise stop it.
+                let text = match platform_call("remote.config", &json!({})) {
+                    Value::String(s) => s,
+                    _ => String::new(),
+                };
+                let usable = crate::remote_config::RemoteConfig::from_json(&text).is_usable();
+                platform_call("remote.ensure", &json!({"usable": usable}))
+            }
+            _ => {
+                if let Some(v) = crate::external_app_log::platform_op_with(op, args, &mut |o, a| {
+                    platform_call(o, a)
+                }) {
+                    return v;
+                }
+                platform_call(op, args)
+            }
         }
     }
 
@@ -194,7 +212,22 @@ impl RemotePlatform for JniRemotePlatform {
                 let r = crate::http_client::download(Some(&options), std::path::Path::new(&cache));
                 json!({"code": r.code, "body": r.body, "meta": r.meta})
             }
-            _ => platform_call(op, args),
+            "remote.ensure" => {
+                let text = match platform_call("remote.config", &json!({})) {
+                    Value::String(s) => s,
+                    _ => String::new(),
+                };
+                let usable = crate::remote_config::RemoteConfig::from_json(&text).is_usable();
+                platform_call("remote.ensure", &json!({"usable": usable}))
+            }
+            _ => {
+                if let Some(v) = crate::external_app_log::platform_op_with(op, args, &mut |o, a| {
+                    platform_call(o, a)
+                }) {
+                    return v;
+                }
+                platform_call(op, args)
+            }
         }
     }
 }
@@ -224,7 +257,7 @@ fn emit_apk_event(json_text: &str) {
 
 /// Calls `NativeBridge.platform(Context, String, String) -> String` on the
 /// JVM and parses its JSON result. Any JNI failure is reported as `null`.
-fn platform_call(op: &str, args: &Value) -> Value {
+pub(crate) fn platform_call(op: &str, args: &Value) -> Value {
     let Some(vm) = VM.get() else {
         return Value::Null;
     };
@@ -377,6 +410,11 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_nativeAttach<'lo
     }
     guarded_string(&mut env, move || {
         let parsed = AppEnv::from_json(env_json.as_deref());
+        if !parsed.cache_dir.is_empty() {
+            crate::android_host::set_shell_dir(&parsed.cache_dir);
+        } else if !parsed.files_dir.is_empty() {
+            crate::android_host::set_shell_dir(&parsed.files_dir);
+        }
         {
             let mut cache = env_cache().lock().unwrap_or_else(|e| e.into_inner());
             *cache = parsed;
@@ -445,6 +483,60 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_activityOnDestro
 
 // ------------------------------------------------------------------ KsuBridge
 
+/// Non-root `proxy_control start|restart|reload` through `ksuCall("exec", ...)`:
+/// split around the service start/poll/reload so the engine lock is not held
+/// while `MagicVpnService` calls back into JNI. Returns `None` for any other
+/// method/command so the normal `ksu_call` path handles it.
+fn try_exec_proxy_control(method: &str, args_json: Option<&str>) -> Option<String> {
+    if method != "exec" {
+        return None;
+    }
+    let args = match args_json {
+        Some(t) if !t.trim().is_empty() => crate::remote_json::parse(t).ok()?,
+        _ => return None,
+    };
+    if !args.is_object() {
+        return None;
+    }
+    if !JniOps::new().env().non_root {
+        return None;
+    }
+    let command = org_json::opt_str(&args, "command");
+    let callback = org_json::opt_str(&args, "callback");
+    if !crate::ksu_bridge::valid_callback(Some(&callback)) {
+        return None;
+    }
+    let verb = crate::vpn_plan::match_proxy_control(Some(&command))?;
+    match verb.as_str() {
+        "start" | "restart" => {
+            let phase1 =
+                with_engine(|e, ops| e.exec_proxy_control_start_phase(ops, &callback, &verb));
+            let p1 = crate::remote_json::parse(&phase1).unwrap_or(Value::Null);
+            if p1.get("done").and_then(Value::as_bool).unwrap_or(false) {
+                return Some(phase1);
+            }
+            let update = poll_vpn_update();
+            let phase2 = with_engine(|e, ops| {
+                e.exec_proxy_control_finish(ops, &callback, update.as_deref())
+            });
+            Some(merge_actions(&phase1, phase2))
+        }
+        "reload" => {
+            let phase1 = with_engine(|e, ops| e.exec_proxy_reload_begin(ops, &callback));
+            let p1 = crate::remote_json::parse(&phase1).unwrap_or(Value::Null);
+            if p1.get("done").and_then(Value::as_bool).unwrap_or(false) {
+                return Some(phase1);
+            }
+            let v = platform_call("vpn.reload", &json!({}));
+            let ok = org_json::opt_bool(&v, "ok", false);
+            let err = org_json::opt_string(&v, "error", "reload failed");
+            let phase2 = with_engine(|e, ops| e.exec_proxy_reload_finish(ops, &callback, ok, &err));
+            Some(merge_actions(&phase1, phase2))
+        }
+        _ => None,
+    }
+}
+
 /// `NativeBridge.ksuCall(String method, String argsJson)`.
 #[no_mangle]
 pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_ksuCall<'local>(
@@ -456,6 +548,9 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_ksuCall<'local>(
     let method = opt_jstring(&mut env, &method).unwrap_or_default();
     let args_json = opt_jstring(&mut env, &args_json);
     guarded_string(&mut env, move || {
+        if let Some(plan) = try_exec_proxy_control(&method, args_json.as_deref()) {
+            return plan;
+        }
         with_engine(|e, ops| e.ksu_call(ops, &method, args_json.as_deref()))
     })
 }
@@ -715,6 +810,19 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnProxyControl<
 ) -> jstring {
     let verb = opt_jstring(&mut env, &verb).unwrap_or_default();
     guarded_string(&mut env, move || {
+        if verb == "reload" {
+            // `MagicVpnService.reloadNow` calls NativeBridge.vpnPrepareXray,
+            // so the engine lock must not be held around the platform call.
+            let phase1 = with_engine(|e, ops| e.vpn_reload_begin(ops));
+            let p1 = crate::remote_json::parse(&phase1).unwrap_or(Value::Null);
+            if p1.get("done").and_then(Value::as_bool).unwrap_or(false) {
+                return phase1;
+            }
+            let v = platform_call("vpn.reload", &json!({}));
+            let ok = org_json::opt_bool(&v, "ok", false);
+            let err = org_json::opt_string(&v, "error", "reload failed");
+            return with_engine(|e, ops| e.vpn_reload_finish(ops, ok, &err));
+        }
         if verb != "start" && verb != "restart" {
             return with_engine(|e, ops| e.vpn_proxy_control(ops, &verb));
         }
@@ -762,6 +870,177 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnApplyNetwork<
     _class: JClass<'local>,
 ) -> jstring {
     guarded_string(&mut env, || with_engine(|e, ops| e.vpn_apply_network(ops)))
+}
+
+/// `NativeBridge.vpnPrepareBringUp()`: computes the non-root bring-up plan
+/// (tun plan with excluded apps, runtime config written to
+/// `config.nonroot.json`, helper vpnrun argv/env/sockets).
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnPrepareBringUp<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    guarded_string(&mut env, || {
+        with_engine(|e, ops| e.vpn_prepare_bring_up(ops))
+    })
+}
+
+/// `NativeBridge.vpnPrepareXray()`: regenerates `config.nonroot.json` and
+/// returns the xray start plan (reload / network resume).
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnPrepareXray<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    guarded_string(&mut env, || with_engine(|e, ops| e.vpn_prepare_xray(ops)))
+}
+
+/// `NativeBridge.vpnPrepareResume()`: bring-up plan for returning to the
+/// selected network (DNS refresh, log kept).
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnPrepareResume<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    guarded_string(&mut env, || with_engine(|e, ops| e.vpn_prepare_resume(ops)))
+}
+
+/// `NativeBridge.vpnSuspendPlan()`: route-less tun plan for the "Apply proxy
+/// on" standby state.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnSuspendPlan<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    guarded_string(&mut env, || with_engine(|e, ops| e.vpn_suspend_plan(ops)))
+}
+
+/// `NativeBridge.vpnEngineExited(int code)`: the xray process exited on its
+/// own (VpnController.setFailed + shutdown).
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnEngineExited<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    code: jint,
+) -> jstring {
+    guarded_string(&mut env, move || {
+        with_engine(|e, ops| e.vpn_engine_exited(ops, code))
+    })
+}
+
+/// `NativeBridge.notifContent(boolean standby, String speed, String totals,
+/// boolean meterRunning)`: ProxyNotifier content JSON computed in Rust.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_notifContent<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    standby: jboolean,
+    speed: JString<'local>,
+    totals: JString<'local>,
+    meter_running: jboolean,
+) -> jstring {
+    let speed = opt_jstring(&mut env, &speed);
+    let totals = opt_jstring(&mut env, &totals);
+    guarded_string(&mut env, move || {
+        // No engine lock: platform callbacks (e.g. notif.updateVpnNode) may
+        // already run inside an engine handler.
+        let mut ops = JniOps::new();
+        crate::android_jni::notif_content_with_ops(
+            &mut ops,
+            standby != 0,
+            speed.as_deref(),
+            totals.as_deref(),
+            meter_running != 0,
+        )
+    })
+}
+
+/// `NativeBridge.uidLookupReplyFull(String line, int sdk, boolean
+/// peerIsOwner)`: UidLookupServer.lookup through ConnectivityManager
+/// (`net.connection_owner_uid` platform op) and the Rust protocol module.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_uidLookupReplyFull<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    line: JString<'local>,
+    sdk: jint,
+    peer_is_owner: jboolean,
+) -> jstring {
+    let line = opt_jstring(&mut env, &line);
+    guarded_string(&mut env, move || {
+        if peer_is_owner == 0 {
+            return "err forbidden".to_string();
+        }
+        crate::uid_lookup::handle_request_with(line.as_deref(), sdk, 0, 0, |req| {
+            let v = platform_call(
+                "net.connection_owner_uid",
+                &json!({
+                    "proto": req.proto,
+                    "localIp": req.local_ip,
+                    "localPort": req.local_port,
+                    "remoteIp": req.remote_ip,
+                    "remotePort": req.remote_port,
+                }),
+            );
+            if let Some(uid) = v.get("uid").and_then(Value::as_i64) {
+                Ok(uid)
+            } else {
+                Err(org_json::opt_string(&v, "error", "RuntimeException"))
+            }
+        })
+    })
+}
+
+/// `NativeBridge.systemDnsServeLine(String line)`: one request line of
+/// `SystemDnsServer.serveStream` handled by the Rust `system_dns` module over
+/// the `net.dns_servers` platform op. Returns
+/// `{"action":"blank"|"quit"|"reply","text":...}`.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_systemDnsServeLine<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    line: JString<'local>,
+) -> jstring {
+    let line = opt_jstring(&mut env, &line).unwrap_or_default();
+    guarded_string(&mut env, move || {
+        let outcome = crate::system_dns::serve_line(&line, &mut || {
+            let v = platform_call("net.dns_servers", &json!({}));
+            let arr = match v {
+                Value::Array(a) => a,
+                Value::String(s) => match crate::remote_json::parse(&s) {
+                    Ok(Value::Array(a)) => a,
+                    _ => Vec::new(),
+                },
+                _ => Vec::new(),
+            };
+            Ok(arr
+                .iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect())
+        });
+        match outcome {
+            crate::system_dns::LineOutcome::Blank => r#"{"action":"blank"}"#.to_string(),
+            crate::system_dns::LineOutcome::Quit => r#"{"action":"quit"}"#.to_string(),
+            crate::system_dns::LineOutcome::Reply(text) => {
+                org_json::to_string(&json!({"action": "reply", "text": text}))
+            }
+        }
+    })
+}
+
+/// `NativeBridge.logsBuildZip(String filesJson)`: full `LogExporter.build`
+/// collection/redaction and ZIP creation. Returns `{ok:true,path}` or
+/// `{ok:false,error}`.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_logsBuildZip<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    files_json: JString<'local>,
+) -> jstring {
+    let files_json = opt_jstring(&mut env, &files_json);
+    guarded_string(&mut env, move || {
+        with_engine(|e, ops| e.logs_build_zip(ops, files_json.as_deref()))
+    })
 }
 
 // ------------------------------------------------------------------ CoreTileService

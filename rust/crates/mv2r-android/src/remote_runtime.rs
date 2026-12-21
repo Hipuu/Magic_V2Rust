@@ -552,6 +552,38 @@ impl RemoteEngine for RootAndroidEngine {
     fn probe_socks(&self, addr: &str) -> bool {
         self.inner.probe_socks(addr)
     }
+    fn apps_json(&self) -> String {
+        // `RemoteWebMain` attaches the ActivityThread system Context, so the
+        // package manager platform callbacks work in app_process too.
+        #[cfg(target_os = "android")]
+        {
+            let v = crate::jni_bridge::platform_call("packages.all", &json!({}));
+            let s = match v {
+                Value::String(s) => s,
+                Value::Array(a) => org_json::to_string(&Value::Array(a)),
+                _ => String::new(),
+            };
+            if !s.is_empty() {
+                return s;
+            }
+        }
+        "[]".to_string()
+    }
+    fn app_icon(&self, pkg: &str) -> Option<Vec<u8>> {
+        #[cfg(target_os = "android")]
+        {
+            use base64::Engine as _;
+            if let Value::String(b64) =
+                crate::jni_bridge::platform_call("app.icon", &json!({"pkg": pkg}))
+            {
+                if !b64.is_empty() {
+                    return base64::engine::general_purpose::STANDARD.decode(b64).ok();
+                }
+            }
+        }
+        let _ = pkg;
+        None
+    }
 }
 
 /// `RemoteWebMain.main` (`app_process` in root mode): serves the WebUI from

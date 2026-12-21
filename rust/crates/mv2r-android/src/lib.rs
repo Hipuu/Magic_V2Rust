@@ -110,11 +110,13 @@ pub mod ksu_bridge;
 pub mod latency_probe;
 pub mod local_proxy;
 pub mod log_export;
+pub mod log_export_host;
 pub mod module_installer;
 pub mod net_info;
 pub mod nonroot_env;
 pub mod oom_guard;
 pub mod org_json;
+pub mod proxy_notifier;
 pub mod remote_api;
 pub mod remote_auth;
 pub mod remote_config;
@@ -134,6 +136,7 @@ pub mod update_check;
 pub mod update_runtime;
 pub mod users_main;
 pub mod vpn_plan;
+pub mod vpn_runtime;
 
 #[cfg(target_os = "android")]
 pub mod jni_bridge;

@@ -53,13 +53,82 @@ fn elapsed_ms(t0: Instant) -> i64 {
     t0.elapsed().as_millis() as i64
 }
 
+/// Directories of the Android system CA store (hashed PEM files, one per
+/// certificate). `/apex/com.android.conscrypt/cacerts` is the Android 14+
+/// location, `/system/etc/security/cacerts` the older one.
+pub const ANDROID_CA_DIRS: [&str; 2] = [
+    "/apex/com.android.conscrypt/cacerts",
+    "/system/etc/security/cacerts",
+];
+
+/// Parses one or more PEM certificates into DER bytes (ignores text outside
+/// `BEGIN CERTIFICATE` blocks). Pure so the Android store loader is testable.
+pub fn parse_pem_certs(text: &str) -> Vec<Vec<u8>> {
+    use base64::Engine as _;
+    const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
+    const END: &str = "-----END CERTIFICATE-----";
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(BEGIN) {
+        let after = &rest[start + BEGIN.len()..];
+        let Some(end) = after.find(END) else {
+            break;
+        };
+        let body: String = after[..end]
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        if let Ok(der) = base64::engine::general_purpose::STANDARD.decode(body.as_bytes()) {
+            if !der.is_empty() {
+                out.push(der);
+            }
+        }
+        rest = &after[end + END.len()..];
+    }
+    out
+}
+
+/// Loads the Android system CA certificates from [`ANDROID_CA_DIRS`]. Returns
+/// an empty list when the directories are unreadable (non-Android hosts), so
+/// the caller keeps ureq's bundled webpki roots.
+pub fn android_root_certs() -> Vec<ureq::tls::Certificate<'static>> {
+    let mut certs = Vec::new();
+    'dirs: for dir in ANDROID_CA_DIRS {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            for der in parse_pem_certs(&text) {
+                certs.push(ureq::tls::Certificate::from_der(&der).to_owned());
+            }
+        }
+        if !certs.is_empty() {
+            break 'dirs;
+        }
+    }
+    certs
+}
+
 fn tls_config(insecure: bool) -> ureq::tls::TlsConfig {
     let provider = Arc::new(rustls_rustcrypto::provider());
-    ureq::tls::TlsConfig::builder()
+    let mut b = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::Rustls)
-        .unversioned_rustls_crypto_provider(provider)
-        .disable_verification(insecure)
-        .build()
+        .unversioned_rustls_crypto_provider(provider);
+    // Android: trust the system CA store (the WebView / Java HttpURLConnection
+    // behaviour), with ureq's bundled Mozilla roots as fallback when the store
+    // is not readable.
+    let system = android_root_certs();
+    if !system.is_empty() {
+        b = b.root_certs(ureq::tls::RootCerts::new_with_certs(&system));
+    }
+    b.disable_verification(insecure).build()
 }
 
 fn proxy_from_socks(spec: &str) -> Result<ureq::Proxy, String> {
@@ -791,5 +860,22 @@ mod tests {
         .unwrap_err();
         assert_eq!(err, "cancelled");
         stop.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn parses_pem_certificates_for_android_ca_store() {
+        // "abc" base64 wrapped over two lines with surrounding text.
+        let text = "comment\n-----BEGIN CERTIFICATE-----\nYWJj\nZGVm\n-----END CERTIFICATE-----\n\
+                    garbage\n-----BEGIN CERTIFICATE-----\n!!!notbase64\n-----END CERTIFICATE-----\n\
+                    -----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n";
+        let certs = parse_pem_certs(text);
+        assert_eq!(certs.len(), 2);
+        assert_eq!(certs[0], b"abcdef");
+        assert_eq!(certs[1], vec![0u8]);
+        assert!(parse_pem_certs("").is_empty());
+        assert!(parse_pem_certs("-----BEGIN CERTIFICATE-----\nAAAA").is_empty());
+        // Non-Android hosts have no CA store directory: empty list, fallback roots
+        // stay in place.
+        let _ = android_root_certs();
     }
 }

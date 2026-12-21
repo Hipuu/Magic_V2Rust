@@ -3,6 +3,7 @@
 package com.huskydg.magicv2ray;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -37,6 +38,7 @@ import android.graphics.drawable.Icon;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.RouteInfo;
 import android.net.TrafficStats;
 import android.net.Uri;
@@ -136,6 +138,15 @@ public final class NativeBridge {
     static native String vpnProxyControl(String verb);
     static native String vpnOnNetworkKind(int kind);
     static native String vpnApplyNetwork();
+    static native String vpnPrepareBringUp();
+    static native String vpnPrepareResume();
+    static native String vpnPrepareXray();
+    static native String vpnSuspendPlan();
+    static native String vpnEngineExited(int code);
+    static native String uidLookupReplyFull(String line, int sdk, boolean peerIsOwner);
+    static native String systemDnsServeLine(String line);
+    static native String notifContent(boolean standby, String speed, String totals, boolean meterRunning);
+    static native String logsBuildZip(String filesJson);
 
     // ---- CoreTileService
     static native String tileRefresh();
@@ -189,6 +200,14 @@ public final class NativeBridge {
 
     // ---- state shared with components
     static volatile boolean vpnGranted;
+    private static final Object VPN_PERM_LOCK = new Object();
+
+    static void onVpnPermissionResult() {
+        synchronized (VPN_PERM_LOCK) {
+            VPN_PERM_LOCK.notifyAll();
+        }
+    }
+
     static volatile Intent pendingConfirmIntent;
     static volatile String notifNode = "";
     static final Map<String, String> providerNodes = new HashMap<String, String>();
@@ -452,7 +471,8 @@ public final class NativeBridge {
                 }
                 break;
             case "startForeground":
-                foreground(ctx, "mv_proxy", 1, "Magic V2Ray", "Proxy running");
+                if (ctx instanceof MagicVpnService) ((MagicVpnService) ctx).showForeground();
+                else foreground(ctx, "mv_proxy", 1, "Magic V2Ray", "Proxy running");
                 break;
             case "startForegroundHeadless":
                 foreground(ctx, "mv_ext", 3, "Magic V2Ray", "Handling external request");
@@ -470,8 +490,7 @@ public final class NativeBridge {
                 if (ctx instanceof AdbPairingService) ((AdbPairingService) ctx).stopSelf();
                 break;
             case "notifyRoot":
-                postNotification(ctx, "mv_proxy", 1, "Magic V2Ray",
-                        a.optBoolean("running", false) ? "Proxy running" : "Proxy stopped", null, false);
+                ProxyNotifier.showRoot(ctx, a.optBoolean("running", false));
                 break;
             case "notifyReview": {
                 Intent open = new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -524,10 +543,20 @@ public final class NativeBridge {
             case "vpnShutdown":
                 MagicVpnService.stopNow(ctx);
                 break;
-            case "vpnBringUp":
-                if (ctx instanceof MagicVpnService) ((MagicVpnService) ctx).doBringUp();
-                else if (MagicVpnService.instance != null) MagicVpnService.instance.doBringUp();
+            case "vpnBringUp": {
+                final MagicVpnService svc = ctx instanceof MagicVpnService
+                        ? (MagicVpnService) ctx : MagicVpnService.instance;
+                if (svc != null) {
+                    Thread t = new Thread(new Runnable() {
+                        @Override
+                        public void run() {
+                            svc.doBringUp();
+                        }
+                    }, "mv-vpn-up");
+                    t.start();
+                }
                 break;
+            }
             case "vpnResume":
                 if (MagicVpnService.instance != null) MagicVpnService.instance.resumeNetwork();
                 break;
@@ -922,7 +951,9 @@ public final class NativeBridge {
                 }
                 case "vpn.config_ready": {
                     File f = new File(new File(app.getFilesDir(), "data"), "config.v3.json");
-                    return f.isFile() ? "true" : "false";
+                    if (f.isFile() && f.length() > 0) return "true";
+                    File ov = new File(new File(app.getCacheDir(), "override"), "config.v3.json");
+                    return (ov.isFile() && ov.length() > 0) ? "true" : "false";
                 }
                 case "vpn.prepare_required": {
                     try {
@@ -931,8 +962,52 @@ public final class NativeBridge {
                         return "false";
                     }
                 }
-                case "vpn.await_permission":
+                case "vpn.await_permission": {
+                    // VpnController.awaitPermission: ask on the UI thread and
+                    // block this worker thread until MainActivity reports the
+                    // consent result (up to 120 s).
+                    try {
+                        if (VpnService.prepare(ctx) == null) {
+                            vpnGranted = true;
+                            return "true";
+                        }
+                    } catch (Throwable t) {
+                        return "false";
+                    }
+                    final MainActivity act = MainActivity.current;
+                    if (act == null) return "false";
+                    vpnGranted = false;
+                    act.runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                Intent i = VpnService.prepare(act);
+                                if (i == null) {
+                                    vpnGranted = true;
+                                    onVpnPermissionResult();
+                                } else {
+                                    act.startActivityForResult(i, 2);
+                                }
+                            } catch (Throwable t) {
+                                onVpnPermissionResult();
+                            }
+                        }
+                    });
+                    long deadline = System.currentTimeMillis() + 120_000L;
+                    synchronized (VPN_PERM_LOCK) {
+                        while (!vpnGranted) {
+                            long remain = deadline - System.currentTimeMillis();
+                            if (remain <= 0) break;
+                            try {
+                                VPN_PERM_LOCK.wait(remain);
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                break;
+                            }
+                        }
+                    }
                     return vpnGranted ? "true" : "false";
+                }
                 case "vpn.start_service": {
                     try {
                         MagicVpnService.lastUpdate = null;
@@ -1007,6 +1082,99 @@ public final class NativeBridge {
                     return String.valueOf(TrafficStats.getUidTxBytes(Process.myUid()));
                 case "traffic.uid_rx":
                     return String.valueOf(TrafficStats.getUidRxBytes(Process.myUid()));
+                case "traffic.root_cat": {
+                    String iface = a.optString("iface");
+                    if (!iface.matches("[A-Za-z0-9_.:-]{1,15}")) return null;
+                    String base = "/sys/class/net/" + iface + "/statistics";
+                    try {
+                        java.lang.Process p = new ProcessBuilder("su", "-c",
+                                "cat " + base + "/tx_bytes " + base + "/rx_bytes 2>/dev/null")
+                                .redirectErrorStream(true).start();
+                        byte[] out = readAll(p.getInputStream(), 4096);
+                        if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroy();
+                        if (out == null) return null;
+                        return jo("out", new String(out, StandardCharsets.UTF_8)).toString();
+                    } catch (Throwable t) {
+                        return null;
+                    }
+                }
+                case "log.logcat": {
+                    try {
+                        java.lang.Process p = new ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", "6000")
+                                .redirectErrorStream(true).start();
+                        byte[] out = readAll(p.getInputStream(), 16L * 1024 * 1024);
+                        if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroy();
+                        return JSONObject.quote(out == null ? "" : new String(out, StandardCharsets.UTF_8));
+                    } catch (Throwable t) {
+                        return JSONObject.quote("# logcat failed: " + t);
+                    }
+                }
+                case "device.info": {
+                    JSONObject o = new JSONObject();
+                    try {
+                        o.put("manufacturer", Build.MANUFACTURER);
+                        o.put("brand", Build.BRAND);
+                        o.put("model", Build.MODEL);
+                        o.put("device", Build.DEVICE);
+                        o.put("product", Build.PRODUCT);
+                        o.put("hardware", Build.HARDWARE);
+                        o.put("board", Build.BOARD);
+                        JSONArray abis = new JSONArray();
+                        for (String abi : Build.SUPPORTED_ABIS) abis.put(abi);
+                        o.put("supportedAbis", abis);
+                        try {
+                            ActivityManager am = (ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
+                            if (am != null) {
+                                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                                am.getMemoryInfo(mi);
+                                o.put("hasRam", true);
+                                o.put("ramTotalMb", mi.totalMem >> 20);
+                                o.put("ramAvailMb", mi.availMem >> 20);
+                                o.put("lowMemory", mi.lowMemory);
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        android.util.DisplayMetrics dm = app.getResources().getDisplayMetrics();
+                        o.put("screen", dm.widthPixels + "x" + dm.heightPixels + " @" + dm.densityDpi + "dpi");
+                        o.put("locale", java.util.Locale.getDefault().toLanguageTag());
+                        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+                        o.put("timeZone", tz.getID());
+                        o.put("tzOffsetMinutes", tz.getOffset(System.currentTimeMillis()) / 60000);
+                        o.put("sdkInt", Build.VERSION.SDK_INT);
+                        o.put("release", Build.VERSION.RELEASE);
+                        o.put("codename", Build.VERSION.CODENAME);
+                        o.put("securityPatch", Build.VERSION.SECURITY_PATCH);
+                        o.put("buildId", Build.ID);
+                        o.put("display", Build.DISPLAY);
+                        o.put("incremental", Build.VERSION.INCREMENTAL);
+                        o.put("fingerprint", Build.FINGERPRINT);
+                        o.put("buildType", Build.TYPE);
+                        o.put("tags", Build.TAGS);
+                        o.put("kernelVersion", String.valueOf(System.getProperty("os.version")));
+                        o.put("packageName", app.getPackageName());
+                        try {
+                            PackageInfo pi = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+                            o.put("hasPackageInfo", true);
+                            o.put("versionName", pi.versionName == null ? "" : pi.versionName);
+                            o.put("versionCode", Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            o.put("installer", String.valueOf(
+                                    app.getPackageManager().getInstallerPackageName(app.getPackageName())));
+                        } catch (Throwable t) {
+                            o.put("installer", "null");
+                        }
+                        try {
+                            PackageInfo wv = WebView.getCurrentWebViewPackage();
+                            if (wv != null) o.put("webview", wv.packageName + " " + wv.versionName);
+                        } catch (Throwable ignored) {
+                        }
+                    } catch (Throwable t) {
+                        return null;
+                    }
+                    return o.toString();
+                }
                 case "net.info": {
                     StringBuilder sb = new StringBuilder();
                     try {
@@ -1075,6 +1243,39 @@ public final class NativeBridge {
                     }
                     return arr.toString();
                 }
+                case "net.kind": {
+                    try {
+                        ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+                        if (cm == null) return "-1";
+                        Network n = cm.getActiveNetwork();
+                        if (n == null) return "-1";
+                        NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                        if (c == null) return "-1";
+                        if (c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                                || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return "0";
+                        if (c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "1";
+                        if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return "-1";
+                        return "0";
+                    } catch (Throwable t) {
+                        return "-1";
+                    }
+                }
+                case "net.connection_owner_uid": {
+                    try {
+                        if (Build.VERSION.SDK_INT < 29) return jo("error", "UnsupportedOperationException").toString();
+                        ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+                        if (cm == null) return jo("error", "IllegalStateException").toString();
+                        int proto = a.optInt("proto", 6) == 17 ? 17 : 6;
+                        java.net.InetSocketAddress local = new java.net.InetSocketAddress(
+                                InetAddress.getByName(a.optString("localIp")), a.optInt("localPort"));
+                        java.net.InetSocketAddress remote = new java.net.InetSocketAddress(
+                                InetAddress.getByName(a.optString("remoteIp")), a.optInt("remotePort"));
+                        int uid = cm.getConnectionOwnerUid(proto, local, remote);
+                        return jo("uid", uid).toString();
+                    } catch (Throwable t) {
+                        return jo("error", t.getClass().getSimpleName()).toString();
+                    }
+                }
                 case "remote.config": {
                     File f = new File(new File(app.getFilesDir(), "data"), "webui_remote.json");
                     if (!f.isFile()) return JSONObject.quote("");
@@ -1084,7 +1285,7 @@ public final class NativeBridge {
                 case "remote.ensure": {
                     SharedPreferences sp = app.getSharedPreferences("run_mode", Context.MODE_PRIVATE);
                     Intent i = new Intent(app, RemoteWebService.class);
-                    if ("nonroot".equals(sp.getString("mode", null))) {
+                    if ("nonroot".equals(sp.getString("mode", null)) && a.optBoolean("usable", false)) {
                         try {
                             ctx.startForegroundService(i);
                         } catch (Throwable t) {
@@ -1144,26 +1345,45 @@ public final class NativeBridge {
                 case "provider.pinShortcut": {
                     return pinProviderShortcut(app, a) ? "true" : "false";
                 }
-                case "notif.trafficEnabled": {
-                    boolean on = app.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-                            .getBoolean("notif_traffic", false);
-                    return on ? "true" : "false";
-                }
+                case "notif.trafficEnabled":
+                    return ProxyNotifier.trafficEnabled(app) ? "true" : "false";
                 case "notif.setTraffic":
-                    app.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit()
-                            .putBoolean("notif_traffic", a.optBoolean("on", false)).apply();
+                    ProxyNotifier.setTrafficEnabled(app, a.optBoolean("on", false));
                     return null;
                 case "notif.setNode":
+                    ProxyNotifier.setNode(app, a.optString("name"));
                     notifNode = a.optString("name");
                     return null;
                 case "notif.updateVpnNode":
+                    ProxyNotifier.updateVpnNode(app);
                     return null;
                 case "ui.is_night": {
                     int ui = app.getResources().getConfiguration().uiMode;
                     return (ui & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES ? "true" : "false";
                 }
-                case "ui.palette":
-                    return JSONObject.quote("");
+                case "ui.palette": {
+                    if (Build.VERSION.SDK_INT < 33) return JSONObject.quote("");
+                    final String[][] groups = {{"a1", "accent1"}, {"a2", "accent2"}, {"a3", "accent3"},
+                            {"n1", "neutral1"}, {"n2", "neutral2"}};
+                    final int[] shades = {0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000};
+                    try {
+                        JSONObject out = new JSONObject();
+                        for (String[] g : groups) {
+                            JSONObject o = new JSONObject();
+                            for (int sh : shades) {
+                                int id = app.getResources().getIdentifier(
+                                        "system_" + g[1] + "_" + sh, "color", "android");
+                                if (id == 0) return JSONObject.quote("");
+                                o.put(String.valueOf(sh), String.format("#%06X",
+                                        0xFFFFFF & app.getResources().getColor(id, app.getTheme())));
+                            }
+                            out.put(g[0], o);
+                        }
+                        return JSONObject.quote(out.toString());
+                    } catch (Throwable t) {
+                        return JSONObject.quote("");
+                    }
+                }
                 case "engine.running":
                     return null;
                 case "engine.refresh":
@@ -1274,8 +1494,10 @@ public final class NativeBridge {
                 case "adb.paired":
                     return "false";
                 case "shizuku.state": {
-                    // The Shizuku binder library is not bundled: report whether the
-                    // Shizuku app is installed, never "ready"/"permission".
+                    // The Shizuku API library is not bundled: best-effort binder
+                    // probe through the system ServiceManager ("shizuku"). When the
+                    // binder answers we cannot verify our permission, so report
+                    // "permission" (never "ready"); otherwise installed-based state.
                     boolean installed = false;
                     PackageManager pm = app.getPackageManager();
                     for (String p : new String[]{"moe.shizuku.privileged.api", "moe.shizuku.redirect"}) {
@@ -1286,7 +1508,17 @@ public final class NativeBridge {
                         } catch (Throwable ignored) {
                         }
                     }
-                    return JSONObject.quote(installed ? "not_running" : "not_installed");
+                    if (!installed) return JSONObject.quote("not_installed");
+                    boolean running = false;
+                    try {
+                        Class<?> sm = Class.forName("android.os.ServiceManager");
+                        Object binder = sm.getMethod("getService", String.class).invoke(null, "shizuku");
+                        if (binder instanceof android.os.IBinder) {
+                            running = ((android.os.IBinder) binder).pingBinder();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return JSONObject.quote(running ? "permission" : "not_running");
                 }
                 case "nonroot.ensure": {
                     // NonRootEnv.ensure: private-storage layout, native lib symlinks,
@@ -1347,6 +1579,53 @@ public final class NativeBridge {
                                 //noinspection ResultOfMethodCallIgnored
                                 tmp.renameTo(dst);
                             }
+                        }
+                        // BusyBox applets: symlink libbusybox.so under its plain
+                        // applet names (best effort; never blocks the VPN).
+                        try {
+                            File bb = new File(libDir, "libbusybox.so");
+                            if (bb.isFile() && bb.length() > 0) {
+                                File stamp = new File(bin, ".busybox.stamp");
+                                String want = bb.getPath() + "|" + bb.length() + "|" + bb.lastModified();
+                                String have = readTextFile(stamp, 4096);
+                                if (!want.equals(have) || !new File(bin, "busybox").exists()) {
+                                    java.lang.Process p = new ProcessBuilder(bb.getAbsolutePath(), "--list")
+                                            .redirectErrorStream(true).start();
+                                    p.getOutputStream().close();
+                                    byte[] out = readAll(p.getInputStream(), 1024 * 1024);
+                                    if (p.waitFor() == 0 && out != null) {
+                                        String[] names = new String(out, StandardCharsets.UTF_8).trim().split("\\s+");
+                                        java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<String>();
+                                        all.add("busybox");
+                                        for (String nm : names) {
+                                            if (nm.matches("[A-Za-z0-9._-]+") && !nm.equals("xray")
+                                                    && !nm.equals("curl") && !nm.equals("xhuskydg_helper")) {
+                                                all.add(nm);
+                                            }
+                                        }
+                                        for (String nm : all) {
+                                            File link = new File(bin, nm);
+                                            String cur = null;
+                                            try {
+                                                cur = android.system.Os.readlink(link.getPath());
+                                            } catch (Throwable ignored) {
+                                            }
+                                            if (bb.getPath().equals(cur)) continue;
+                                            if (cur == null && link.exists()) continue;
+                                            //noinspection ResultOfMethodCallIgnored
+                                            link.delete();
+                                            try {
+                                                android.system.Os.symlink(bb.getPath(), link.getPath());
+                                            } catch (Throwable ignored) {
+                                            }
+                                        }
+                                        try (FileOutputStream so = new FileOutputStream(stamp)) {
+                                            so.write(want.getBytes(StandardCharsets.UTF_8));
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (Throwable ignored) {
                         }
                         return jo("ok", true).toString();
                     } catch (Throwable t) {

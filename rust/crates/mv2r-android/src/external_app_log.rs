@@ -102,6 +102,119 @@ fn opt_ts(o: &Map<String, Value>) -> i64 {
     org_json::opt_long(&Value::Object(o.clone()), "ts", 0)
 }
 
+/// `ExternalAppLog` `SharedPreferences` name.
+pub const PREFS: &str = "ext_applog";
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// `ExternalAppLog.list` as JSON text (`"[]"` for an empty package or missing
+/// preference), newest first.
+pub fn list_json(pkg: Option<&str>, existing_json: Option<&str>) -> String {
+    org_json::to_string(&Value::Array(list(pkg, existing_json)))
+}
+
+/// `ExternalAppLog.packages` as JSON text: `[{"pkg":...,"first":...}]`
+/// (the shape `BridgeHost::app_log_packages` parses).
+pub fn packages_json(stored: &[(String, String)]) -> String {
+    let rows: Vec<Value> = packages(stored)
+        .into_iter()
+        .map(|(pkg, first)| json!({"pkg": pkg, "first": first}))
+        .collect();
+    org_json::to_string(&Value::Array(rows))
+}
+
+/// Platform ops `applog.get` / `applog.packages` / `applog.add` /
+/// `applog.clear` implemented over the generic `prefs.*` ops, so the storage
+/// logic is the Rust [`external_app_log`] module on Android and testable on
+/// the host. `call` performs a synchronous platform op (`prefs.get` etc.).
+/// Returns `None` when `op` is not an applog op.
+pub fn platform_op_with<F>(op: &str, args: &Value, call: &mut F) -> Option<Value>
+where
+    F: FnMut(&str, &Value) -> Value,
+{
+    match op {
+        "applog.get" => {
+            let pkg = org_json::opt_str(args, "pkg");
+            if pkg.is_empty() {
+                return Some(Value::String("[]".to_string()));
+            }
+            let existing = match call("prefs.get", &json!({"name": PREFS, "key": pkg})) {
+                Value::String(s) => Some(s),
+                _ => None,
+            };
+            Some(Value::String(list_json(Some(&pkg), existing.as_deref())))
+        }
+        "applog.packages" => {
+            let all = call("prefs.all", &json!({"name": PREFS}));
+            let mut stored = Vec::new();
+            if let Value::String(text) = all {
+                if let Ok(Value::Object(map)) = crate::remote_json::parse(&text) {
+                    for (k, v) in map {
+                        let s = match v {
+                            Value::String(s) => s,
+                            other => org_json::java_to_string(&other),
+                        };
+                        stored.push((k, s));
+                    }
+                }
+            } else if let Value::Object(map) = all {
+                for (k, v) in map {
+                    let s = match v {
+                        Value::String(s) => s,
+                        other => org_json::java_to_string(&other),
+                    };
+                    stored.push((k, s));
+                }
+            }
+            Some(Value::String(packages_json(&stored)))
+        }
+        "applog.add" => {
+            let pkg = org_json::opt_str(args, "pkg");
+            let kind = org_json::opt_str(args, "kind");
+            let detail = org_json::opt_str(args, "detail");
+            if pkg.is_empty() || kind.is_empty() {
+                return Some(Value::Null);
+            }
+            let existing = match call("prefs.get", &json!({"name": PREFS, "key": pkg})) {
+                Value::String(s) => Some(s),
+                _ => None,
+            };
+            if let Some(text) = add(
+                Some(&pkg),
+                existing.as_deref(),
+                now_ms(),
+                Some(&kind),
+                Some(&detail),
+            ) {
+                let _ = call(
+                    "prefs.put",
+                    &json!({"name": PREFS, "key": pkg, "value": text}),
+                );
+            }
+            Some(Value::Null)
+        }
+        "applog.clear" => {
+            let pkg = org_json::opt_str(args, "pkg");
+            if !pkg.is_empty() {
+                let _ = call("prefs.remove", &json!({"name": PREFS, "key": pkg}));
+            }
+            Some(Value::Null)
+        }
+        _ => None,
+    }
+}
+
+/// Same as [`platform_op_with`] over a closure that can fail (the JNI bridge
+/// returns `null` for a failed platform call).
+pub fn json_text_to_value(text: &str) -> Value {
+    crate::remote_json::parse(text).unwrap_or(Value::String(text.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +331,94 @@ mod tests {
                 ("strts".to_string(), 55),
                 ("obj".to_string(), 0),
             ]
+        );
+    }
+
+    #[test]
+    fn platform_ops_store_lists_and_clear_over_prefs() {
+        use std::collections::HashMap;
+        let mut prefs: HashMap<String, String> = HashMap::new();
+        let mut call = |op: &str, args: &Value| -> Value {
+            let name = org_json::opt_str(args, "name");
+            let key = org_json::opt_str(args, "key");
+            match op {
+                "prefs.get" => prefs
+                    .get(&format!("{name}:{key}"))
+                    .map(|s| Value::String(s.clone()))
+                    .unwrap_or(Value::Null),
+                "prefs.put" => {
+                    prefs.insert(format!("{name}:{key}"), org_json::opt_str(args, "value"));
+                    Value::Null
+                }
+                "prefs.remove" => {
+                    prefs.remove(&format!("{name}:{key}"));
+                    Value::Null
+                }
+                "prefs.all" => {
+                    let mut m = Map::new();
+                    for (k, v) in &prefs {
+                        if let Some(rest) = k.strip_prefix(&format!("{name}:")) {
+                            m.insert(rest.to_string(), Value::String(v.clone()));
+                        }
+                    }
+                    Value::String(org_json::to_string(&Value::Object(m)))
+                }
+                _ => Value::Null,
+            }
+        };
+        // Not an applog op -> None.
+        assert!(platform_op_with("prefs.get", &json!({}), &mut call).is_none());
+        // Empty package -> "[]" without touching prefs.
+        assert_eq!(
+            platform_op_with("applog.get", &json!({}), &mut call).unwrap(),
+            Value::String("[]".into())
+        );
+        // Add two entries, list newest first.
+        platform_op_with(
+            "applog.add",
+            &json!({"pkg": "com.a", "kind": "connected", "detail": "x"}),
+            &mut call,
+        );
+        platform_op_with(
+            "applog.add",
+            &json!({"pkg": "com.a", "kind": "disconnect", "detail": ""}),
+            &mut call,
+        );
+        let got = platform_op_with("applog.get", &json!({"pkg": "com.a"}), &mut call).unwrap();
+        let Value::String(text) = got else {
+            panic!("expected string");
+        };
+        let arr: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["k"], "disconnect");
+        assert_eq!(arr[1]["k"], "connected");
+        assert!(arr[0]["ts"].as_i64().unwrap() > 0);
+
+        // packages -> [{pkg, first}]
+        let pkgs = platform_op_with("applog.packages", &json!({}), &mut call).unwrap();
+        let Value::String(text) = pkgs else {
+            panic!("expected string");
+        };
+        let rows: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["pkg"], "com.a");
+        assert!(rows[0]["first"].as_i64().unwrap() > 0);
+
+        // Invalid add ignored; clear removes.
+        platform_op_with(
+            "applog.add",
+            &json!({"pkg": "com.a", "kind": "", "detail": ""}),
+            &mut call,
+        );
+        platform_op_with("applog.clear", &json!({"pkg": "com.a"}), &mut call);
+        assert_eq!(
+            platform_op_with("applog.get", &json!({"pkg": "com.a"}), &mut call).unwrap(),
+            Value::String("[]".into())
+        );
+        // list_json/packages_json shapes.
+        assert_eq!(
+            packages_json(&[("a".into(), r#"[{"ts":5,"k":"x"}]"#.into())]),
+            r#"[{"pkg":"a","first":5}]"#
         );
     }
 }

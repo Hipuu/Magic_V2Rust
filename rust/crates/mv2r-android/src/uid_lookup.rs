@@ -155,6 +155,21 @@ pub fn handle_request(
     my_uid: i32,
     lookup: impl FnOnce(&LookupRequest) -> Result<i64, &'static str>,
 ) -> String {
+    handle_request_with(line, sdk_int, peer_uid, my_uid, |req| {
+        lookup(req).map_err(str::to_string)
+    })
+}
+
+/// [`handle_request`] with an owned error text (the Android JNI handler
+/// obtains the Java exception simple name from `getConnectionOwnerUid` at
+/// runtime).
+pub fn handle_request_with(
+    line: Option<&str>,
+    sdk_int: i32,
+    peer_uid: i32,
+    my_uid: i32,
+    lookup: impl FnOnce(&LookupRequest) -> Result<i64, String>,
+) -> String {
     if peer_uid != my_uid {
         return "err forbidden".to_string();
     }
@@ -315,5 +330,13 @@ mod tests {
 
         let reply = handle_request(Some("tcp 10.0.0.2 40000 1.1.1.1 443"), 34, 7, 7, |_| Ok(-1));
         assert_eq!(reply, "-1");
+
+        // Owned error text variant.
+        let reply = handle_request_with(Some("udp 10.0.0.2 40000 1.1.1.1 53"), 34, 7, 7, |_| {
+            Err("SecurityException".to_string())
+        });
+        assert_eq!(reply, "err SecurityException");
+        let reply = handle_request_with(Some("bad"), 34, 1, 2, |_| Ok(1));
+        assert_eq!(reply, "err forbidden");
     }
 }

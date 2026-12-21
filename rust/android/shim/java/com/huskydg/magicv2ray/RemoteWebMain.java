@@ -2,7 +2,10 @@
 // Logic-free Android framework shim for Magic V2Rust (ADR-007). Do not edit by hand.
 package com.huskydg.magicv2ray;
 
+import android.content.Context;
 import android.os.Build;
+
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -30,11 +33,43 @@ public final class RemoteWebMain {
         }
         try {
             loadNative(args[0], args[1]);
+            attachSystemContext();
             int code = NativeBridge.remoteWebMainRun(args[0], args[1], args[2]);
             System.exit(code);
         } catch (Throwable t) {
             System.err.println("cannot start the remote WebUI: " + t);
             System.exit(4);
+        }
+    }
+
+    /**
+     * app_process has no Application Context; ActivityThread.systemMain()'s
+     * system Context gives the package manager / icon rendering callbacks
+     * (`/api/apps`, `/api/app/icon/...`) the same data the app has in non-root
+     * mode (RemotePackages.context()).
+     */
+    private static void attachSystemContext() {
+        try {
+            try {
+                android.os.Looper.prepareMainLooper();
+            } catch (IllegalStateException ignored) {
+            }
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Object sm = at.getMethod("systemMain").invoke(null);
+            Context sys = (Context) at.getMethod("getSystemContext").invoke(sm);
+            if (sys == null) return;
+            JSONObject env = new JSONObject();
+            env.put("packageName", sys.getPackageName());
+            env.put("filesDir", sys.getFilesDir() == null ? "" : sys.getFilesDir().getAbsolutePath());
+            env.put("cacheDir", sys.getCacheDir() == null ? "" : sys.getCacheDir().getAbsolutePath());
+            env.put("nativeLibraryDir", "");
+            env.put("sdk", Build.VERSION.SDK_INT);
+            env.put("nonRoot", false);
+            env.put("versionName", "");
+            env.put("versionCode", 0);
+            NativeBridge.nativeAttach(sys, env.toString());
+        } catch (Throwable t) {
+            System.err.println("remote WebUI: no system context: " + t);
         }
     }
 

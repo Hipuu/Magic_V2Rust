@@ -9,11 +9,12 @@
 //! | xray | `bin/<abi>/xray` | `lib/<abi>/libxray.so` |
 //! | helper | `bin/<abi>/xhuskydg_helper` | `lib/<abi>/libxhuskydg_helper.so` |
 //! | bpf2socks | `bin/<abi>/bpf2socks` | `lib/<abi>/libbpf2socks.so` |
+//! | busybox | `bin/<abi>/busybox` | `lib/<abi>/libbusybox.so` |
 //!
 //! The APK is also a flashable module zip: `module/customize.sh` extracts
-//! `lib/<abi>/lib{xray,xhuskydg_helper,bpf2socks}.so` from an APK (renamed to
-//! `.zip`) or `bin/<abi>/*` from a headless module zip, so both layouts are
-//! produced from the same prebuilt files.
+//! `lib/<abi>/lib{xray,xhuskydg_helper,bpf2socks,busybox}.so` from an APK
+//! (renamed to `.zip`) or `bin/<abi>/*` from a headless module zip, so both
+//! layouts are produced from the same prebuilt files.
 //!
 //! Staging is intentionally graceful: when a prebuilt binary is missing the
 //! APK is still assembled and the summary lists exactly what is missing and
@@ -40,7 +41,7 @@ pub struct PayloadComponent {
     pub native_only: &'static str,
 }
 
-pub const PAYLOAD_COMPONENTS: [PayloadComponent; 3] = [
+pub const PAYLOAD_COMPONENTS: [PayloadComponent; 4] = [
     PayloadComponent {
         module_name: "xray",
         lib_name: "libxray.so",
@@ -58,6 +59,12 @@ pub const PAYLOAD_COMPONENTS: [PayloadComponent; 3] = [
         lib_name: "libbpf2socks.so",
         alias_name: "bpf2socks",
         native_only: "bpf2socks",
+    },
+    PayloadComponent {
+        module_name: "busybox",
+        lib_name: "libbusybox.so",
+        alias_name: "busybox",
+        native_only: "busybox",
     },
 ];
 
@@ -242,7 +249,12 @@ pub fn summary_line(payload: &AbiPayload) -> String {
         })
         .collect();
     if payload.missing.is_empty() {
-        format!("payload {abi}: {} (3/3)", included.join(", "))
+        format!(
+            "payload {abi}: {} ({}/{})",
+            included.join(", "),
+            payload.files.len(),
+            PAYLOAD_COMPONENTS.len()
+        )
     } else {
         format!(
             "payload {abi}: {} (missing: {})",
@@ -285,7 +297,7 @@ mod tests {
         write_payload(dir.path(), Abi::Arm64V8a);
         let p = stage_abi(dir.path(), Abi::Arm64V8a).unwrap();
         assert!(p.is_complete());
-        assert_eq!(p.files.len(), 3);
+        assert_eq!(p.files.len(), 4);
         let apk: Vec<&str> = p.files.iter().map(|f| f.apk_entry.as_str()).collect();
         assert_eq!(
             apk,
@@ -293,6 +305,7 @@ mod tests {
                 "lib/arm64-v8a/libxray.so",
                 "lib/arm64-v8a/libxhuskydg_helper.so",
                 "lib/arm64-v8a/libbpf2socks.so",
+                "lib/arm64-v8a/libbusybox.so",
             ]
         );
         let module: Vec<&str> = p.files.iter().map(|f| f.module_entry.as_str()).collect();
@@ -302,6 +315,7 @@ mod tests {
                 "bin/arm64-v8a/xray",
                 "bin/arm64-v8a/xhuskydg_helper",
                 "bin/arm64-v8a/bpf2socks",
+                "bin/arm64-v8a/busybox",
             ]
         );
         assert_eq!(
@@ -310,11 +324,12 @@ mod tests {
                 "lib/arm64-v8a/libxray.so",
                 "lib/arm64-v8a/libxhuskydg_helper.so",
                 "lib/arm64-v8a/libbpf2socks.so",
+                "lib/arm64-v8a/libbusybox.so",
             ]
         );
-        assert_eq!(entry_names(&p, true).len(), 6);
+        assert_eq!(entry_names(&p, true).len(), 8);
         assert!(p.files.iter().all(|f| f.size == 64 && f.sha256.len() == 64));
-        assert!(summary_line(&p).contains("3/3"));
+        assert!(summary_line(&p).contains("4/4"));
     }
 
     #[test]
@@ -322,10 +337,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = stage_abi(dir.path(), Abi::X86_64).unwrap();
         assert!(p.files.is_empty());
-        assert_eq!(p.missing.len(), 3);
+        assert_eq!(p.missing.len(), 4);
         assert_eq!(
             p.missing_libs(),
-            vec!["libxray.so", "libxhuskydg_helper.so", "libbpf2socks.so"]
+            vec![
+                "libxray.so",
+                "libxhuskydg_helper.so",
+                "libbpf2socks.so",
+                "libbusybox.so"
+            ]
         );
         assert!(p
             .missing
@@ -341,10 +361,10 @@ mod tests {
         fs::write(abi_dir.join("libxhuskydg_helper.so"), elf_for(Abi::X86_64)).unwrap();
         let p = stage_abi(dir.path(), Abi::X86_64).unwrap();
         assert_eq!(p.files.len(), 1);
-        assert_eq!(p.missing.len(), 2);
+        assert_eq!(p.missing.len(), 3);
         let line = summary_line(&p);
         assert!(line.contains("libxhuskydg_helper.so"));
-        assert!(line.contains("missing: libxray.so, libbpf2socks.so"));
+        assert!(line.contains("missing: libxray.so, libbpf2socks.so, libbusybox.so"));
     }
 
     #[test]
@@ -355,10 +375,11 @@ mod tests {
         fs::remove_file(abi_dir.join("libxray.so")).unwrap();
         fs::remove_file(abi_dir.join("libbpf2socks.so")).unwrap();
         let p = stage_abi(dir.path(), Abi::Arm64V8a).unwrap();
-        assert_eq!(p.files.len(), 3);
+        assert_eq!(p.files.len(), 4);
         assert_eq!(p.files[0].source, abi_dir.join("xray-rust"));
         assert_eq!(p.files[2].source, abi_dir.join("bpf2socks"));
         assert_eq!(p.files[1].source, abi_dir.join("libxhuskydg_helper.so"));
+        assert_eq!(p.files[3].source, abi_dir.join("libbusybox.so"));
         assert!(p.is_complete());
     }
 

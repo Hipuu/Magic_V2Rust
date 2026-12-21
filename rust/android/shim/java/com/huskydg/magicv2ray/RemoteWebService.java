@@ -29,6 +29,9 @@ public final class RemoteWebService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // StartForegroundService requires startForeground() before the first
+        // stopSelf(), even when the config turns out to be unusable.
+        NativeBridge.foreground(this, "mv_remote_webui", 7312, "Magic V2Ray", "Remote WebUI is running");
         NativeBridge.attach(this);
         JSONObject p = NativeBridge.executePlan(this, null, NativeBridge.remoteWebOnStart());
         if (p != null) {
