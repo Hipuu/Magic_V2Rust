@@ -294,6 +294,16 @@ pub fn tr(key: &str, params: &[(&str, &str)]) -> String {
     translate_with(&lang, key, &owned).unwrap_or_else(|_| lookup(&lang, key))
 }
 
+/// `t(key, params)` in an explicit language (pure helpers with a `lang`
+/// parameter).
+pub fn tr_for(lang: &str, key: &str, params: &[(&str, &str)]) -> String {
+    let owned: Vec<(String, String)> = params
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    translate_with(lang, key, &owned).unwrap_or_else(|_| lookup(lang, key))
+}
+
 /// Sets the language used by `t()` (Rust-owned replacement for `main.js`'s
 /// top-level `currentLang`). Unknown languages fall back to English at lookup.
 #[wasm_bindgen(js_name = setCurrentLang)]

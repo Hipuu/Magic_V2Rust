@@ -110,8 +110,16 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `apk_installer`, `system_dns`, `remote_packages`, `users_main`. 285 tests in
   mv2r-android, clippy + aarch64-linux-android check clean. Remaining: Android platform
   glue/traits→JNI, generated shim, MainActivity/WebView, root shell runner, assets staging.
-- In flight at 2026-12-21 03:10: WebUI remaining smaller modules (`excludeapps`, `external`,
-  `geoassets`, remote shims) — verify/gate/document/push when it reports.
+- **WebUI batch 2: done 2026-12-21 03:25.** New in `mv2r-webui`: `excludeapps`, `geoassets`,
+  `external`, `remote_shim`, `remote_override`, `remotewebui`, `remote_login`, `js_async`,
+  `webuiInit` ordering updates; 92 unit + 21 oracle tests pass, `cargo run -p xtask -- webui`
+  + `node rust/tools/webui-wasm-smoke.mjs` OK. Remaining JS: `main.js` DOM/UI flows,
+  `vars.js`/`helper.js`/`i18n.js` script-tag replacement, `index.html`/`login.html`
+  cut-over (loader demo exists at `mv2r-webui/demo/loader.js`).
+- Workspace gate at 2026-12-21 03:30: clippy clean, **878 tests pass**, wasm32 +
+  aarch64-linux-android checks clean.
+- Next: `main.js` DOM port + page cut-over; Android traits→JNI glue + generated logic-free
+  shim + `xtask android` APK build; bpf2socks eBPF Rust rewrite (fork ready).
 - Next: `main.js` DOM/UI port + index.html cut-over, generated Android shim + APK build
   (`xtask android`), bpf2socks eBPF rewrite (fork ready).
 

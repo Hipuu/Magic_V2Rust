@@ -1,0 +1,269 @@
+{
+ "labelCases": [
+  {
+   "lang": "vi-VN",
+   "expected": {
+    "htmlLang": "vi",
+    "sub": "Đăng nhập vào bảng điều khiển",
+    "user": "Tên đăng nhập",
+    "pass": "Mật khẩu",
+    "go": "Đăng nhập"
+   }
+  },
+  {
+   "lang": "en-US",
+   "expected": {
+    "htmlLang": "en",
+    "sub": "Sign in to the control board",
+    "user": "User name",
+    "pass": "Password",
+    "go": "Sign in"
+   }
+  },
+  {
+   "lang": "VI",
+   "expected": {
+    "htmlLang": "vi",
+    "sub": "Đăng nhập vào bảng điều khiển",
+    "user": "Tên đăng nhập",
+    "pass": "Mật khẩu",
+    "go": "Đăng nhập"
+   }
+  },
+  {
+   "lang": "fr-FR",
+   "expected": {
+    "htmlLang": "en",
+    "sub": "Sign in to the control board",
+    "user": "User name",
+    "pass": "Password",
+    "go": "Sign in"
+   }
+  }
+ ],
+ "submitCases": [
+  {
+   "input": {
+    "user": "  admin ",
+    "pass": " pw ",
+    "resp": {
+     "status": 200,
+     "body": "{\"ok\":true,\"csrf\":\"csrf1\"}"
+    }
+   },
+   "expected": {
+    "xhrs": [
+     {
+      "method": "POST",
+      "url": "/api/login",
+      "body": {
+       "user": "admin",
+       "password": " pw "
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      }
+     }
+    ],
+    "msg": "",
+    "passValue": " pw ",
+    "goDisabled": true,
+    "session": {
+     "mv_csrf": "csrf1"
+    },
+    "locations": [
+     "/"
+    ]
+   }
+  },
+  {
+   "input": {
+    "user": "admin",
+    "pass": "",
+    "resp": {
+     "status": 200,
+     "body": "{}"
+    }
+   },
+   "expected": {
+    "xhrs": [],
+    "msg": "Enter the user name and the password.",
+    "passValue": "",
+    "goDisabled": false,
+    "session": {},
+    "locations": []
+   }
+  },
+  {
+   "input": {
+    "user": "   ",
+    "pass": "x",
+    "resp": {
+     "status": 200,
+     "body": "{}"
+    }
+   },
+   "expected": {
+    "xhrs": [],
+    "msg": "Enter the user name and the password.",
+    "passValue": "x",
+    "goDisabled": false,
+    "session": {},
+    "locations": []
+   }
+  },
+  {
+   "input": {
+    "user": "admin",
+    "pass": "bad",
+    "resp": {
+     "status": 403,
+     "body": "{\"ok\":false,\"error\":\"Wrong password\"}"
+    }
+   },
+   "expected": {
+    "xhrs": [
+     {
+      "method": "POST",
+      "url": "/api/login",
+      "body": {
+       "user": "admin",
+       "password": "bad"
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      }
+     }
+    ],
+    "msg": "Wrong password",
+    "passValue": "",
+    "goDisabled": false,
+    "session": {},
+    "locations": []
+   }
+  },
+  {
+   "input": {
+    "user": "admin",
+    "pass": "bad",
+    "resp": {
+     "status": 500,
+     "body": "not json"
+    }
+   },
+   "expected": {
+    "xhrs": [
+     {
+      "method": "POST",
+      "url": "/api/login",
+      "body": {
+       "user": "admin",
+       "password": "bad"
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      }
+     }
+    ],
+    "msg": "HTTP 500",
+    "passValue": "",
+    "goDisabled": false,
+    "session": {},
+    "locations": []
+   }
+  },
+  {
+   "input": {
+    "user": "admin",
+    "pass": "pw",
+    "resp": {
+     "status": 200,
+     "body": "{\"ok\":false}"
+    }
+   },
+   "expected": {
+    "xhrs": [
+     {
+      "method": "POST",
+      "url": "/api/login",
+      "body": {
+       "user": "admin",
+       "password": "pw"
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      }
+     }
+    ],
+    "msg": "HTTP 200",
+    "passValue": "",
+    "goDisabled": false,
+    "session": {},
+    "locations": []
+   }
+  },
+  {
+   "input": {
+    "user": "admin",
+    "pass": "pw",
+    "resp": {
+     "status": 200,
+     "body": "{\"ok\":true}"
+    }
+   },
+   "expected": {
+    "xhrs": [
+     {
+      "method": "POST",
+      "url": "/api/login",
+      "body": {
+       "user": "admin",
+       "password": "pw"
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      }
+     }
+    ],
+    "msg": "",
+    "passValue": "pw",
+    "goDisabled": true,
+    "session": {
+     "mv_csrf": "undefined"
+    },
+    "locations": [
+     "/"
+    ]
+   }
+  },
+  {
+   "input": {
+    "user": "admin",
+    "pass": "pw",
+    "resp": {
+     "networkError": true
+    }
+   },
+   "expected": {
+    "xhrs": [
+     {
+      "method": "POST",
+      "url": "/api/login",
+      "body": {
+       "user": "admin",
+       "password": "pw"
+      },
+      "headers": {
+       "Content-Type": "application/json"
+      }
+     }
+    ],
+    "msg": "Cannot reach the server.",
+    "passValue": "pw",
+    "goDisabled": false,
+    "session": {},
+    "locations": []
+   }
+  }
+ ]
+}

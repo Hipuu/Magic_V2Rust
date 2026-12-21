@@ -12,6 +12,10 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
+// Geo database fmtDate() uses the local timezone; pin it so fixtures are
+// reproducible on any machine (the Rust helper takes an explicit offset).
+process.env.TZ = 'UTC';
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');
 const webroot = path.join(repo, 'app', 'src', 'main', 'assets', 'webroot');
@@ -971,10 +975,1356 @@ function buildAppsettingsFixtures() {
   writeFixture('appsettings.json', { hsvToHex: hsvCases, hexToHsv: hexCases, dominantColor: domCases });
 }
 
+// ---------------------------------------------------------------------------
+// U9 shared helpers: fake DOM + base scripts
+// ---------------------------------------------------------------------------
+function makeFakeDom() {
+  function mk(tag) {
+    const el = {
+      tagName: String(tag || 'div').toUpperCase(),
+      style: {}, dataset: {}, attrs: {}, children: [],
+      innerHTML: '', textContent: '', value: '', checked: false, disabled: false,
+      scrollTop: 0, clientHeight: 600, scrollHeight: 600, _listeners: {},
+      classList: {
+        _s: new Set(),
+        add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); },
+        toggle(c, on) { if (on === undefined) { this._s.has(c) ? this._s.delete(c) : this._s.add(c); } else if (on) this._s.add(c); else this._s.delete(c); },
+        contains(c) { return this._s.has(c); },
+      },
+      appendChild(c) { this.children.push(c); return c; },
+      append(...cs) { for (const c of cs) this.children.push(c); },
+      addEventListener(ev, fn) { (this._listeners[ev] = this._listeners[ev] || []).push(fn); },
+      removeEventListener() {},
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      removeAttribute(k) { delete this.attrs[k]; },
+      getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+      focus() { this.focused = true; }, select() { this.selected = true; }, showModal() {}, close() {},
+      click() { const fns = this._listeners.click || []; if (fns.length) fns.forEach(fn => fn.call(this, { preventDefault() {}, target: this })); else if (typeof this.onclick === 'function') this.onclick({ preventDefault() {}, target: this }); },
+      querySelectorAll() { return []; }, querySelector() { return null; }, closest() { return null; },
+      remove() {},
+    };
+    return el;
+  }
+  const document = {
+    readyState: 'complete', hidden: false,
+    documentElement: mk('html'), body: mk('body'),
+    _els: {},
+    getElementById(id) { if (!(this._els[id])) this._els[id] = mk('div'); return this._els[id]; },
+    createElement(tag) { return mk(tag); },
+    createTextNode(t) { return { textContent: t }; },
+    addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; },
+    execCommand() { return false; },
+  };
+  return document;
+}
+
+function loadBaseScripts(ctx) {
+  vm.runInContext(read('helper.js'), ctx, { filename: 'helper.js' });
+  vm.runInContext(read('i18n.js'), ctx, { filename: 'i18n.js' });
+  vm.runInContext(read('vars.js'), ctx, { filename: 'vars.js' });
+  const main = read('main.js');
+  vm.runInContext('currentLang = "en";', ctx);
+  ctx.t = vm.runInContext('(' + findFunction(main, 't') + ')', ctx);
+  return main;
+}
+
+function projApp(a) {
+  return {
+    packageName: a.packageName,
+    appLabel: a.appLabel,
+    isSystem: !!a.isSystem,
+    owner: a.owner === undefined ? null : a.owner,
+    users: (a.users || []).map(u => ({ id: String(u.id), name: u.name || '' })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 7. excludeapps.js
+// ---------------------------------------------------------------------------
+function buildExcludeappsFixtures() {
+  const dom = makeFakeDom();
+  const ctx = makeWebContext({});
+  ctx.document = dom;
+  loadBaseScripts(ctx);
+  ctx.__execs = [];
+  ctx.__usersJavaOut = '';
+  ctx.__pmOut = '';
+  ctx.__execOut = '';
+  ctx.execShell = (cmd, cb) => {
+    ctx.__execs.push(cmd);
+    let out = ctx.__execOut;
+    if (cmd.indexOf('UsersMain') >= 0) out = ctx.__usersJavaOut;
+    else if (cmd.indexOf('pm list users') >= 0) out = ctx.__pmOut;
+    if (cb) cb(out, '', 0);
+  };
+  ctx.writeFileB64 = () => {};
+  ctx.applyActiveConfig = () => {};
+  ctx.rememberUserUid = () => {};
+  vm.runInContext(read('excludeapps.js'), ctx, { filename: 'excludeapps.js' });
+  const exState = vm.runInContext('_exclude', ctx);
+
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const parse = [
+    '', '# only a comment', 'com.a\ncom.b@10\r\ncom.c@x\n  com.d # inline\n\ncom.e@0\ncom.f@\ncom.g-1\n',
+    'com.a\ncom.huskydg.magicv2ray\ncom.a@12\ncom.a@12@3',
+  ].map(text => ({ text, expected: ctx._parseExcludeList(text) }));
+
+  const suffix = [
+    { user: '0', name: '', key: 'com.a' },
+    { user: '10', name: 'Work', key: 'com.a@10' },
+    { user: '999', name: '', key: 'com.a@999' },
+  ].map(inst => ({ inst, expected: ctx._instSuffix(inst), key: ctx._exKey('com.a', inst.user) }));
+
+  const instances = [
+    { packageName: 'com.a', appLabel: 'A', isSystem: false },
+    { packageName: 'com.a', appLabel: 'A', isSystem: false, users: [{ id: '10', name: 'Work' }, { id: 999, name: '' }] },
+    { packageName: 'com.b', appLabel: 'B', isSystem: false, owner: false, users: [{ id: '999', name: 'Dual' }] },
+  ].map(app => {
+    const norm = { ...app, users: (app.users || []).map(u => ({ id: String(u.id), name: u.name || '' })) };
+    exState.userFilter = 'all';
+    const expectedAll = ctx._visibleInstances(norm).map(i => ({ ...i }));
+    exState.userFilter = '10';
+    const expectedWork = ctx._visibleInstances(norm).map(i => ({ ...i }));
+    exState.userFilter = '999';
+    const expectedWorkers = ctx._visibleInstances(norm).map(i => ({ ...i }));
+    return { app: norm, expectedAll, expectedWork, expectedWorkers };
+  });
+
+  const usersApps = [
+    { packageName: 'com.a', appLabel: 'A', isSystem: false, users: [{ id: '999', name: '' }, { id: '10', name: 'Work' }] },
+    { packageName: 'com.b', appLabel: 'B', isSystem: false, users: [{ id: '10', name: '' }, { id: '999', name: 'Dual' }] },
+    { packageName: 'com.c', appLabel: 'C', isSystem: true, users: [{ id: '11', name: 'Clone' }] },
+  ];
+  const collectCases = [];
+  for (const filter of ['all', '0', '10', '11', '77']) {
+    exState.apps = clone(usersApps);
+    exState.userFilter = filter;
+    ctx._collectExcludeUsers();
+    collectCases.push({ apps: usersApps, filter, expectedUsers: exState.users.map(u => ({ ...u })), expectedFilter: exState.userFilter });
+  }
+
+  const filterApps = [
+    { packageName: 'com.user.b', appLabel: 'Beta', isSystem: false },
+    { packageName: 'com.sys.a', appLabel: 'Alpha System', isSystem: true },
+    { packageName: 'com.clone', appLabel: 'Clone', isSystem: false, owner: false, users: [{ id: '999', name: 'Dual' }] },
+    { packageName: 'com.work.c', appLabel: 'Chat', isSystem: false, users: [{ id: '10', name: 'Work' }] },
+  ];
+  const filterInputs = [
+    { filter: 'user', userFilter: 'all', query: '', set: [] },
+    { filter: 'system', userFilter: 'all', query: '', set: [] },
+    { filter: 'all', userFilter: '10', query: '', set: [] },
+    { filter: 'all', userFilter: '999', query: '', set: [] },
+    { filter: 'user', userFilter: 'all', query: 'chat', set: [] },
+    { filter: 'user', userFilter: 'all', query: 'COM.SYS', set: [] },
+    { filter: 'excluded', userFilter: 'all', query: '', set: ['com.user.b', 'com.work.c@10', 'com.unknown'] },
+    { filter: 'all', userFilter: 'all', query: 'zzz', set: [] },
+  ];
+  const filterCases = filterInputs.map(c => {
+    const st = exState;
+    st.apps = clone(filterApps);
+    st.set = new Set(c.set);
+    st.filter = c.filter; st.userFilter = c.userFilter; st.query = c.query;
+    ctx.renderExcludeList();
+    return {
+      input: c,
+      expected: {
+        rows: st.filtered.map(r => ({ pkg: r.app.packageName, key: r.inst.key })),
+        countText: dom._els['exclude-count'].textContent,
+      },
+    };
+  });
+
+  // pagination (render once loads page 1, then loadExcludePage twice)
+  const manyApps = Array.from({ length: 85 }, (_, i) => ({ packageName: 'com.p' + i, appLabel: 'App ' + String(i).padStart(2, '0'), isSystem: false }));
+  const st = exState;
+  st.apps = clone(manyApps); st.set = new Set(); st.filter = 'user'; st.userFilter = 'all'; st.query = '';
+  const container = dom.getElementById('exclude-list-container');
+  container.children = [];
+  ctx.renderExcludeList();
+  const pages = [container.children.length, st.endReached, st.loadedCount];
+  ctx.loadExcludePage();
+  pages.push(container.children.length, st.endReached, st.loadedCount);
+  ctx.loadExcludePage();
+  pages.push(container.children.length, st.endReached, st.loadedCount);
+  ctx.loadExcludePage();
+  pages.push(container.children.length, st.endReached, st.loadedCount);
+
+  // _withOtherUsers (UsersMain JSON) and pm fallback
+  const withOtherCases = [];
+  {
+    const baseApps = [{ packageName: 'com.owner', appLabel: 'Owner', isSystem: false }];
+    const javaOut = 'noise line\n{"users":[{"id":10,"name":"Work"},{"id":999,"name":""}],"apps":[{"p":"com.owner","u":10,"uid":1010,"l":"Owner Work","s":true},{"p":"com.clone","u":999,"uid":10999,"l":"Clone App"},{"p":"bad pkg","u":10}]}';
+    ctx.__usersJavaOut = javaOut; ctx.__pmOut = '';
+    let res;
+    ctx._withOtherUsers(clone(baseApps), (a) => { res = a; });
+    withOtherCases.push({ kind: 'java', usersJavaOut: javaOut, pmOut: '', apps: baseApps, expected: res.map(projApp), uidCalls: [] });
+    const pmOut = '#10 Work\ncom.a\ncom.b\n#999 Dual\ncom.a\n#x bad\ncom.c\n';
+    ctx.__usersJavaOut = 'no users json here'; ctx.__pmOut = pmOut;
+    let res2;
+    ctx._withOtherUsers(clone([{ packageName: 'com.b', appLabel: 'B', isSystem: true }]), (a) => { res2 = a; });
+    withOtherCases.push({ kind: 'pm', usersJavaOut: 'no users json here', pmOut, apps: [{ packageName: 'com.b', appLabel: 'B', isSystem: true }], expected: res2.map(projApp) });
+    // direct pm merge
+    const direct = clone([{ packageName: 'com.x', appLabel: 'X', isSystem: false }]);
+    ctx.__usersJavaOut = ''; ctx.__pmOut = pmOut;
+    ctx._withOtherUsersPm(direct, () => {});
+    withOtherCases.push({ kind: 'pm-direct', usersJavaOut: '', pmOut, apps: [{ packageName: 'com.x', appLabel: 'X', isSystem: false }], expected: direct.map(projApp) });
+  }
+
+  const parsePmApps = ['com.user.a\ncom.user.b\n---\ncom.user.a\ncom.user.b\ncom.sys.c\ncom.sys.c\nbad pkg\n',
+    'com.one\n---\n', '---\ncom.sys.only\n'].map(out => {
+    // exercise the fallback branch of _loadInstalledApps by stubbing ksu.listPackages to []
+    const d2 = makeFakeDom();
+    const c2 = makeWebContext({});
+    c2.document = d2; loadBaseScripts(c2);
+    c2.ksu = { listPackages: () => [] };
+    c2.__out = out;
+    c2.execShell = (cmd, cb) => { if (cmd.indexOf('UsersMain') >= 0) cb('', '', 0); else if (cmd.indexOf('pm list users') >= 0) cb('', '', 0); else cb(c2.__out, '', 0); };
+    vm.runInContext(read('excludeapps.js'), c2);
+    let res;
+    c2._loadInstalledApps((a) => { res = a; });
+    return { out, expected: res.map(projApp) };
+  });
+
+  writeFixture('excludeapps.json', {
+    parse, suffix, instances, collect: collectCases, filters: filterCases,
+    pagination: { apps: 85, pages },
+    withOther: withOtherCases, pmFallback: parsePmApps,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 8. geoassets.js
+// ---------------------------------------------------------------------------
+async function buildGeoassetsFixtures() {
+  const dom = makeFakeDom();
+  const ctx = makeWebContext({});
+  ctx.document = dom;
+  const main = loadBaseScripts(ctx);
+  ctx.shQuote = vm.runInContext('(' + findFunction(main, 'shQuote') + ')', ctx);
+  ctx.__toasts = [];
+  ctx.showToast = (m, k) => { ctx.__toasts.push({ m, k }); };
+  ctx.__confirm = true;
+  ctx.showConfirm = async () => ctx.__confirm;
+  ctx.showLoading = () => {};
+  ctx.__forceRestart = [];
+  ctx._forceRestart = (opts, cb) => { ctx.__forceRestart.push(opts); if (cb) cb(); };
+  ctx.__dlResponse = { ok: true, path: '/cache/geo.dat' };
+  ctx.httpDownload = async (opts) => { ctx.__dlOpts = opts; return ctx.__dlResponse; };
+  ctx.__cmds = [];
+  ctx.__responder = () => '';
+  ctx.execShellAsync = async (cmd) => { ctx.__cmds.push(cmd); return ctx.__responder(cmd); };
+  const src = injectIifeExports(read('geoassets.js'),
+    'globalThis.__geo = { fmtSize, fmtDate, reseedScript, list, refresh, rename, remove, download, openDownload, closeDownload };');
+  vm.runInContext(src, ctx, { filename: 'geoassets.js' });
+  const g = ctx.__geo;
+  const tick = () => new Promise(r => setTimeout(r, 0));
+
+  const fmtSizeInputs = ['0', '1', '1023', '1024', '1536', '2047', '1048576', '1572864', '1048575', '2097152', '12345678', 'abc', '', ' 2048 ', '-5', 'Infinity', 'NaN'];
+  const fmtSize = fmtSizeInputs.map(s => ({ input: s, expected: g.fmtSize(s) }));
+  const fmtDateInputs = ['1700000000', '0', '', 'abc', 'Infinity', '-1', '1', '2147483647', '999999999999'];
+  const fmtDate = fmtDateInputs.map(s => ({ input: s, expected: g.fmtDate(s) }));
+  const reseed = ['geoip.dat', 'geosite.dat', 'custom.dat', ''].map(name => ({ name, expected: g.reseedScript(name) }));
+
+  const listOut = 'geoip.dat|123|1700000000|1\r\ngeosite.dat|2048|1700000001|0\nfoo.dat.new|10|0|0\nbad name.dat|1|2|3\nshort|1\n\ngeo.dat|1572864|1700000002|0';
+  ctx.__responder = () => listOut;
+  const listRows = await g.list();
+  const listCmd = ctx.__cmds[ctx.__cmds.length - 1];
+
+  // refresh rendering (text / subtitle / buttons) with fake DOM
+  const box = dom.getElementById('geo-assets-list');
+  box.children = [];
+  ctx.__responder = () => listOut;
+  await g.refresh();
+  const rendered = box.children.map(row => ({
+    name: row.children[0] ? row.children[0].children[0].textContent : null,
+    subtitle: row.children[0] ? row.children[0].children[1].textContent : null,
+    buttons: row.children.slice(1).map(b => b.textContent),
+  }));
+  // empty list
+  const box2 = dom.getElementById('geo-assets-list');
+  box2.children = [];
+  ctx.__responder = () => '';
+  await g.refresh();
+  const emptyRender = { classes: box2.children.map(c => c.className), texts: box2.children.map(c => c.textContent) };
+  // listCmd captured before (clear responder must not clobber)
+  const geoPaths = vm.runInContext('({ moddir: MODDIR, geoDir: GEO_ASSETS_DIR })', ctx);
+  writeFixture('geoassets.json', {
+    paths: geoPaths,
+    fmtSize, fmtDate, reseed, listRows, listOut, listCmd, rendered, emptyRender,
+    flows: [],
+  });
+
+  // ---- flows (rename / remove / download)
+  const flows = [];
+  const reset = () => { ctx.__toasts = []; ctx.__cmds = []; ctx.__forceRestart = []; ctx.__confirm = true; };
+  const after = async () => { await tick(); await tick(); };
+
+  // rename cases
+  const renameInputs = [
+    { oldName: 'geoip.dat', newName: 'my-geo', out: 'OK' },
+    { oldName: 'geoip.dat', newName: 'geoip.dat', out: 'OK' },
+    { oldName: 'geoip.dat', newName: 'bad name', out: 'OK' },
+    { oldName: 'geoip.dat', newName: '', out: 'OK' },
+    { oldName: 'geoip.dat', newName: 'exists.dat', out: 'EXISTS' },
+    { oldName: 'geoip.dat', newName: 'fail.dat', out: 'FAIL' },
+    { oldName: 'custom.dat', newName: 'renamed.DAT', out: 'OK' },
+  ];
+  for (const c of renameInputs) {
+    reset();
+    ctx.__responder = (cmd) => {
+      if (cmd.indexOf('for f in *.dat') >= 0) return '';
+      if (cmd.indexOf('proxy_control status') >= 0) return 'stopped';
+      return c.out;
+    };
+    const ret = await g.rename(c.oldName, c.newName);
+    await after();
+    flows.push({ kind: 'rename', input: c, expected: { ret, toasts: ctx.__toasts, cmds: ctx.__cmds.filter(x => x.indexOf('for f in *.dat') < 0) } });
+  }
+  // remove cases
+  for (const c of [{ name: 'geoip.dat', confirm: true, out: 'ok' }, { name: 'geoip.dat', confirm: false, out: '' }, { name: 'bad name', confirm: true, out: '' }]) {
+    reset(); ctx.__confirm = c.confirm;
+    ctx.__responder = (cmd) => {
+      if (cmd.indexOf('for f in *.dat') >= 0) return '';
+      if (cmd.indexOf('proxy_control status') >= 0) return 'stopped';
+      return c.out;
+    };
+    await g.remove(c.name);
+    await after();
+    flows.push({ kind: 'remove', input: c, expected: { toasts: ctx.__toasts, cmds: ctx.__cmds.filter(x => x.indexOf('for f in *.dat') < 0) } });
+  }
+  // download cases
+  const dlInputs = [
+    { url: 'https://example.com/path/geoip.dat?sig=1#frag', dl: { ok: true, path: '/cache/dl1' }, out: 'OK' },
+    { url: 'http://example.com/x.dat', dl: { ok: true, path: '/cache/dl2' }, out: 'FAIL_FORMAT' },
+    { url: 'https://example.com/y.dat', dl: { ok: true, path: '/cache/dl3' }, out: 'FAIL_SIZE' },
+    { url: 'https://example.com/z.dat', dl: { ok: true, path: '/cache/dl4' }, out: 'FAIL_DL' },
+    { url: 'https://example.com/w.dat', dl: { ok: false, path: '' }, out: '' },
+    { url: 'ftp://example.com/a.dat', dl: { ok: true, path: '/x' }, out: 'OK' },
+    { url: 'https://example.com/bad name.dat', dl: { ok: true, path: '/x' }, out: 'OK' },
+    { url: 'https://example.com/dir/noext', dl: { ok: true, path: '/x' }, out: 'OK' },
+  ];
+  for (const c of dlInputs) {
+    reset();
+    dom.getElementById('geo-dl-url').value = c.url;
+    ctx.__dlResponse = c.dl; ctx.__dlOpts = null;
+    ctx.__responder = (cmd) => {
+      if (cmd.indexOf('for f in *.dat') >= 0) return '';
+      if (cmd.indexOf('proxy_control status') >= 0) return 'stopped';
+      return c.out;
+    };
+    await g.download();
+    await after();
+    flows.push({ kind: 'download', input: c, expected: { toasts: ctx.__toasts, cmds: ctx.__cmds.filter(x => x.indexOf('for f in *.dat') < 0), dlOpts: ctx.__dlOpts, modalDisplay: dom._els['geo-download-modal'] ? dom._els['geo-download-modal'].style.display : null } });
+  }
+  const fixture = JSON.parse(fs.readFileSync(path.join(outDir, 'geoassets.json'), 'utf8'));
+  fixture.flows = flows;
+  writeFixture('geoassets.json', fixture);
+}
+
+// ---------------------------------------------------------------------------
+// 9. external.js
+// ---------------------------------------------------------------------------
+async function buildExternalFixtures() {
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const ctx = makeWebContext({});
+  const main = loadBaseScripts(ctx);
+  ctx.parseProxyUri = vm.runInContext('(' + findFunction(main, 'parseProxyUri') + ')', ctx);
+  ctx._isGroupNode = vm.runInContext('(' + findFunction(main, '_isGroupNode') + ')', ctx);
+  ctx.shQuote = vm.runInContext('(' + findFunction(main, 'shQuote') + ')', ctx);
+  ctx.sanitizeBypassIfaceList = vm.runInContext('(' + findFunction(main, 'sanitizeBypassIfaceList') + ')', ctx);
+  ctx.__toasts = [];
+  ctx.showToast = (m, k) => { ctx.__toasts.push({ m, k }); };
+  ctx.showLoading = () => {};
+  ctx.hideLoading = () => {};
+  ctx._markStatusPending = () => {};
+  ctx.updateStatusDisplay = () => {};
+  ctx.writeFileB64 = () => {};
+  vm.runInContext('advSettings = { mux: true, bypassVpnService: false }; profiles = {}; activeConfig = null; hostsFileText = "";', ctx);
+  vm.runInContext(read('external.js'), ctx, { filename: 'external.js' });
+
+  const setLex = (name, value) => {
+    ctx.__v = value;
+    vm.runInContext(name + ' = __v;', ctx);
+  };
+  const pickNode = (n) => n ? {
+    protocol: n.protocol === undefined ? null : n.protocol,
+    address: n.address === undefined ? null : n.address,
+    port: n.port === undefined ? null : n.port,
+    rawUri: n.rawUri === undefined ? null : n.rawUri,
+  } : null;
+  const projResolve = (r) => ({
+    ok: r.ok, error: r.error === undefined ? null : r.error,
+    rawUri: r.rawUri === undefined ? null : r.rawUri,
+    text: r.text === undefined ? null : r.text,
+    node: pickNode(r.node), entry: pickNode(r.entry),
+    group: r.group === undefined ? null : r.group,
+    logUri: r.logUri === undefined ? null : r.logUri,
+  });
+
+  // remark / displayName
+  const nodeCases = [
+    'vless://uuid@example.com:443?security=tls#My%20Node',
+    'vless://uuid@example.com:443?security=tls',
+    'vless://uuid@example.com:443?security=tls#SOCKS',
+    'socks://127.0.0.1:1080#SOCKS',
+    'socks5://127.0.0.1:1080#My%20Socks',
+    'vmess://' + Buffer.from(JSON.stringify({ v: '2', ps: 'VM Node', add: 'vm.example', port: '443', id: 'uuid', tls: 'tls' })).toString('base64'),
+    'vmess://' + Buffer.from(JSON.stringify({ v: '2', add: 'vm.example', port: '443', id: 'uuid' })).toString('base64'),
+    'trojan://pass@t.example:443?security=tls#Trojan%20%231',
+  ];
+  const remarkCases = nodeCases.map(uri => {
+    const n = ctx.parseProxyUri(uri);
+    return { uri, expectedRemark: ctx._extRemark(n), expectedDisplay: ctx._extDisplayName({}, n) };
+  });
+  const displayCases = [
+    { req: {}, node: null, lang: 'en' },
+    { req: { name: '  spaced   out  ' }, node: null, lang: 'en' },
+    { req: { name: 'x'.repeat(70) }, node: null, lang: 'en' },
+    { req: { name: '', callerLabel: 'Caller', caller: 'com.c' }, node: null, lang: 'en' },
+    { req: { name: 'Given' }, node: { protocol: 'freedom', address: '', port: '' }, lang: 'vi' },
+    { req: {}, node: { protocol: 'freedom', address: '', port: '' }, lang: 'en' },
+    { req: {}, node: { protocol: 'freedom', address: '', port: '' }, lang: 'vi' },
+    { req: {}, node: null, lang: 'en' },
+    { req: { name: '  ' }, node: { protocol: 'vless', address: 'a.example', port: '443', name: ' Remark ' }, lang: 'en' },
+  ].map(c => {
+    vm.runInContext('currentLang = __v;', Object.assign(ctx, { __v: c.lang }));
+    const expected = ctx._extDisplayName(c.req, c.node);
+    return { ...c, expected };
+  });
+  vm.runInContext('currentLang = "en";', ctx);
+
+  ctx.__localAddrs = [];
+  ctx.ksu = {
+    localAddresses: () => JSON.stringify(ctx.__localAddrs || []),
+    nodeAccessLevel: (c) => (ctx.__nodeAccess || []).includes(c),
+  };
+  const localCases = [
+    { address: '127.0.0.1', localAddresses: [] },
+    { address: '127.1.2.3', localAddresses: [] },
+    { address: 'LOCALHOST', localAddresses: [] },
+    { address: '[::1]', localAddresses: [] },
+    { address: '::', localAddresses: [] },
+    { address: '0.0.0.0', localAddresses: [] },
+    { address: '[2001:DB8::1]', localAddresses: [{ addr: '2001:db8::1' }] },
+    { address: '192.168.1.5', localAddresses: [{ addr: '192.168.1.5' }] },
+    { address: '192.168.1.6', localAddresses: [{ addr: '192.168.1.5' }] },
+    { address: '', localAddresses: [] },
+    { address: '127.0.0.2', localAddresses: [{ addr: '127.0.0.2' }, { addr: 'x' }] },
+  ].map(c => {
+    ctx.__localAddrs = c.localAddresses;
+    return { ...c, expected: ctx._extIsLocalTarget(c.address) };
+  });
+
+  ctx.ksu = {
+    localAddresses: () => JSON.stringify(ctx.__localAddrs || []),
+    nodeAccessLevel: (c) => (ctx.__nodeAccess || []).includes(c),
+  };
+  const excludeCases = [
+    { req: {}, entry: null, localAddresses: [] },
+    { req: { exclude: ['com.a', 'com.b', 'com.huskydg.magicv2ray'] }, entry: { address: 'example.com' }, localAddresses: [] },
+    { req: { exclude: ['com.a', 'com.a'] }, entry: { address: '127.0.0.1' }, localAddresses: [] },
+    { req: { caller: 'com.caller', browser: false }, entry: { address: '127.0.0.1' }, localAddresses: [] },
+    { req: { caller: 'com.caller', browser: true }, entry: { address: '127.0.0.1' }, localAddresses: [] },
+    { req: { caller: 'com.caller', browser: false, exclude: ['com.huskydg.magicv2ray'] }, entry: { address: '192.168.1.9' }, localAddresses: [{ addr: '192.168.1.9' }] },
+    { req: { caller: 'com.huskydg.magicv2ray' }, entry: { address: '127.0.0.1' }, localAddresses: [] },
+  ].map(c => {
+    ctx.__localAddrs = c.localAddresses;
+    return { ...c, expected: ctx._extExcludes(c.req, c.entry) };
+  });
+
+  // policy group
+  const pgUris = [
+    'policygroup://localhost/?type=roundRobin&members=' + encodeURIComponent(JSON.stringify(['vless://a', 'trojan://b'])),
+    'policygroup://localhost/?members=' + encodeURIComponent(JSON.stringify(['a', 'b'])),
+    'policygroup://localhost/?type=bogus&members=' + encodeURIComponent(JSON.stringify(['a', 'b'])),
+    'policygroup://localhost/?members=' + encodeURIComponent(JSON.stringify(['a'])),
+    'policygroup://localhost/?members=nope',
+    'POLICYGROUP://localhost/?type=leastPing&members=' + encodeURIComponent(JSON.stringify([' a ', ' b '])),
+    'policygroup://localhost/?type=leastLoad&members=' + encodeURIComponent(JSON.stringify(['a', 2])),
+  ];
+  const policyGroupParse = pgUris.map(uri => ({ uri, expected: ctx._extParsePolicyGroup(uri) }));
+  const policyGroupBuild = [
+    { type: 'random', uris: ['vless://a', 'trojan://b'] },
+    { type: 'leastPing', uris: [] },
+    { type: 'roundRobin', uris: ['a b', 'c&d'] },
+  ].map(c => ({ ...c, expected: ctx._extBuildPolicyGroupUri(c.type, c.uris) }));
+
+  // resolveUri
+  const savedProfiles = {
+    main: {
+      nodes: [
+        { id: 'n1', name: 'Saved', protocol: 'vless', address: 'saved.example', port: '443', rawUri: 'vless://uuid@saved.example:443?security=tls#Saved' },
+        { id: 'g1', name: 'Group', protocol: 'vless', address: 'g.example', port: '443', rawUri: 'pgroup://x', pg: { type: 'random' } },
+        { id: 'c1', name: 'Chain', protocol: 'chain', address: 'x', port: '', rawUri: '' }
+      ]
+    },
+    other: {
+      nodes: [
+        { id: 'n2', name: 'Other', protocol: 'trojan', address: 'o.example', port: '8443', rawUri: 'trojan://pw@o.example:8443?security=tls#Other' }
+      ]
+    }
+  };
+  const hop1 = 'vless://uuid@a.example:443?security=tls#H1';
+  const hop2 = 'trojan://pass@b.example:443?security=tls#H2';
+  const localSocks = 'socks://127.0.0.1:4311#Local';
+  const chainUri = ctx.buildChainUri([hop1, hop2]);
+  const chainWithLocal = ctx.buildChainUri([localSocks, hop2]);
+  const pgUri = ctx._extBuildPolicyGroupUri('leastPing', [hop1, localSocks]);
+  const pgRemote = ctx._extBuildPolicyGroupUri('random', [hop1, hop2]);
+  const resolveInputs = [
+    { req: { uri: 'vless://uuid@example.com:443?security=tls#A' } },
+    { req: { uri: 'trojan://pw@example.com:443?security=tls#A' } },
+    { req: { uri: '  freedom://localhost  ' } },
+    { req: { uri: chainUri } },
+    { req: { uri: chainWithLocal } },
+    { req: { uri: ctx.buildChainUri(['freedom://x', hop2]) } },
+    { req: { uri: ctx.buildChainUri([hop1]) } },
+    { req: { uri: pgUri } },
+    { req: { uri: pgRemote } },
+    { req: { uri: 'policygroup://localhost/?type=bogus&members=' + encodeURIComponent(JSON.stringify([hop1, hop2])) } },
+    { req: { uri: pgUri }, browser: true },
+    { req: { uri: 'nodeid://n1', caller: 'com.a', browser: false }, nodeAccess: [] },
+    { req: { uri: 'nodeid://n1', caller: 'com.a', browser: false }, nodeAccess: ['com.a'] },
+    { req: { uri: 'nodeid://n2', caller: 'com.a' }, nodeAccess: ['com.a'] },
+    { req: { uri: 'nodeid://zz', caller: 'com.a' }, nodeAccess: ['com.a'] },
+    { req: { uri: 'nodeid://g1', caller: 'com.a' }, nodeAccess: ['com.a'] },
+    { req: { uri: 'nope://x' } },
+    { req: { uri: '' } },
+    { req: { uri: chainUri, caller: 'com.a', browser: false }, nodeAccess: ['com.a'] },
+    { req: { uri: 'nodeid://n1', caller: 'com.a' }, nodeAccess: ['com.a'] },
+  ];
+  const resolveCases = resolveInputs.map(c => {
+    setLex('profiles', clone(savedProfiles));
+    ctx.__localAddrs = [];
+    ctx.__nodeAccess = c.nodeAccess || [];
+    const r = ctx._extResolveUri(c.req);
+    return { input: c, profiles: savedProfiles, expected: projResolve(r) };
+  });
+  // saved chain node picked via nodeid:// (entry = first hop)
+  const chainNodeProfiles = { main: { nodes: [{ id: 'ch', name: 'C', protocol: 'chain', address: '', port: '', rawUri: chainUri }] } };
+  setLex('profiles', clone(chainNodeProfiles));
+  ctx.__localAddrs = []; ctx.__nodeAccess = ['com.a'];
+  const chainResolve = ctx._extResolveUri({ uri: 'nodeid://ch', caller: 'com.a' });
+  resolveCases.push({ input: { req: { uri: 'nodeid://ch', caller: 'com.a' }, nodeAccess: ['com.a'] }, profiles: chainNodeProfiles, expected: projResolve(chainResolve) });
+
+  // settings text
+  const settingsCases = [
+    { a: 1, extOutbounds: { x: 'vless://u@h:1' }, routingRules: [{ x: 1 }] },
+    { mux: true, routingRules: [], nested: { a: [1, 2, 3] } },
+    { extOutbounds: {}, a: 'x' },
+  ].map(merged => ({ merged, expected: ctx._extSettingsText(merged) }));
+  const bigRules = Array.from({ length: 40000 }, (_, i) => ({ remarks: 'rule-' + i + '-padding-padding-padding' }));
+  const bigMerged = { a: 1, routingRules: bigRules, extOutbounds: { k: 'v' } };
+  const settingsBigExpected = ctx._extSettingsText(bigMerged);
+
+  // override log projection
+  const ovSmall = {
+    traffic: { mux: false },
+    routing: {
+      outbounds: [
+        { name: 'out1', uri: 'vless://secret@host:443?x=1' },
+        { name: 'out2', uri: 'not a uri' },
+        { uri: 'trojan://pw@h:443' },
+        { name: 'out4', uri: 123 },
+        { name: 'out5', uri: 'http://a\nb' },
+      ],
+    },
+    hosts: { entries: { 'a.com': ['1.1.1.1'], 'b.com': ['2.2.2.2'] } },
+  };
+  const ovSmallLogged = ctx._extOvForLog(ovSmall);
+  const bigOv = {
+    routing: { rules: Array.from({ length: 3000 }, (_, i) => ({ remarks: 'rule-' + i + '-padding-padding-padding-padding' })) },
+    hosts: { entries: { 'a.com': ['1.1.1.1'], 'b.com': ['2.2.2.2'] } },
+    assets: [{ name: 'geoip.dat' }],
+  };
+  const bigOvLogged = ctx._extOvForLog(bigOv);
+
+  // merge settings
+  const advBase = {
+    mux: true, bypassIfaces: 'old', excludeApps: false,
+    routingRules: [{ r: 'base1' }, { r: 'base2' }], domainStrategy: 'AsIs', keep: 'yes'
+  };
+  const mergeOvCases = [
+    {
+      traffic: { mux: false, sniffing: true },
+      network: { bypassIfaces: 'wlan0', bypassVpnService: true, enableIPv6: false },
+      exclude: { enabled: false, apps: ['com.a'] },
+      routing: {
+        domainStrategy: 'IPIfNonMatch', mode: 'prepend', rules: [{ r: 'new' }],
+        outbounds: [{ name: 'o1', uri: 'vless://x' }, { name: '__proto__', uri: 'trojan://y' }, { name: '', uri: 'z' }, { name: 'nouri' }]
+      }
+    },
+    { exclude: {}, routing: { rules: [{ r: 'only' }] } },
+    { traffic: { a: 1 }, network: { b: 2 }, exclude: { enabled: true }, routing: { outbounds: [] } },
+    { exclude: { enabled: 'false' }, routing: { rules: [], mode: 'prepend' } },
+    {},
+  ];
+  const mergeSettings = mergeOvCases.map(ov => {
+    setLex('advSettings', clone(advBase));
+    return { adv: advBase, ov, expectedJson: JSON.stringify(ctx._extMergeSettings(ov)) };
+  });
+  setLex('advSettings', { mux: true, bypassVpnService: false });
+
+  const mergeHostsCases = [
+    { ov: { hosts: { entries: { 'a.com': '1.2.3.4', 'b.com': ['5.6.7.8', '9.9.9.9'] } } }, hostsFileText: 'existing\n' },
+    { ov: { hosts: { mode: 'merge', entries: { 'c.com': ['1.1.1.1'] } } }, hostsFileText: 'base\n\n' },
+    { ov: { hosts: { mode: 'merge', entries: { 'c.com': [] } } }, hostsFileText: 'base' },
+    { ov: { hosts: { mode: 'merge', entries: { 'c.com': ['1.1.1.1'] } } }, hostsFileText: '' },
+    { ov: { hosts: { entries: null } }, hostsFileText: 'x' },
+    { ov: {}, hostsFileText: 'x' },
+  ].map(c => {
+    setLex('hostsFileText', c.hostsFileText);
+    return { ...c, expected: ctx._extMergeHostsText(c.ov) };
+  });
+  setLex('hostsFileText', '');
+
+  // bypass + exclude list content
+  const bypassCases = [];
+  const bypassInputs = [
+    { ov: {}, existing: '', vpn: false },
+    { ov: { network: { bypassIfaces: ['wlan0', 'tun+'] } }, existing: '', vpn: true },
+    { ov: { network: { bypassIfaces: ['wlan0', 'tun+'] } }, existing: '', vpn: false },
+    { ov: { network: { bypassVpnService: false } }, existing: 'eth0, tun+ ,wlan1', vpn: true },
+    { ov: { network: { bypassVpnService: true } }, existing: '', vpn: false },
+    { ov: { network: {} }, existing: '', vpn: true },
+    { ov: { network: { bypassIfaces: [], bypassVpnService: false } }, existing: '', vpn: true },
+  ];
+  ctx.__execCmds = [];
+  ctx.__shellOut = '';
+  ctx.execShell = (cmd, cb) => { ctx.__execCmds.push(cmd); if (cb) cb(ctx.__shellOut, '', 0); };
+  for (const c of bypassInputs) {
+    setLex('advSettings', { bypassVpnService: c.vpn });
+    ctx.__execCmds = []; ctx.__shellOut = c.existing;
+    const res = await ctx._extBypassContent(c.ov);
+    bypassCases.push({ ...c, expected: res, cmds: ctx.__execCmds });
+  }
+  setLex('advSettings', { mux: true, bypassVpnService: false });
+  const excludeListCases = [];
+  const excludeListInputs = [
+    { ov: {}, existing: '' },
+    { ov: { exclude: { apps: ['com.a', 'com.b'] } }, existing: 'com.c' },
+    { ov: { exclude: { apps: [] } }, existing: 'x' },
+    { ov: { exclude: { mode: 'add', apps: ['com.b', 'com.c', 'com.c'] } }, existing: 'com.a\n\ncom.b\n' },
+    { ov: { exclude: { mode: 'add', apps: [] } }, existing: 'com.a\n' },
+  ];
+  for (const c of excludeListInputs) {
+    ctx.__execCmds = []; ctx.__shellOut = c.existing;
+    const res = await ctx._extExcludeListContent(c.ov);
+    excludeListCases.push({ ...c, expected: res, cmds: ctx.__execCmds });
+  }
+
+  // connect flow harness (_extHandleConnectInner with stubs)
+  const ksuBase = () => ({
+    localAddresses: () => JSON.stringify(ctx.__localAddrs || []),
+    nodeAccessLevel: (c) => (ctx.__nodeAccess || []).includes(c),
+    appLogAdd: (...a) => ctx.__ksuCalls.push({ fn: 'appLogAdd', args: a }),
+    trustAdd: (c) => ctx.__ksuCalls.push({ fn: 'trustAdd', args: [c] }),
+    moveToBack: () => ctx.__ksuCalls.push({ fn: 'moveToBack' }),
+    toast: (t) => ctx.__ksuCalls.push({ fn: 'toast', args: [t] }),
+    extDiscardStage: (id) => ctx.__ksuCalls.push({ fn: 'extDiscardStage', args: [id] }),
+    headlessIdle: () => ctx.__ksuCalls.push({ fn: 'headlessIdle' }),
+  });
+  const handleInputs = [
+    { name: 'normal-deny', req: { action: 'connect', uri: 'vless://uuid@example.com:443?security=tls#Node', name: 'My Node', caller: 'com.caller', callerLabel: 'Caller App' } },
+    { name: 'plain-vless', req: { action: 'connect', uri: 'vless://uuid@example.com:80#Plain' } },
+    { name: 'freedom', req: { action: 'connect', uri: 'freedom://localhost' } },
+    { name: 'chain', req: { action: 'connect', uri: chainUri, caller: 'com.caller', callerLabel: 'Caller' } },
+    { name: 'policygroup-local', req: { action: 'connect', uri: pgUri, caller: 'com.caller' } },
+    { name: 'policygroup-local-browser', req: { action: 'connect', uri: pgUri, caller: 'com.b', browser: true } },
+    { name: 'nodeid-allowed', req: { action: 'connect', uri: 'nodeid://n1', caller: 'com.a' }, profiles: savedProfiles, nodeAccess: ['com.a'] },
+    { name: 'nodeid-denied', req: { action: 'connect', uri: 'nodeid://n1', caller: 'com.a' }, profiles: savedProfiles },
+    { name: 'bad-uri', req: { action: 'connect', uri: 'nope://x', caller: 'com.c' } },
+    { name: 'promode', req: { action: 'connect', uri: 'vless://uuid@example.com:443?security=tls#Node' }, adv: { proMode: true } },
+    { name: 'build-fail', req: { action: 'connect', uri: 'vless://uuid@example.com:443?security=tls#Node' }, build: { ok: false, error: 'boom' } },
+    {
+      name: 'overrides-confirm', req: {
+        action: 'connect', uri: 'vless://uuid@example.com:443?security=tls#Node', caller: 'com.c', callerLabel: 'C',
+        overrides: { traffic: { mux: false }, hosts: { mode: 'merge', entries: { 'a.com': ['1.2.3.4'] } } }
+      },
+      adv: { mux: true }, hostsFileText: 'base\n'
+    },
+    {
+      name: 'overrides-assets-warning', req: {
+        action: 'connect', uri: 'vless://uuid@example.com:443?security=tls#Node', name: 'N',
+        overrides: { traffic: { mux: false }, assets: [{ name: 'geoip.dat', sha256: 'abcdef0123456789' }, { name: 'x.dat' }] }
+      }
+    },
+    { name: 'auto-trusted', req: { action: 'connect', uri: 'vless://uuid@example.com:443?security=tls#Node', caller: 'com.a', trusted: true, exclude: ['com.a'] } },
+    { name: 'trusted-extra-exclude', req: { action: 'connect', uri: 'vless://uuid@example.com:443?security=tls#Node', caller: 'com.a', trusted: true, exclude: ['com.b'] } },
+    { name: 'trusted-overrides', req: { action: 'connect', uri: 'vless://uuid@example.com:443?security=tls#Node', caller: 'com.a', trusted: true, exclude: ['com.a'], overrides: { traffic: { mux: false } } } },
+    {
+      name: 'silent-start', req: {
+        action: 'connect', approved: true, uri: 'vless://uuid@example.com:443?security=tls#Node', caller: 'com.a',
+        callerLabel: 'App A', cold: true, stageId: 'st1', exclude: ['com.a']
+      },
+      startResult: true
+    },
+    {
+      name: 'trust-start', req: {
+        action: 'connect', uri: 'vless://uuid@example.com:443?security=tls#Node', name: 'Trusted', caller: 'com.a',
+        callerLabel: 'App A', trustable: true, callerIsApp: true, exclude: ['com.a'], trusted: true
+      },
+      confirmResult: { ok: true, trust: true }, startResult: true
+    },
+    {
+      name: 'confirm-trust-start', req: {
+        action: 'connect', uri: 'vless://uuid@example.com:443?security=tls#Node', caller: 'com.a', callerLabel: 'App A', trustable: true,
+      },
+      confirmResult: { ok: true, trust: true }, startResult: true
+    },
+    { name: 'no-uri-overrides', req: { action: 'connect', caller: 'com.a', callerLabel: 'A', overrides: { network: { bypassVpnService: true } } } },
+    { name: 'no-uri-base', req: { action: 'connect', caller: 'com.a', callerLabel: 'A' }, activeConfig: 'main:x1', profiles: { main: { nodes: [{ id: 'x1', rawUri: 'trojan://pw@base.example:443?security=tls#Base' }] } } },
+    { name: 'no-uri-unnamed', req: { action: 'connect' } },
+  ];
+  const flowCases = [];
+  for (const c of handleInputs) {
+    const adv = clone(c.adv || { mux: true, bypassVpnService: false });
+    setLex('advSettings', clone(adv));
+    setLex('profiles', clone(c.profiles || {}));
+    setLex('activeConfig', c.activeConfig === undefined ? null : c.activeConfig);
+    setLex('hostsFileText', c.hostsFileText || '');
+    ctx.__localAddrs = c.localAddrs || [];
+    ctx.__nodeAccess = c.nodeAccess || [];
+    ctx.__ksuCalls = []; ctx.__logs = []; ctx.__toasts = []; ctx.__capturedConfirm = null; ctx.__capturedStart = null;
+    ctx.__confirmResult = c.confirmResult || { ok: false, trust: false };
+    ctx.__startResult = c.startResult === undefined ? false : c.startResult;
+    ctx.__buildResult = c.build || { ok: true, config: '{"c":1}' };
+    ctx.__advDuringBuild = null; ctx.__hostsDuringBuild = null; ctx.__resolvedRawUri = null;
+    ctx.ksu = ksuBase();
+    ctx._extLog = (req, kind, detail) => ctx.__logs.push({ kind, detail });
+    ctx.showToast = (m, k) => ctx.__toasts.push({ m, k });
+    ctx._extConfirm = async (info) => {
+      ctx.__capturedConfirm = {
+        name: info.name, excludes: info.excludes, warnings: info.warnings, nodeText: info.nodeText,
+        node: info.node ? { protocol: info.node.protocol, address: info.node.address, port: info.node.port } : null,
+      };
+      return ctx.__confirmResult;
+    };
+    ctx._extStart = async (req, ov, name, excludes, configText, nodeInfo) => {
+      ctx.__capturedStart = { name, excludes, configText, nodeInfo };
+      return ctx.__startResult;
+    };
+    ctx.resolveXrayConfigChecked = (rawUri) => {
+      ctx.__resolvedRawUri = rawUri;
+      ctx.__advDuringBuild = vm.runInContext('JSON.stringify(advSettings)', ctx);
+      ctx.__hostsDuringBuild = vm.runInContext('hostsFileText', ctx);
+      return ctx.__buildResult;
+    };
+    ctx.finalizeConfigDns = async (cfg) => cfg;
+    await ctx._extHandleConnect(clone(c.req));
+    flowCases.push({
+      input: c,
+      expected: {
+        confirm: ctx.__capturedConfirm, start: ctx.__capturedStart, logs: ctx.__logs, toasts: ctx.__toasts,
+        ksuCalls: ctx.__ksuCalls, resolvedRawUri: ctx.__resolvedRawUri,
+        advDuringBuild: ctx.__advDuringBuild, hostsDuringBuild: ctx.__hostsDuringBuild,
+        advAfter: vm.runInContext('JSON.stringify(advSettings)', ctx),
+        hostsAfter: vm.runInContext('hostsFileText', ctx),
+        extGroup: ctx._extGroup === undefined ? null : ctx._extGroup,
+      },
+    });
+  }
+
+  writeFixture('external.json', {
+    remarkCases, displayCases, localCases, excludeCases,
+    policyGroupParse, policyGroupBuild, resolveCases,
+    settingsCases, settingsBigExpected,
+    ovSmallInput: ovSmall, ovSmallExpectedJson: JSON.stringify(ovSmallLogged),
+    bigOvExpectedJson: JSON.stringify(bigOvLogged),
+    mergeSettings, mergeHostsCases,
+    bypassCases, excludeListCases, flowCases,
+    chainUri, pgUri, pgRemote, localSocks,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 10. remote-shim.js
+// ---------------------------------------------------------------------------
+function makeShimContext() {
+  const dom = makeFakeDom();
+  const ctx = makeWebContext({});
+  ctx.document = dom;
+  ctx.__requests = [];
+  ctx.__pendingAsync = [];
+  ctx.__info = { ok: true, mode: 'root', moddir: '/mod', datadir: '/data/user/0/app/files', version: '7.1.6', socks: '127.17.1.3:1808', stubdir: '', platform: 'android' };
+  ctx.__appsResponse = { ok: true, apps: [] };
+  ctx.__responder = null;
+  class FakeXHR {
+    constructor() { this.status = 0; this.responseText = ''; this._headers = {}; this.timeout = 0; }
+    open(method, url, async) { this._method = method; this._url = url; this._async = !!async; }
+    setRequestHeader(k, v) { this._headers[k] = v; }
+    send(body) {
+      let parsedBody = null;
+      if (body != null) { try { parsedBody = JSON.parse(body); } catch (e) { parsedBody = body; } }
+      ctx.__requests.push({ method: this._method, path: this._url, body: parsedBody, headers: this._headers, async: this._async });
+      const r = ctx.__xhrResponder(this._method, this._url, parsedBody);
+      if (r && r.fail) {
+        this.status = 0;
+        if (r.fail === 'timeout') { if (this.ontimeout) this.ontimeout(); }
+        else if (r.fail === 'abort') { if (this.onabort) this.onabort(); }
+        else { if (this.onerror) this.onerror(); }
+        return;
+      }
+      this.status = r ? r.status : 200;
+      this.responseText = r ? (r.raw !== undefined ? r.raw : JSON.stringify(r.body)) : '{}';
+      if (this.onload) this.onload();
+    }
+  }
+  ctx.XMLHttpRequest = FakeXHR;
+  ctx.sessionStorage = { _d: {}, getItem(k) { return k in this._d ? this._d[k] : null; }, setItem(k, v) { this._d[k] = String(v); }, removeItem(k) { delete this._d[k]; } };
+  ctx.location = { replaced: [], replace(u) { this.replaced.push(u); } };
+  ctx.navigator = { language: 'en-US', userAgent: 'node-oracle' };
+  ctx.addEventListener = () => {};
+  ctx.open = () => {};
+  ctx.__xhrResponder = (method, path) => {
+    if (path === '/api/session') return { status: 200, body: { ok: true, csrf: 'csrf-token' } };
+    if (path === '/api/info') return { status: 200, body: ctx.__info };
+    if (path === '/api/apps') return { status: 200, body: ctx.__appsResponse };
+    if (ctx.__responder) return ctx.__responder(method, path);
+    return { status: 200, body: {} };
+  };
+  const src = injectIifeExports(read('remote-shim.js'),
+    'globalThis.__shim = { timeoutFor, unq, fileKey, xhr, listPackages, getPackagesInfo };');
+  vm.runInContext(src, ctx, { filename: 'remote-shim.js' });
+  return ctx;
+}
+
+function buildRemoteShimFixtures() {
+  const ctx = makeShimContext();
+  const shim = ctx.__shim;
+  const DATA = '/data/user/0/app/files';
+  const MOD = '/mod';
+  const timeout = ['/api/geo/download', '/api/proxy/start', '/api/proxy/stop', '/api/proxy/restart', '/api/proxy/reload', '/api/http',
+    '/api/geo', '/api/geo/install', '/api/probe/start', '/api/proxy/status', '/api/files/hosts', '/api/log?src=xray', '/api/apps'].map(p => ({ path: p, expected: shim.timeoutFor(p) }));
+  const unq = ['/data/x', "'/data/x'", "'a'\\''b'", "''", "'/a b/c'", "'x' y"].map(w => ({ input: w, expected: shim.unq(w) }));
+  const fk = [
+    `${DATA}/profiles.base64`, `${DATA}/active_config.txt`, `${DATA}/settings.base64`, `${DATA}/config.v3.json`,
+    `${DATA}/hosts`, `${DATA}/excludelist.txt`, `${DATA}/bypassIface.txt`, `${DATA}/autocheck_sublist.txt`,
+    `${DATA}/pending_sublist.txt`, `${DATA}/ip_hunt.list`, `${DATA}/other.txt`, `/etc/passwd`, `${DATA}/hosts/extra`,
+  ].map(p => ({ path: p, expected: shim.fileKey(p) }));
+
+  const execCases = [];
+  const runExec = (cmd, responses) => {
+    ctx.__requests = [];
+    ctx.location.replaced = [];
+    const queues = {};
+    for (const r of (responses || [])) { const k = `${r.method} ${r.path}`; (queues[k] = queues[k] || []).push(r); }
+    ctx.__responder = (method, path) => {
+      if (method === 'GET' && (path.startsWith('/api/log?') || path.startsWith('/api/files/') || path === '/api/geo' || path === '/api/traffic' || path === '/api/latency' || path === '/api/net/addr' || path === '/api/proxy/status' || path === '/api/traffic/host')) {
+        // fall through to queue first
+      }
+      const q = queues[`${method} ${path}`];
+      if (q && q.length) return q.shift();
+      return { status: 200, body: {} };
+    };
+    ctx.__cb = null;
+    ctx.cbtest = (code, out, err) => { ctx.__cb = { code, out, err }; };
+    ctx.ksu.exec(cmd, '{}', 'cbtest');
+    return {
+      requests: ctx.__requests.map(r => ({ method: r.method, path: r.path, body: r.body })),
+      callback: ctx.__cb,
+      located: ctx.location.replaced.slice(),
+      headers: ctx.__requests.map(r => r.headers),
+    };
+  };
+  const addExec = (name, cmd, responses) => {
+    const got = runExec(cmd, responses);
+    execCases.push({ name, cmd, responses: responses || [], expected: got });
+  };
+  const helper = `${MOD}/bin/xhuskydg_helper`;
+  addExec('log_read', `${helper} proxy_control log_read 200`, [{ method: 'GET', path: '/api/log?src=xray&lines=200', status: 200, body: { ok: true, text: 'line1\nline2' } }]);
+  addExec('log_read_quoted', `'${helper}' proxy_control log_read 50`, [{ method: 'GET', path: '/api/log?src=xray&lines=50', status: 200, body: { ok: false, error: 'no log' } }]);
+  addExec('log_read_wrong_bin', '/other/bin/xhuskydg_helper proxy_control log_read 200', []);
+  addExec('tail', "tail -n 120 '/data/log/xray.log' 2>/dev/null", [{ method: 'GET', path: '/api/log?src=xray&lines=120', status: 200, body: { ok: true, text: 'tail' } }]);
+  addExec('log_flush', `${helper} proxy_control log_flush`, [{ method: 'DELETE', path: '/api/log?src=xray', status: 200, body: { ok: true } }]);
+  addExec('truncate_log', ": > '/data/logs/xray.log'", [{ method: 'DELETE', path: '/api/log?src=xray', status: 200, body: { ok: false, error: 'e' } }]);
+  addExec('truncate_other', ": > '/data/other.log'", []);
+  addExec('latency_combined', ` [ -f '/data/run/last' ] && date +%s > '/data/run/last'; cat '/data/run/last' 2>/dev/null; echo '___ADDR_INFO_SPLIT___'; `, [{ method: 'GET', path: '/api/latency', status: 200, body: { ok: true, time: '1700', addr: 'wlan0 1.2.3.4' } }]);
+  addExec('latency_running', "[ -f '/data/run/time_res' ] && echo 1 || echo 0", [{ method: 'GET', path: '/api/latency', status: 200, body: { running: true } }]);
+  addExec('latency_running_no', "[ -f '/data/run/time_res' ] && echo 1 || echo 0", [{ method: 'GET', path: '/api/latency', status: 200, body: { running: false } }]);
+  addExec('proxy_status', `${helper} proxy_control status`, [{ method: 'GET', path: '/api/proxy/status', status: 200, body: { code: 0, out: 'running' } }]);
+  addExec('proxy_status_nocode', `${helper} proxy_control status`, [{ method: 'GET', path: '/api/proxy/status', status: 200, body: { out: 'x' } }]);
+  addExec('proxy_restart', `${helper} proxy_control restart`, [{ method: 'POST', path: '/api/proxy/restart', status: 200, body: { code: 0, out: 'ok' } }]);
+  addExec('proxy_reapply', `${helper} proxy_control reapply`, [{ method: 'POST', path: '/api/proxy/reapply', status: 200, body: { code: 2, out: 'y', err: 'w' } }]);
+  addExec('proxy_restart_status0_skip', `${helper} proxy_control bogus`, []);
+  addExec('proxy_args_rejected', `${helper} proxy_control start ff:ff`, []);
+  addExec('proxy_bad_bin', `/x/bin/xhuskydg_helper proxy_control status`, []);
+  addExec('traffic_readonly', `${helper} proxy_control traffic_readonly`, [{ method: 'POST', path: '/api/traffic', status: 200, body: { ok: true, out: 't:0' } }]);
+  addExec('traffic_block_quiet', `${helper} proxy_control traffic_block aa:bb:cc:dd:ee:ff >/dev/null 2>&1; echo $?`, [{ method: 'POST', path: '/api/traffic', status: 200, body: { ok: true, out: 'ignored' } }]);
+  addExec('traffic_block_quiet_fail', `${helper} proxy_control traffic_block aa:bb:cc:dd:ee:ff >/dev/null 2>&1; echo $?`, [{ method: 'POST', path: '/api/traffic', status: 200, body: { ok: false } }]);
+  addExec('traffic_poll_cat', `${helper} proxy_control traffic_poll >/dev/null 2>&1 && cat '/x'`, [{ method: 'GET', path: '/api/traffic', status: 200, body: { ok: true, text: 'T=1', err: 'warn' } }]);
+  addExec('cat_hosts', `cat '${DATA}/hosts' 2>/dev/null || echo 'fb line'`, [{ method: 'GET', path: '/api/files/hosts', status: 200, body: { ok: true, exists: true, content: '1.2.3.4 a' } }]);
+  addExec('cat_fallback', `cat '${DATA}/settings.base64' 2>/dev/null || echo 'fb line'`, [{ method: 'GET', path: '/api/files/settings', status: 200, body: { ok: true, exists: false, content: '' } }]);
+  addExec('cat_fallback_noarg', `cat '${DATA}/hosts' 2>/dev/null || echo `, [{ method: 'GET', path: '/api/files/hosts', status: 200, body: { ok: true, exists: true, content: '' } }]);
+  addExec('cat_error', `cat '${DATA}/hosts' 2>/dev/null || echo 'fb'`, [{ method: 'GET', path: '/api/files/hosts', status: 200, body: { ok: false, error: 'denied' } }]);
+  addExec('cat_bad_json', `cat '${DATA}/hosts' 2>/dev/null || echo 'fb'`, [{ method: 'GET', path: '/api/files/hosts', status: 200, raw: 'not json' }]);
+  addExec('cat_unknown', `cat '${DATA}/nope' 2>/dev/null || echo x`, []);
+  addExec('rm_file', `rm -f '${DATA}/excludelist.txt'`, [{ method: 'DELETE', path: '/api/files/excludelist', status: 200, body: { ok: true } }]);
+  addExec('rm_file_error', `rm -f '${DATA}/hosts'`, [{ method: 'DELETE', path: '/api/files/hosts', status: 200, body: { ok: false, error: 'denied' } }]);
+  addExec('rm_pending_noop', `rm -f '${DATA}/pending_sublist.txt'`, []);
+  addExec('rm_processing_noop', `rm -f '/data/x.processing'`, []);
+  addExec('rm_unknown', `rm -f '${DATA}/nope.txt'`, []);
+  addExec('pending_take', `[ -f '${DATA}/pending_sublist.txt' ] && mv -f '${DATA}/pending_sublist.txt' '${DATA}/pending_sublist.txt.processing' && cat '${DATA}/pending_sublist.txt.processing'`, [
+    { method: 'GET', path: '/api/files/pending', status: 200, body: { ok: true, exists: true, content: 'cat1\ncat2' } },
+    { method: 'DELETE', path: '/api/files/pending', status: 200, body: { ok: true } },
+  ]);
+  addExec('pending_empty', `[ -f '${DATA}/pending_sublist.txt' ] && mv -f '${DATA}/pending_sublist.txt' '${DATA}/pending_sublist.txt.processing' && cat '${DATA}/pending_sublist.txt.processing'`, [
+    { method: 'GET', path: '/api/files/pending', status: 200, body: { ok: true, exists: true, content: '' } },
+  ]);
+  addExec('pending_bad_path', `[ -f '${DATA}/hosts' ] && mv -f a b && cat c`, []);
+  addExec('rm_rf', `rm -rf '/a' '/b'`, []);
+  addExec('mkdir', `mkdir -p '/data/x' && chmod 700 '/data/x'`, []);
+  addExec('grep_version', `grep -m1 '^version=' '${MOD}/module.prop' | cut -d= -f2-`, []);
+  const geoListCmd = `cd '${DATA}/location_assets' 2>/dev/null || exit 0\nfor f in *.dat; do\n  echo x\ndone`;
+  addExec('geo_list', geoListCmd, [{ method: 'GET', path: '/api/geo', status: 200, body: { ok: true, text: 'geoip.dat|1|2|0' } }]);
+  addExec('geo_list_bad_dir', `cd '/other' 2>/dev/null || exit 0\nfor f in *.dat; do\n  echo x\ndone`, []);
+  addExec('geo_delete', `rm -f '${DATA}/location_assets'/'geoip.dat'\n\necho ok`, [{ method: 'POST', path: '/api/geo/delete', status: 200, body: { ok: true } }]);
+  addExec('geo_delete_fail', `rm -f '${DATA}/location_assets'/'geoip.dat'\n\necho ok`, [{ method: 'POST', path: '/api/geo/delete', status: 200, body: { ok: false, error: 'bad' } }]);
+  addExec('geo_rename', `cd '${DATA}/location_assets' 2>/dev/null || { echo FAIL; exit 0; }\n[ -e 'b.dat' ] || [ -L 'b.dat' ] && { echo EXISTS; exit 0; }\nmv 'a.dat' 'b.dat' && echo OK || echo FAIL\n`, [{ method: 'POST', path: '/api/geo/rename', status: 200, body: { result: 'OK' } }]);
+  addExec('geo_rename_fail', `cd '${DATA}/location_assets' 2>/dev/null || { echo FAIL; exit 0; }\n[ -e 'b.dat' ] || [ -L 'b.dat' ] && { echo EXISTS; exit 0; }\nmv 'a.dat' 'b.dat' && echo OK || echo FAIL\n`, [{ method: 'POST', path: '/api/geo/rename', status: 200, body: { ok: false, result: 'EXISTS' } }]);
+  const geoInstallCmd = `umask 022\nmkdir -p '${DATA}/location_assets' && chmod 755 '${DATA}/location_assets'\ncp -f '/cache/dl' '${DATA}/location_assets/geoip.dat.new' || { rm -f '/cache/dl' '${DATA}/location_assets/geoip.dat.new'; echo FAIL_DL; exit 0; }\nrm -f '/cache/dl'\n`;
+  addExec('geo_install', geoInstallCmd, [{ method: 'POST', path: '/api/geo/install', status: 200, body: { result: 'OK' } }]);
+  addExec('geo_install_fail', geoInstallCmd, [{ method: 'POST', path: '/api/geo/install', status: 200, body: {} }]);
+  addExec('geo_install_bad_tmp', `umask 022\nmkdir -p '${DATA}/location_assets' && chmod 755 '${DATA}/location_assets'\ncp -f '/cache/dl' '/tmp/geoip.dat.new' || { x`, []);
+  addExec('tcping', `timeout 30 '${MOD}/bin/xhuskydg_helper' tcping 'a.example,b.example' 443 5000 2>/dev/null`, [{ method: 'POST', path: '/api/tcping', status: 200, body: { ok: true, ms: 123 } }]);
+  addExec('tcping_status0', `timeout 30 '${MOD}/bin/xhuskydg_helper' tcping 'a.example' 443 5000`, [{ method: 'POST', path: '/api/tcping', status: 0, body: { ok: false, error: 't' } }]);
+  addExec('net_addr', `ip -o addr show 2>/dev/null`, [{ method: 'GET', path: '/api/net/addr', status: 200, body: { ok: true, text: '1: lo' } }]);
+  addExec('file_zero', `[ -f '/data/x' ] && echo 1 || echo 0`, []);
+  addExec('unknown', 'echo hello', []);
+  addExec('network_error', `${helper} proxy_control status`, [{ method: 'GET', path: '/api/proxy/status', fail: 'network' }]);
+  addExec('timeout_error', `${helper} proxy_control status`, [{ method: 'GET', path: '/api/proxy/status', fail: 'timeout' }]);
+  addExec('abort_error', `${helper} proxy_control status`, [{ method: 'GET', path: '/api/proxy/status', fail: 'abort' }]);
+  addExec('redirect_401', `${helper} proxy_control status`, [{ method: 'GET', path: '/api/proxy/status', status: 401, body: { ok: false } }]);
+
+  // httpRequest / httpDownload
+  const httpReqCases = [];
+  const runHttpReq = (optsJson, responses) => {
+    ctx.__requests = [];
+    const q = responses.slice();
+    ctx.__responder = (method, path) => {
+      const hit = q.find(r => r.method === method && r.path === path);
+      if (hit) { q.splice(q.indexOf(hit), 1); return hit; }
+      return { status: 200, body: {} };
+    };
+    ctx.__cb = null; ctx.cbhttp = (code, body, meta) => { ctx.__cb = { code, body, meta }; };
+    ctx.ksu.httpRequest(optsJson, 'cbhttp');
+    return { requests: ctx.__requests.map(r => ({ method: r.method, path: r.path, body: r.body })), callback: ctx.__cb };
+  };
+  for (const c of [
+    { opts: JSON.stringify({ url: 'https://example.com', method: 'GET' }), responses: [{ method: 'POST', path: '/api/http', status: 200, body: { ok: true, code: 0, body: 'hello', meta: '{"ok":true,"status":200}' } }] },
+    { opts: JSON.stringify({ url: 'https://example.com' }), responses: [{ method: 'POST', path: '/api/http', status: 200, body: { ok: false, error: 'ssrf blocked' } }] },
+    { opts: JSON.stringify({ url: 'https://example.com' }), responses: [{ method: 'POST', path: '/api/http', status: 200, body: { code: 7, body: 'x', meta: '' } }] },
+    { opts: 'not json', responses: [] },
+    { opts: '', responses: [{ method: 'POST', path: '/api/http', status: 200, body: { code: 0, body: '', meta: '{}' } }] },
+  ]) {
+    httpReqCases.push({ input: c.opts, responses: c.responses, expected: runHttpReq(c.opts, c.responses) });
+  }
+  const httpDlCases = [];
+  const runHttpDl = (optsJson, responses) => {
+    ctx.__requests = [];
+    const q = responses.slice();
+    ctx.__responder = (method, path) => {
+      const hit = q.find(r => r.method === method && r.path === path);
+      if (hit) { q.splice(q.indexOf(hit), 1); return hit; }
+      return { status: 200, body: {} };
+    };
+    ctx.__cb = null; ctx.cbdl = (code, path, meta) => { ctx.__cb = { code, path, meta }; };
+    ctx.ksu.httpDownload(optsJson, 'cbdl');
+    return { requests: ctx.__requests.map(r => ({ method: r.method, path: r.path, body: r.body })), callback: ctx.__cb };
+  };
+  for (const c of [
+    { opts: JSON.stringify({ url: 'https://example.com/geo.dat', maxRedirects: 4, timeoutMs: 999 }), responses: [{ method: 'POST', path: '/api/geo/download', status: 200, body: { ok: true, code: 0, path: '/tmp/dl.dat', meta: '{"ok":true}' } }] },
+    { opts: JSON.stringify({ url: 'https://example.com/geo.dat' }), responses: [{ method: 'POST', path: '/api/geo/download', status: 200, body: { ok: false, error: 'too big' } }] },
+    { opts: '{bad', responses: [] },
+  ]) {
+    httpDlCases.push({ input: c.opts, responses: c.responses, expected: runHttpDl(c.opts, c.responses) });
+  }
+
+  // apps helpers + ksu properties
+  ctx.__appsResponse = { ok: true, apps: [
+    { packageName: 'com.b', appLabel: 'B', isSystem: true },
+    { packageName: 'com.a', appLabel: 'A', isSystem: false },
+    { packageName: 'com.c', appLabel: 'C' },
+  ] };
+  ctx.__requests = [];
+  const listAll = ctx.ksu.listPackages('all');
+  const listUser = ctx.ksu.listPackages('user');
+  const listSystem = ctx.ksu.listPackages('system');
+  const listOther = ctx.ksu.listPackages('bogus');
+  const infoA = ctx.ksu.getPackagesInfo(JSON.stringify(['com.a', 'zz']));
+  const infoBad = ctx.ksu.getPackagesInfo('not json');
+  const infoEmpty = ctx.ksu.getPackagesInfo('');
+  const appsRequests = ctx.__requests.map(r => ({ method: r.method, path: r.path }));
+  const ksuProps = {
+    mode: ctx.ksu.mode(), moddir: ctx.ksu.moddir(), datadir: ctx.ksu.datadir(),
+    stubdir: ctx.ksu.stubdir(), overrideDir: ctx.ksu.overrideDir(), socksLoopback: ctx.ksu.socksLoopback(),
+    sdk: ctx.ksu.sdk(), hasTrafficStats: typeof ctx.ksu.trafficStats,
+    hasImportGeo: typeof ctx.ksu.importGeoFile, hasHttpDownload: typeof ctx.ksu.httpDownload,
+  };
+  // getAppSettings / setAppSettings
+  ctx.localStorage.setItem('mv_app_settings', '{"theme":"dark"}');
+  const appSettings1 = ctx.ksu.getAppSettings();
+  ctx.ksu.setAppSettings('abc');
+  const appSettings2 = ctx.ksu.getAppSettings();
+  // fallback stubdir/overrideDir with the default (empty stubdir) info
+  const fallbackInfo = ctx.ksu.stubdir() + '|' + ctx.ksu.overrideDir();
+  // non-root / PC info: stubdir set and trafficStats defined
+  const pcInfo = { ok: true, mode: 'nonroot', moddir: '/m', datadir: '/d/f', version: '1', socks: '127.0.0.1:9', stubdir: '/stubs', platform: 'pc' };
+  const pcC = makeShimContextWithInfo(pcInfo);
+  pcC.__requests = [];
+  pcC.__responder = () => ({ status: 200, body: { ok: true, t: 1 } });
+  const pcTraffic = typeof pcC.ksu.trafficStats === 'function' ? pcC.ksu.trafficStats() : null;
+  const pcTrafficRequests = pcC.__requests.slice();
+  const pc = {
+    mode: pcC.ksu.mode(), stubdir: pcC.ksu.stubdir(), overrideDir: pcC.ksu.overrideDir(),
+    trafficType: typeof pcC.ksu.trafficStats, traffic: pcTraffic, requests: pcTrafficRequests,
+  };
+  // pc openUrl -> POST /api/open (http/https only), no window.open
+  pcC.__requests = []; pcC.__responder = () => ({ status: 200, body: { ok: true } });
+  pcC.ksu.openUrl('https://example.com/a');
+  pcC.ksu.openUrl('javascript:alert(1)');
+  const pcOpenReq = pcC.__requests.slice();
+  // MV_REMOTE surface
+  const mvKeys = Object.keys(ctx.MV_REMOTE).sort();
+  const fileKey = ctx.MV_REMOTE.fileKey(`${DATA}/hosts`);
+  // xhr via MV_REMOTE sync + async
+  ctx.__requests = []; ctx.__responder = () => ({ status: 200, body: { ok: true, v: 1 } });
+  const syncRes = ctx.MV_REMOTE.xhr('GET', '/api/test', null, false);
+  ctx.__cb = null;
+  ctx.MV_REMOTE.xhr('POST', '/api/test', { a: 1 }, true, (r) => { ctx.__cb = r; });
+  const mvXhr = { sync: syncRes, asyncCallback: ctx.__cb, requests: ctx.__requests.map(r => ({ method: r.method, path: r.path, body: r.body })) };
+
+  writeFixture('remote_shim.json', {
+    timeout, unq, fileKey: fk, execCases, httpRequest: httpReqCases, httpDownload: httpDlCases,
+    apps: { all: listAll, user: listUser, system: listSystem, other: listOther, infoA, infoBad, infoEmpty,
+      requests: appsRequests },
+    ksuProps, appSettings: { get1: appSettings1, getAfterSet: appSettings2 },
+    fallbackInfo, pc, pcOpenReq, mvKeys, fileKeyValue: fileKey, mvXhr,
+  });
+}
+
+function makeShimContextWithInfo(info) {
+  const ctx = makeShimContext();
+  // Rebuild the shim in a fresh context with the given info.
+  const dom = makeFakeDom();
+  const c = makeWebContext({});
+  c.document = dom;
+  c.__requests = [];
+  c.__info = info;
+  c.__responder = null;
+  c.__appsResponse = { ok: true, apps: [] };
+  class FakeXHR {
+    constructor() { this.status = 0; this.responseText = ''; }
+    open(m, u, a) { this._m = m; this._u = u; this._a = a; }
+    setRequestHeader() {}
+    send(body) {
+      c.__requests.push({ method: this._m, path: this._u });
+      const r = this._u === '/api/session' ? { status: 200, body: { ok: true, csrf: 't' } }
+        : this._u === '/api/info' ? { status: 200, body: c.__info }
+        : (c.__responder ? c.__responder(this._m, this._u) : { status: 200, body: {} });
+      this.status = r.status;
+      this.responseText = JSON.stringify(r.body);
+      if (this.onload) this.onload();
+    }
+  }
+  c.XMLHttpRequest = FakeXHR;
+  c.sessionStorage = { getItem() { return 't'; }, setItem() {}, removeItem() {} };
+  c.location = { replace() {} };
+  c.navigator = { language: 'en-US' };
+  c.addEventListener = () => {};
+  c.open = () => {};
+  vm.runInContext(read('remote-shim.js'), c, { filename: 'remote-shim.js' });
+  return c;
+}
+
+// ---------------------------------------------------------------------------
+// 11. remote-override.js + remotewebui.js + remote-login.js
+// ---------------------------------------------------------------------------
+async function buildRemoteOverrideFixtures() {
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const DATA = '/data/user/0/app/files';
+  const ctx = makeWebContext({});
+  ctx.__xhrs = [];
+  ctx.__fileKey = (p) => p.indexOf(DATA + '/') === 0 ? ({ 'hosts': 'hosts', 'settings.base64': 'settings', 'config.v3.json': 'config', 'profiles.base64': 'profiles' })[p.slice(DATA.length + 1)] || null : null;
+  ctx.__xhrResponder = () => ({ ok: true });
+  const fileToKey = (path) => ctx.__fileKey(path);
+  ctx.MV_REMOTE = {
+    fileKey: fileToKey,
+    xhr(method, path, body, async, cb) {
+      ctx.__xhrs.push({ method, path, body, async: !!async });
+      const r = ctx.__xhrResponder(method, path, body);
+      if (cb) cb(r);
+    },
+  };
+  ctx._isReservedLocalName = (name) => /^(localdns|gateway\.local|dns-gateway\.local)$/i.test(String(name));
+  ctx.__slot = 3;
+  ctx._acquireTestSlot = () => { ctx.__acquired = true; return ctx.__slot; };
+  ctx._releaseTestSlot = (slot) => { ctx.__released = slot; };
+  ctx._buildXrayTestInbound = (base, slot, mode, url) => {
+    ctx.__buildArgs = { base, slot, mode, url };
+    if (ctx.__buildThrows) throw new Error('bad config');
+    return { configStr: '{"pinned":' + slot + '}' };
+  };
+  ctx._pinProbeDns = async (cfg) => { ctx.__pinnedArg = cfg; return '{"final":true}'; };
+  ctx.utoa = (s) => Buffer.from(String(s), 'utf8').toString('base64');
+  vm.runInContext('const OBS_WAIT_MS = 12000; const OBS_SUBJECT = "proxy";', ctx);
+  vm.runInContext(read('remote-override.js'), ctx, { filename: 'remote-override.js' });
+
+  // writeFileB64 remote override
+  const writeCases = [];
+  for (const c of [
+    { path: `${DATA}/hosts`, content: '1.2.3.4 a.com\n', resp: { ok: true } },
+    { path: `${DATA}/settings.base64`, content: 'abc', resp: { ok: false, error: 'denied' } },
+    { path: `${DATA}/config.v3.json`, content: 123, resp: { ok: false } },
+    { path: `${DATA}/profiles.base64`, content: 'x', resp: { ok: true } },
+    { path: '/etc/passwd', content: 'x', resp: { ok: true } },
+  ]) {
+    ctx.__xhrs = []; ctx.__xhrResponder = () => c.resp;
+    let cbArgs = null;
+    ctx.writeFileB64(c.path, c.content, (a, b, e) => { cbArgs = [a, b, e]; });
+    writeCases.push({ input: c, expected: { xhrs: clone(ctx.__xhrs), cb: cbArgs } });
+  }
+  // no callback allowed too
+  ctx.__xhrs = []; ctx.__xhrResponder = () => ({ ok: true });
+  ctx.writeFileB64(`${DATA}/hosts`, 'x');
+  const noCbXhrs = clone(ctx.__xhrs);
+
+  // _getSystemDnsServers
+  const dns = ctx._getSystemDnsServers();
+
+  // _resolveDomainViaServers
+  const resolveCases = [];
+  for (const c of [
+    { domain: 'example.com', resp: { ok: true, ips: ['1.1.1.1', '', 2, '2.2.2.2', null] } },
+    { domain: 'localdns', resp: { ok: true, ips: ['1.1.1.1'] } },
+    { domain: 'gateway.local', resp: { ok: true, ips: ['1.1.1.1'] } },
+    { domain: 'bad.example', resp: { ok: false, error: 'x' } },
+    { domain: 'bad.example', resp: { ok: true, ips: 'nope' } },
+  ]) {
+    ctx.__xhrs = []; ctx.__xhrResponder = () => c.resp;
+    const ips = await ctx._resolveDomainViaServers(c.domain);
+    resolveCases.push({ input: c, expected: { ips, xhrs: clone(ctx.__xhrs) } });
+  }
+
+  // _startProbeXray
+  const probeCases = [];
+  for (const c of [
+    { tmpFile: '/data/run/probe/3.json', config: 'e30=', resp: { ok: true, handle: 'p-3' } },
+    { tmpFile: '/data/run/probe/4.json', config: 'e30=', resp: { ok: true } },
+    { tmpFile: '/data/run/probe/4.json', config: 'e30=', resp: { ok: false, handle: 'x' } },
+    { tmpFile: '/data/run/probe/abc.json', config: 'e30=', resp: { ok: true, handle: 'p-1' } },
+    { tmpFile: '12.json', config: 'e30=', resp: { ok: true, handle: 'p-1' } },
+  ]) {
+    ctx.__xhrs = []; ctx.__xhrResponder = () => c.resp;
+    const handle = await ctx._startProbeXray(c.tmpFile, c.config);
+    probeCases.push({ input: c, expected: { handle, xhrs: clone(ctx.__xhrs) } });
+  }
+  // _stopProbeXray
+  const stopCases = [];
+  for (const c of [{ handle: 'p-3' }, { handle: '' }, { handle: null }]) {
+    ctx.__xhrs = []; ctx.__xhrResponder = () => ({ ok: true });
+    await ctx._stopProbeXray(c.handle);
+    stopCases.push({ input: c, expected: { xhrs: clone(ctx.__xhrs) } });
+  }
+  // _runObsProbe
+  const obsCases = [];
+  for (const c of [
+    { out: 'tag\t1\t9\nproxy\t1\t123\nother\t1\t5', buildThrows: false },
+    { out: 'proxy\t1\t0', buildThrows: false },
+    { out: 'proxy\t0\t42', buildThrows: false },
+    { out: 'proxy\t1\tabc', buildThrows: false },
+    { out: '', buildThrows: false, ok: false },
+    { out: 'proxy\t1\t123', buildThrows: true },
+  ]) {
+    ctx.__xhrs = []; ctx.__released = undefined; ctx.__acquired = false; ctx.__buildArgs = null; ctx.__pinnedArg = null;
+    ctx.__buildThrows = !!c.buildThrows;
+    ctx.__xhrResponder = (method, path, body) => path === '/api/probe/obs'
+      ? (c.ok === false ? { ok: false, error: 'x' } : { ok: true, out: c.out })
+      : { ok: true };
+    const ms = await ctx._runObsProbe('{"base":1}', 'https://probe.example');
+    obsCases.push({
+      input: { buildThrows: !!c.buildThrows, ok: c.ok !== false, out: c.ok === false ? '' : c.out },
+      expected: { ms, xhrs: clone(ctx.__xhrs), released: ctx.__released === undefined ? null : ctx.__released,
+        acquired: ctx.__acquired, pinnedArg: ctx.__pinnedArg, buildArgs: ctx.__buildArgs },
+    });
+  }
+
+  writeFixture('remote_override.json', {
+    writeCases, noCbXhrs, dns, resolveCases, probeCases, stopCases, obsCases,
+  });
+}
+
+function buildRemotewebuiFixtures() {
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const dom = makeFakeDom();
+  const ctx = makeWebContext({});
+  ctx.document = dom;
+  vm.runInContext(read('i18n.js'), ctx, { filename: 'i18n.js' });
+  ctx.window.t = (k) => vm.runInContext('i18n.en[__k] || __k', Object.assign(ctx, { __k: k }));
+  ctx.__rwApplyCalls = [];
+  ctx.__rwApplyResult = { ok: true };
+  ctx.__rwState = { hasPassword: true, user: 'admin', bind: '0.0.0.0,::', port: 8080, enabled: false, listening: false };
+  ctx.ksu = {
+    remoteWebGet(id) { ctx[id](JSON.stringify(ctx.__rwState)); },
+    remoteWebApply(json, id) {
+      const body = JSON.parse(json);
+      ctx.__rwApplyCalls.push(body);
+      if (ctx.__rwApplyResult.ok) ctx.__rwState = Object.assign({}, ctx.__rwState, body);
+      ctx[id](JSON.stringify(ctx.__rwApplyResult));
+    },
+  };
+  const src = injectIifeExports(read('remotewebui.js'),
+    'globalThis.__rw = { paint, openDialog, closeDialog, load, apply, getState: function(){ return state; }, tr };');
+  vm.runInContext(src, ctx, { filename: 'remotewebui.js' });
+  const rw = ctx.__rw;
+  for (const id of ['remote-web-modal', 'rw-user', 'rw-pass', 'rw-bind', 'rw-port', 'rw-msg', 'rw-ok', 'rw-cancel', 'rw-config', 'rw-summary', 'rw-status', 'rw-enabled']) dom.getElementById(id);
+
+  const paintCases = [];
+  const states = [
+    { hasPassword: false, user: '', bind: '', port: 0, enabled: false, listening: false },
+    { hasPassword: true, user: 'admin', bind: '0.0.0.0,::', port: 8080, enabled: true, listening: true },
+    { hasPassword: true, user: '', bind: '127.0.0.1', port: 9090, enabled: true, listening: false, log: 'bind failed' },
+    { hasPassword: 1, user: 'u', defaultPort: 8181, enabled: 1, listening: 1 },
+  ];
+  for (const r of states) {
+    rw.paint(r);
+    paintCases.push({
+      input: r,
+      expected: {
+        state: rw.getState(),
+        summary: dom._els['rw-summary'].textContent,
+        status: dom._els['rw-status'].textContent,
+        checked: dom._els['rw-enabled'].checked,
+        available: dom._els['remote-web-modal'].style.display,
+      },
+    });
+  }
+  // dialog open/close
+  rw.paint({ hasPassword: true, user: 'admin', bind: '0.0.0.0,::', port: 8080, enabled: false });
+  rw.openDialog(true);
+  const dialogOpen = {
+    user: dom._els['rw-user'].value, pass: dom._els['rw-pass'].value, bind: dom._els['rw-bind'].value,
+    port: dom._els['rw-port'].value, msg: dom._els['rw-msg'].textContent, display: dom._els['remote-web-modal'].style.display,
+    focused: dom._els['rw-pass'].focused === true,
+  };
+  rw.closeDialog();
+  const dialogClosed = dom._els['remote-web-modal'].style.display;
+  // dialog validation: first time (hasPassword false) empty password -> error message, no apply call
+  rw.paint({ hasPassword: false, user: 'u', bind: 'b', port: 1, enabled: false });
+  rw.openDialog(true);
+  dom._els['rw-bind'].value = '0.0.0.0'; dom._els['rw-port'].value = '9090';
+  dom._els['rw-user'].value = 'newuser'; dom._els['rw-pass'].value = '';
+  ctx.__rwApplyCalls = [];
+  dom._els['rw-ok'].click();
+  const dialogValidation = { msg: dom._els['rw-msg'].textContent, applyCalls: clone(ctx.__rwApplyCalls) };
+  // dialog ok with password -> apply called with body
+  dom._els['rw-pass'].value = 'secret';
+  dom._els['rw-ok'].click();
+  const dialogOk = { applyCalls: clone(ctx.__rwApplyCalls), modalDisplay: dom._els['remote-web-modal'].style.display };
+  // toggle when no password -> opens dialog and reverts checkbox
+  rw.paint({ hasPassword: false, user: 'u', bind: 'b', port: 1, enabled: false });
+  dom._els['rw-enabled'].checked = true;
+  dom._els['rw-ok'].value = '';
+  ctx.__rwApplyCalls = [];
+  (dom._els['rw-enabled']._listeners.change || []).forEach(fn => fn.call(dom._els['rw-enabled'], {}));
+  const toggleNoPass = { checked: dom._els['rw-enabled'].checked, modalDisplay: dom._els['remote-web-modal'].style.display, applyCalls: clone(ctx.__rwApplyCalls) };
+  // toggle apply failure -> status error + checked reverted
+  rw.paint({ hasPassword: true, user: 'u', bind: 'b', port: 1, enabled: false });
+  ctx.__rwApplyResult = { ok: false, error: 'port busy' };
+  ctx.__rwApplyCalls = [];
+  dom._els['rw-enabled'].checked = true;
+  (dom._els['rw-enabled']._listeners.change || []).forEach(fn => fn.call(dom._els['rw-enabled'], {}));
+  const toggleFail = { checked: dom._els['rw-enabled'].checked, status: dom._els['rw-status'].textContent, applyCalls: clone(ctx.__rwApplyCalls) };
+  // toggle success -> enabled state updated
+  rw.paint({ hasPassword: true, user: 'u', bind: 'b', port: 1, enabled: false });
+  ctx.__rwApplyResult = { ok: true };
+  ctx.__rwApplyCalls = [];
+  dom._els['rw-enabled'].checked = true;
+  (dom._els['rw-enabled']._listeners.change || []).forEach(fn => fn.call(dom._els['rw-enabled'], {}));
+  const toggleOk = { state: rw.getState(), applyCalls: clone(ctx.__rwApplyCalls) };
+
+  writeFixture('remotewebui.json', { paintCases, dialogOpen, dialogClosed, dialogValidation, dialogOk, toggleNoPass, toggleFail, toggleOk });
+}
+
+function buildRemoteLoginFixtures() {
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const setup = (navigatorLanguage) => {
+    const dom = makeFakeDom();
+    const ctx = makeWebContext({});
+    ctx.document = dom;
+    ctx.navigator = { language: navigatorLanguage };
+    ctx.__xhrs = [];
+    ctx.__xhrResponse = { status: 200, body: '{"ok":true,"csrf":"tok"}' };
+    ctx.__session = {};
+    ctx.sessionStorage = { setItem(k, v) { ctx.__session[k] = String(v); }, getItem(k) { return ctx.__session[k] ?? null; } };
+    ctx.locations = [];
+    ctx.location = { replace(u) { ctx.locations.push(u); } };
+    class FakeXHR {
+      constructor() { this.status = 0; this.responseText = ''; this._headers = {}; }
+      open(m, u) { this._m = m; this._u = u; }
+      setRequestHeader(k, v) { this._headers[k] = v; }
+      send(body) {
+        ctx.__xhrs.push({ method: this._m, url: this._u, body: JSON.parse(body), headers: this._headers });
+        const r = ctx.__xhrResponse;
+        if (r.networkError) { this.status = 0; if (this.onerror) this.onerror(); return; }
+        this.status = r.status; this.responseText = r.body; if (this.onload) this.onload();
+      }
+    }
+    ctx.XMLHttpRequest = FakeXHR;
+    vm.runInContext(read('remote-login.js'), ctx, { filename: 'remote-login.js' });
+    return ctx;
+  };
+  // labels per language
+  const labelCases = ['vi-VN', 'en-US', 'VI', 'fr-FR'].map(lang => {
+    const c = setup(lang);
+    return {
+      lang,
+      expected: {
+        htmlLang: c.document.documentElement.lang,
+        sub: c.document._els['sub'].textContent, user: c.document._els['l-user'].textContent,
+        pass: c.document._els['l-pass'].textContent, go: c.document._els['go'].textContent,
+      },
+    };
+  });
+  const submitCases = [];
+  const runSubmit = (user, pass, xhrResponse) => {
+    const ctx = setup('en-US');
+    ctx.__xhrResponse = xhrResponse;
+    ctx.document._els['user'].value = user;
+    ctx.document._els['pass'].value = pass;
+    (ctx.document._els['go']._listeners.click || []).forEach(fn => fn.call(ctx.document._els['go'], {}));
+    return {
+      xhrs: clone(ctx.__xhrs), msg: ctx.document._els['msg'].textContent,
+      passValue: ctx.document._els['pass'].value, goDisabled: ctx.document._els['go'].disabled,
+      session: clone(ctx.__session), locations: ctx.locations.slice(),
+    };
+  };
+  for (const c of [
+    { user: '  admin ', pass: ' pw ', resp: { status: 200, body: '{"ok":true,"csrf":"csrf1"}' } },
+    { user: 'admin', pass: '', resp: { status: 200, body: '{}' } },
+    { user: '   ', pass: 'x', resp: { status: 200, body: '{}' } },
+    { user: 'admin', pass: 'bad', resp: { status: 403, body: '{"ok":false,"error":"Wrong password"}' } },
+    { user: 'admin', pass: 'bad', resp: { status: 500, body: 'not json' } },
+    { user: 'admin', pass: 'pw', resp: { status: 200, body: '{"ok":false}' } },
+    { user: 'admin', pass: 'pw', resp: { status: 200, body: '{"ok":true}' } },
+    { user: 'admin', pass: 'pw', resp: { networkError: true } },
+  ]) {
+    submitCases.push({ input: c, expected: runSubmit(c.user, c.pass, c.resp) });
+  }
+  writeFixture('remote_login.json', { labelCases, submitCases });
+}
+
 buildI18nFixtures();
 buildUpdatecheckFixtures();
 buildExportlogsFixtures();
 buildSettingsioFixtures();
 buildThemeFixtures();
 buildAppsettingsFixtures();
+buildExcludeappsFixtures();
+await buildGeoassetsFixtures();
+await buildExternalFixtures();
+buildRemoteShimFixtures();
+await buildRemoteOverrideFixtures();
+buildRemotewebuiFixtures();
+buildRemoteLoginFixtures();
 console.log('webui-oracle: done');

@@ -1,0 +1,152 @@
+{
+ "paintCases": [
+  {
+   "input": {
+    "hasPassword": false,
+    "user": "",
+    "bind": "",
+    "port": 0,
+    "enabled": false,
+    "listening": false
+   },
+   "expected": {
+    "state": {
+     "hasPassword": false,
+     "user": "",
+     "bind": "0.0.0.0,::",
+     "port": 8080,
+     "enabled": false
+    },
+    "summary": "0.0.0.0,:::8080",
+    "status": "",
+    "checked": false
+   }
+  },
+  {
+   "input": {
+    "hasPassword": true,
+    "user": "admin",
+    "bind": "0.0.0.0,::",
+    "port": 8080,
+    "enabled": true,
+    "listening": true
+   },
+   "expected": {
+    "state": {
+     "hasPassword": true,
+     "user": "admin",
+     "bind": "0.0.0.0,::",
+     "port": 8080,
+     "enabled": true
+    },
+    "summary": "0.0.0.0,:::8080 - admin",
+    "status": "Listening 0.0.0.0,:::8080",
+    "checked": true
+   }
+  },
+  {
+   "input": {
+    "hasPassword": true,
+    "user": "",
+    "bind": "127.0.0.1",
+    "port": 9090,
+    "enabled": true,
+    "listening": false,
+    "log": "bind failed"
+   },
+   "expected": {
+    "state": {
+     "hasPassword": true,
+     "user": "",
+     "bind": "127.0.0.1",
+     "port": 9090,
+     "enabled": true
+    },
+    "summary": "127.0.0.1:9090",
+    "status": "Not listening - bind failed",
+    "checked": true
+   }
+  },
+  {
+   "input": {
+    "hasPassword": 1,
+    "user": "u",
+    "defaultPort": 8181,
+    "enabled": 1,
+    "listening": 1
+   },
+   "expected": {
+    "state": {
+     "hasPassword": true,
+     "user": "u",
+     "bind": "0.0.0.0,::",
+     "port": 8181,
+     "enabled": true
+    },
+    "summary": "0.0.0.0,:::8181 - u",
+    "status": "Listening 0.0.0.0,:::8181",
+    "checked": true
+   }
+  }
+ ],
+ "dialogOpen": {
+  "user": "admin",
+  "pass": "",
+  "bind": "0.0.0.0,::",
+  "port": 8080,
+  "msg": "",
+  "display": "block",
+  "focused": true
+ },
+ "dialogClosed": "none",
+ "dialogValidation": {
+  "msg": "A user name and a password are required.",
+  "applyCalls": []
+ },
+ "dialogOk": {
+  "applyCalls": [
+   {
+    "enabled": true,
+    "bind": "0.0.0.0",
+    "port": 9090,
+    "user": "newuser",
+    "password": "secret"
+   }
+  ],
+  "modalDisplay": "none"
+ },
+ "toggleNoPass": {
+  "checked": false,
+  "modalDisplay": "block",
+  "applyCalls": []
+ },
+ "toggleFail": {
+  "checked": false,
+  "status": "port busy",
+  "applyCalls": [
+   {
+    "enabled": true,
+    "user": "u",
+    "bind": "b",
+    "port": 1
+   }
+  ]
+ },
+ "toggleOk": {
+  "state": {
+   "hasPassword": true,
+   "user": "u",
+   "bind": "b",
+   "port": 1,
+   "enabled": true
+  },
+  "applyCalls": [
+   {
+    "enabled": true,
+    "user": "u",
+    "bind": "b",
+    "port": 1
+   }
+  ]
+ }
+}

@@ -81,7 +81,7 @@ page:
   `MVTheme` class by `webuiInit()` (the loader must assign the class to
   `window.MVTheme` before calling `webuiInit()`).
 
-## Ported modules (U8/U9, this pass)
+## Ported modules (U8/U9)
 
 | Reference file | Rust module | Exported page names (identical to JS globals) |
 |---|---|---|
@@ -95,10 +95,38 @@ page:
 | `native-shim.js` | `src/native_shim.rs` | installed by bootstrap (`navigator.clipboard` via `ksu.readClipboard`/`writeClipboard`) |
 | `vars.js` paths | `src/paths.rs` | `RunPaths` (`MODDIR`, `DATADIR`, `HOSTS_FILE`, `EXCLUDE_LIST_FILE`, `SETTINGS_FILE`, ...), `shQuote` |
 | `helper.js` (existing U8a) | `src/lib.rs` | every `helper.js` export, unchanged |
+| `excludeapps.js` | `src/excludeapps.rs` | `onExcludeTabOpened`, `loadExcludePage`, `onExcludeListScroll`, `setExcludeUserFilter`, `setExcludeFilter`, `onExcludeSearchInput`, `excludeSelectVisible`, `onExcludeEnabledChange`, `onExcludeAutoApplyChange`, `applyExcludeChanges`; pure draft state machine / parsers host-tested |
+| `geoassets.js` | `src/geoassets.rs` | `geoImport`, `geoDownload`, `geoOpenDownload`, `geoCloseDownload`, `geoRefresh`; `switchTab` wrapper installed from bootstrap; pure formatting / validation / command builders / outcome classifiers |
+| `external.js` | `src/external.rs` | `extState`, `checkExternalRequest`, `endExternalSession`, `extReconcile`, `renderExtBanner`, `onExtSessionChanged`, `renderAccessTab`, `openAppLog`, `openAccessHelp`, `extRefreshBase`, `_extParsePolicyGroup`; pure URI/policygroup resolution, override merge/slim/log projection, warnings, bypass/exclude content, access helpers; `checkExternalRequest`/`endExternalSession`/`extReconcile` run on the wasm async executor |
+| `remote-shim.js` | `src/remote_shim.rs` | `installRemoteShim` (also called first by `webuiInit`; installs `window.ksu` + `window.MV_REMOTE` when both absent); pure route table (`route_command`), response transforms, `fileKey`, timeouts, apps helpers; wasm glue performs the XHRs, `ksu://icon/` image patch, clipboard fallback and logout link |
+| `remote-override.js` | `src/remote_override.rs` | installed from bootstrap when `window.MV_REMOTE` exists: replaces `writeFileB64` with `PUT /api/files/<key>`, `_getSystemDnsServers`, `_resolveDomainViaServers`, `_startProbeXray`, `_stopProbeXray`, `_runObsProbe`; pure request/response helpers |
+| `remotewebui.js` | `src/remotewebui.rs` | initialised from bootstrap when `ksu.remoteWebGet` exists; pure state/summary/status/dialog-body helpers |
+| `remote-login.js` (+ `login.html` cut-over later) | `src/remote_login.rs` | initialised from `webuiInit` when `#go`, `#user`, `#pass` exist; pure labels/validation/login outcome helpers; XHR `POST /api/login` + CSRF storage + redirect |
+| wasm async helper | `src/js_async.rs` (wasm32 only) | minimal future/promise executor (`spawn`, `spawn_promise`, `JsFuture`, `exec_shell_raw`, `write_file_b64`, `ksu_callback_call`, `show_confirm`) used by the DOM glue |
 
-`webuiInit()` is the only new page-facing bootstrap name; it installs the
-native clipboard shim, loads/applies the theme, and initializes update check,
-export logs, settings I/O, app settings and back navigation.
+`webuiInit()` is the page bootstrap: it installs the remote shim (remote mode),
+remote overrides, native clipboard shim, loads/applies the theme, and
+initializes update check, export logs, settings I/O, app settings, geo assets
+(`switchTab` wrapper), external control (overlay write guard), back navigation,
+remote WebUI settings and the remote login page. Ordering matters in remote
+mode: `remote-shim` → `remote-override` → `external` guard (mirrors the
+original script order so the overlay guard wraps the remote `writeFileB64`).
+
+### Transitional bridges to still-JS `main.js`
+
+While `main.js` / `vars.js` are still classic scripts, the U9 modules call the
+existing page helpers (`execShell`, `execShellAsync`, `writeFileB64`,
+`showConfirm`, `showLoading`/`hideLoading`, `showToast`, `applyActiveConfig`,
+`_forceRestart`, `resolveXrayConfigChecked`, `finalizeConfigDns`,
+`_acquireTestSlot`/`_buildXrayTestInbound`/`_pinProbeDns`/`_releaseTestSlot`,
+`_markStatusPending`, `updateStatusDisplay`, `rememberUserUid`) via fixed global
+lookups, and read/swap the lexical globals (`advSettings`, `profiles`,
+`activeConfig`, `hostsFileText`, `OBS_WAIT_MS`, `OBS_SUBJECT`) through fixed
+indirect-eval expressions (no untrusted text is ever evaluated; values are
+passed through temporary globals). `external.rs` installs the overlay write
+guard on the global `writeFileB64` at bootstrap, dropping writes to
+settings/hosts/exclude/bypass/config paths while a session overlay is active,
+exactly like the original script's load-time replacement.
 
 ### Data files
 
@@ -108,10 +136,10 @@ export logs, settings I/O, app settings and back navigation.
 
 ## Tests and oracle
 
-- `cargo test -p mv2r-webui` runs 49 host unit tests plus 14 integration tests
+- `cargo test -p mv2r-webui` runs 92 host unit tests plus 21 integration tests
   in `tests/oracle_fixtures.rs` that replay the golden fixtures under
-  `tests/fixtures/` (548 KB, generated by `node rust/tools/webui-oracle.mjs`
-  from the reference JS in Node).
+  `tests/fixtures/` (generated by `node rust/tools/webui-oracle.mjs` from the
+  reference JS in Node; `TZ=UTC` is pinned in the oracle for geo `fmtDate`).
   - `i18n.json`: translations/fallbacks, `$` replacement-pattern quirks,
     language detection/resolution.
   - `updatecheck.json`: Markdown/esc/inline renderer, safe-URL filter,
@@ -126,33 +154,76 @@ export logs, settings I/O, app settings and back navigation.
     shade interpolation, light/dark schemes (+ rgb triplets), `sanitize`,
     `resolve` across host/ksu combinations.
   - `appsettings.json`: HSV↔hex, dominant-colour histogram.
+  - `excludeapps.json`: list parsing, instance keys/suffixes, user collection,
+    filtered rows/counts, pagination, UsersMain JSON/pm fallbacks.
+  - `geoassets.json`: `fmtSize`, `fmtDate` (UTC-pinned), reseed script, list
+    command/rows/rendering, rename/remove/download flows (commands + toasts).
+  - `external.json`: remark/display-name, local targets, exclusions,
+    policygroup parse/build, `_extResolveUri` variants (node/chain/
+    policygroup/nodeid/errors), settings slimming, override log masking/large
+    collapse, override merge/hosts merge, bypass/exclude content, and a
+    stubbed `_extHandleConnect` replay covering overrides overlay, warnings,
+    auto-trust, silent/approved start, trust add, logs and ksu callbacks.
+  - `remote_shim.json`: timeouts, `unq`, `fileKey`, 56 `exec` command cases
+    (requests + callback results/errors/401 redirect), `httpRequest`/
+    `httpDownload`, apps helpers, ksu path helpers and `MV_REMOTE.xhr`.
+  - `remote_override.json`: `writeFileB64` PUT mapping + callbacks,
+    `_resolveDomainViaServers` (reserved names + IP filtering), probe
+    start/stop/obs requests and observatory output parsing.
+  - `remotewebui.json`: `paint` state/summary/status/checked cases, dialog
+    bodies/validation and toggle apply bodies captured from the JS DOM flow.
+  - `remote_login.json`: labels (en/vi detection), validation, login
+    success/failure/HTTP/network outcomes, CSRF storage and redirect.
 - `node rust/tools/webui-wasm-smoke.mjs` loads `pkg/` in Node and compares the
   actual WASM exports (`t`, `MVTheme.lch/rgbToHex/hexToRgb/hexToLch`,
   `paletteFromSeed`, `paletteFromSystem`, `buildScheme`, `get`) against the
   reference `theme.js` / `i18n.js` evaluated in a vm, checks the remaining
-  exports are callable without a DOM, and verifies `helper.js` object/array
-  exports come back as plain JS objects/arrays (not `Map`s: `to_js` in
-  `lib.rs` now goes through `JSON.parse` on wasm instead of
-  serde-wasm-bindgen's default Map serialization).
+  exports (including every U9 export name, `_extParsePolicyGroup`, `extState`
+  without a bridge, and `installRemoteShim` not installing `ksu` without a
+  server) are callable without a DOM, lets spawned microtasks run, and
+  verifies `helper.js` object/array exports come back as plain JS
+  objects/arrays (not `Map`s: `to_js` in `lib.rs` now goes through `JSON.parse`
+  on wasm instead of serde-wasm-bindgen's default Map serialization).
 - `rust/tools/dump-i18n.mjs` regenerates `data/i18n.json`;
   `rust/tools/webui-oracle.mjs` regenerates `tests/fixtures/*.json`.
 
 ## Known gaps / not done in this pass
 
-- `main.js`, `helper.js` DOM glue, `external.js`, `excludeapps.js`,
-  `geoassets.js`, remote shims and `index.html` wiring are untouched — they
-  stay in JS until the DOM-heavy modules are ported and `index.html` is
-  switched to the WASM loader.
-- DOM-only paths (click flows, `describeTab`, modal rendering, file picker,
-  canvas wallpaper pipeline) compile for wasm32 and mirror the JS logic, but
-  are not exercised by host tests; they need a WebView/device smoke test.
-  `describeTab` has no host oracle (the fixture pins its output through the JS
-  fake-DOM run, used as input to the `buildSettingsText` comparison).
-- `appsettings.js` wires the tab controls from the bootstrap rather than from a
-  script-load hook; event ordering with the still-JS `main.js` should be
-  checked in the WebView before cut-over.
+- `main.js`, `vars.js`, `helper.js` (logic already in `mv2r-core`), `i18n.js`
+  and `index.html` wiring stay in JS until cut-over; `index.html` and
+  `login.html` still load the reference scripts. `demo/loader.js` can load
+  the WASM bundle and run `webuiInit` next to them, but this was not
+  smoke-tested in a WebView/device.
+- DOM-only paths (click flows, modal rendering, list rows, file picker, import
+  chunk upload, clipboard dialog, image `src` patch, canvas wallpaper
+  pipeline) compile for wasm32 and mirror the JS logic, but are not exercised
+  by host tests; they need a WebView/device smoke test. The oracle pins
+  pure/replayable logic and fake-DOM snapshots, not browser rendering.
+- Browser-only plumbing of the remote shim (`XmlHttpRequest` execution,
+  `/api/session` CSRF fetch, `importGeoFile` pseudo file picker + chunked
+  upload, clipboard fallback, logout link, `ksu://icon/` patch) is wasm-only
+  code not directly callable from the Node smoke; the pure router is covered
+  against the reference JS and verified against the `mv2r-android` RemoteApi
+  route contract (`/api/info`, `/api/session`, `/api/proxy/*`, `/api/traffic`,
+  `/api/files/*`, `/api/log`, `/api/latency`, `/api/geo/*`, `/api/tcping`,
+  `/api/net/addr`, `/api/http`, `/api/apps`, `/api/open`).
+- `main.js` bridge helpers called by the ported modules are still looked up
+  dynamically; once `main.js` is Rust these become direct calls. Event ordering
+  between the bootstrap-installed listeners (`geoassets` `switchTab` wrapper,
+  external guard, remote shim) and the still-JS `main.js` should be checked in
+  the WebView before cut-over.
+- Translation/format approximations: `locale_compare_base` (exclude app sort)
+  and trusted-app label sort use case-insensitive matching rather than full
+  ICU `localeCompare`; `ext_display_name`/`inst_suffix` caps truncate at a
+  UTF-16 boundary without emitting a lone surrogate; `fmt_size` `toFixed(1)`
+  implements round-half-toward-+∞ in f64 arithmetic (fixture corpus matches).
+- `geoassets` download/rename pure command builders match the reference strings
+  in fixtures; the GeoAssets flow in `geoassets.rs` refuses non-array
+  `bypassIfaces` overrides (JS would throw a TypeError).
 - `paletteFromSystem` returns `undefined` (wasm-bindgen `Option<Class>`) rather
   than `null` for invalid input; both are falsy and callers treat them alike.
+- `appsettings.js` wires the tab controls from the bootstrap rather than from a
+  script-load hook.
 - `t()` with an unsupported language falls back to English instead of throwing
   like the JS would (the app never sets one); non-identifier interpolation
   variable names compile as Rust regexps (JS-valid patterns unsupported by the

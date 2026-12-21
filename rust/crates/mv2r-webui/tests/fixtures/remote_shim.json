@@ -1,0 +1,2115 @@
+{
+ "timeout": [
+  {
+   "path": "/api/geo/download",
+   "expected": 660000
+  },
+  {
+   "path": "/api/proxy/start",
+   "expected": 90000
+  },
+  {
+   "path": "/api/proxy/stop",
+   "expected": 90000
+  },
+  {
+   "path": "/api/proxy/restart",
+   "expected": 90000
+  },
+  {
+   "path": "/api/proxy/reload",
+   "expected": 90000
+  },
+  {
+   "path": "/api/http",
+   "expected": 90000
+  },
+  {
+   "path": "/api/geo",
+   "expected": 20000
+  },
+  {
+   "path": "/api/geo/install",
+   "expected": 60000
+  },
+  {
+   "path": "/api/probe/start",
+   "expected": 60000
+  },
+  {
+   "path": "/api/proxy/status",
+   "expected": 20000
+  },
+  {
+   "path": "/api/files/hosts",
+   "expected": 20000
+  },
+  {
+   "path": "/api/log?src=xray",
+   "expected": 20000
+  },
+  {
+   "path": "/api/apps",
+   "expected": 20000
+  }
+ ],
+ "unq": [
+  {
+   "input": "/data/x",
+   "expected": "/data/x"
+  },
+  {
+   "input": "'/data/x'",
+   "expected": "/data/x"
+  },
+  {
+   "input": "'a'\\''b'",
+   "expected": "a'b"
+  },
+  {
+   "input": "''",
+   "expected": ""
+  },
+  {
+   "input": "'/a b/c'",
+   "expected": "/a b/c"
+  },
+  {
+   "input": "'x' y",
+   "expected": "x' "
+  }
+ ],
+ "fileKey": [
+  {
+   "path": "/data/user/0/app/files/profiles.base64",
+   "expected": "profiles"
+  },
+  {
+   "path": "/data/user/0/app/files/active_config.txt",
+   "expected": "active"
+  },
+  {
+   "path": "/data/user/0/app/files/settings.base64",
+   "expected": "settings"
+  },
+  {
+   "path": "/data/user/0/app/files/config.v3.json",
+   "expected": "config"
+  },
+  {
+   "path": "/data/user/0/app/files/hosts",
+   "expected": "hosts"
+  },
+  {
+   "path": "/data/user/0/app/files/excludelist.txt",
+   "expected": "excludelist"
+  },
+  {
+   "path": "/data/user/0/app/files/bypassIface.txt",
+   "expected": "bypassiface"
+  },
+  {
+   "path": "/data/user/0/app/files/autocheck_sublist.txt",
+   "expected": "autocheck"
+  },
+  {
+   "path": "/data/user/0/app/files/pending_sublist.txt",
+   "expected": "pending"
+  },
+  {
+   "path": "/data/user/0/app/files/ip_hunt.list",
+   "expected": "iphunt"
+  },
+  {
+   "path": "/data/user/0/app/files/other.txt",
+   "expected": null
+  },
+  {
+   "path": "/etc/passwd",
+   "expected": null
+  },
+  {
+   "path": "/data/user/0/app/files/hosts/extra",
+   "expected": null
+  }
+ ],
+ "execCases": [
+  {
+   "name": "log_read",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control log_read 200",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/log?src=xray&lines=200",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "text": "line1\nline2"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/log?src=xray&lines=200",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "line1\nline2",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "log_read_quoted",
+   "cmd": "'/mod/bin/xhuskydg_helper' proxy_control log_read 50",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/log?src=xray&lines=50",
+     "status": 200,
+     "body": {
+      "ok": false,
+      "error": "no log"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/log?src=xray&lines=50",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "",
+     "err": "no log"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "log_read_wrong_bin",
+   "cmd": "/other/bin/xhuskydg_helper proxy_control log_read 200",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not allowed"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "tail",
+   "cmd": "tail -n 120 '/data/log/xray.log' 2>/dev/null",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/log?src=xray&lines=120",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "text": "tail"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/log?src=xray&lines=120",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "tail",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "log_flush",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control log_flush",
+   "responses": [
+    {
+     "method": "DELETE",
+     "path": "/api/log?src=xray",
+     "status": 200,
+     "body": {
+      "ok": true
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "DELETE",
+      "path": "/api/log?src=xray",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "truncate_log",
+   "cmd": ": > '/data/logs/xray.log'",
+   "responses": [
+    {
+     "method": "DELETE",
+     "path": "/api/log?src=xray",
+     "status": 200,
+     "body": {
+      "ok": false,
+      "error": "e"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "DELETE",
+      "path": "/api/log?src=xray",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "",
+     "err": "e"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "truncate_other",
+   "cmd": ": > '/data/other.log'",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not allowed"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "latency_combined",
+   "cmd": " [ -f '/data/run/last' ] && date +%s > '/data/run/last'; cat '/data/run/last' 2>/dev/null; echo '___ADDR_INFO_SPLIT___'; ",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/latency",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "time": "1700",
+      "addr": "wlan0 1.2.3.4"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not available over the remote WebUI"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "latency_running",
+   "cmd": "[ -f '/data/run/time_res' ] && echo 1 || echo 0",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/latency",
+     "status": 200,
+     "body": {
+      "running": true
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/latency",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "1",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "latency_running_no",
+   "cmd": "[ -f '/data/run/time_res' ] && echo 1 || echo 0",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/latency",
+     "status": 200,
+     "body": {
+      "running": false
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/latency",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "0",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "proxy_status",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control status",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/proxy/status",
+     "status": 200,
+     "body": {
+      "code": 0,
+      "out": "running"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/proxy/status",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "running",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "proxy_status_nocode",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control status",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/proxy/status",
+     "status": 200,
+     "body": {
+      "out": "x"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/proxy/status",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "x",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "proxy_restart",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control restart",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/proxy/restart",
+     "status": 200,
+     "body": {
+      "code": 0,
+      "out": "ok"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/proxy/restart",
+      "body": {}
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "ok",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "proxy_reapply",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control reapply",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/proxy/reapply",
+     "status": 200,
+     "body": {
+      "code": 2,
+      "out": "y",
+      "err": "w"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/proxy/reapply",
+      "body": {}
+     }
+    ],
+    "callback": {
+     "code": 2,
+     "out": "y",
+     "err": "w"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "proxy_restart_status0_skip",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control bogus",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not allowed"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "proxy_args_rejected",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control start ff:ff",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not allowed"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "proxy_bad_bin",
+   "cmd": "/x/bin/xhuskydg_helper proxy_control status",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not allowed"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "traffic_readonly",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control traffic_readonly",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/traffic",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "out": "t:0"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/traffic",
+      "body": {
+       "verb": "traffic_readonly",
+       "args": []
+      }
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "t:0",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "traffic_block_quiet",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control traffic_block aa:bb:cc:dd:ee:ff >/dev/null 2>&1; echo $?",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/traffic",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "out": "ignored"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/traffic",
+      "body": {
+       "verb": "traffic_block",
+       "args": [
+        "aa:bb:cc:dd:ee:ff"
+       ]
+      }
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "0",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "traffic_block_quiet_fail",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control traffic_block aa:bb:cc:dd:ee:ff >/dev/null 2>&1; echo $?",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/traffic",
+     "status": 200,
+     "body": {
+      "ok": false
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/traffic",
+      "body": {
+       "verb": "traffic_block",
+       "args": [
+        "aa:bb:cc:dd:ee:ff"
+       ]
+      }
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "1",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "traffic_poll_cat",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control traffic_poll >/dev/null 2>&1 && cat '/x'",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/traffic",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "text": "T=1",
+      "err": "warn"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/traffic",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "T=1",
+     "err": "warn"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cat_hosts",
+   "cmd": "cat '/data/user/0/app/files/hosts' 2>/dev/null || echo 'fb line'",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/files/hosts",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "exists": true,
+      "content": "1.2.3.4 a"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/files/hosts",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "1.2.3.4 a",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cat_fallback",
+   "cmd": "cat '/data/user/0/app/files/settings.base64' 2>/dev/null || echo 'fb line'",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/files/settings",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "exists": false,
+      "content": ""
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/files/settings",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "fb line\n",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cat_fallback_noarg",
+   "cmd": "cat '/data/user/0/app/files/hosts' 2>/dev/null || echo ",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/files/hosts",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "exists": true,
+      "content": ""
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/files/hosts",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "\n",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cat_error",
+   "cmd": "cat '/data/user/0/app/files/hosts' 2>/dev/null || echo 'fb'",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/files/hosts",
+     "status": 200,
+     "body": {
+      "ok": false,
+      "error": "denied"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/files/hosts",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "",
+     "err": "denied"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cat_bad_json",
+   "cmd": "cat '/data/user/0/app/files/hosts' 2>/dev/null || echo 'fb'",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/files/hosts",
+     "status": 200,
+     "raw": "not json"
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/files/hosts",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "",
+     "err": "bad response"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cat_unknown",
+   "cmd": "cat '/data/user/0/app/files/nope' 2>/dev/null || echo x",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not allowed"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "rm_file",
+   "cmd": "rm -f '/data/user/0/app/files/excludelist.txt'",
+   "responses": [
+    {
+     "method": "DELETE",
+     "path": "/api/files/excludelist",
+     "status": 200,
+     "body": {
+      "ok": true
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "DELETE",
+      "path": "/api/files/excludelist",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "rm_file_error",
+   "cmd": "rm -f '/data/user/0/app/files/hosts'",
+   "responses": [
+    {
+     "method": "DELETE",
+     "path": "/api/files/hosts",
+     "status": 200,
+     "body": {
+      "ok": false,
+      "error": "denied"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "DELETE",
+      "path": "/api/files/hosts",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "",
+     "err": "denied"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "rm_pending_noop",
+   "cmd": "rm -f '/data/user/0/app/files/pending_sublist.txt'",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 0,
+     "out": "",
+     "err": ""
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "rm_processing_noop",
+   "cmd": "rm -f '/data/x.processing'",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 0,
+     "out": "",
+     "err": ""
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "rm_unknown",
+   "cmd": "rm -f '/data/user/0/app/files/nope.txt'",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not allowed"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "pending_take",
+   "cmd": "[ -f '/data/user/0/app/files/pending_sublist.txt' ] && mv -f '/data/user/0/app/files/pending_sublist.txt' '/data/user/0/app/files/pending_sublist.txt.processing' && cat '/data/user/0/app/files/pending_sublist.txt.processing'",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/files/pending",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "exists": true,
+      "content": "cat1\ncat2"
+     }
+    },
+    {
+     "method": "DELETE",
+     "path": "/api/files/pending",
+     "status": 200,
+     "body": {
+      "ok": true
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/files/pending",
+      "body": null
+     },
+     {
+      "method": "DELETE",
+      "path": "/api/files/pending",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "cat1\ncat2",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     },
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "pending_empty",
+   "cmd": "[ -f '/data/user/0/app/files/pending_sublist.txt' ] && mv -f '/data/user/0/app/files/pending_sublist.txt' '/data/user/0/app/files/pending_sublist.txt.processing' && cat '/data/user/0/app/files/pending_sublist.txt.processing'",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/files/pending",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "exists": true,
+      "content": ""
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/files/pending",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "pending_bad_path",
+   "cmd": "[ -f '/data/user/0/app/files/hosts' ] && mv -f a b && cat c",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not allowed"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "rm_rf",
+   "cmd": "rm -rf '/a' '/b'",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 0,
+     "out": "",
+     "err": ""
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "mkdir",
+   "cmd": "mkdir -p '/data/x' && chmod 700 '/data/x'",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 0,
+     "out": "",
+     "err": ""
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "grep_version",
+   "cmd": "grep -m1 '^version=' '/mod/module.prop' | cut -d= -f2-",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 0,
+     "out": "7.1.6",
+     "err": ""
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "geo_list",
+   "cmd": "cd '/data/user/0/app/files/location_assets' 2>/dev/null || exit 0\nfor f in *.dat; do\n  echo x\ndone",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/geo",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "text": "geoip.dat|1|2|0"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/geo",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "geoip.dat|1|2|0",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "geo_list_bad_dir",
+   "cmd": "cd '/other' 2>/dev/null || exit 0\nfor f in *.dat; do\n  echo x\ndone",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not allowed"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "geo_delete",
+   "cmd": "rm -f '/data/user/0/app/files/location_assets'/'geoip.dat'\n\necho ok",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/geo/delete",
+     "status": 200,
+     "body": {
+      "ok": true
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/geo/delete",
+      "body": {
+       "name": "geoip.dat"
+      }
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "ok",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "geo_delete_fail",
+   "cmd": "rm -f '/data/user/0/app/files/location_assets'/'geoip.dat'\n\necho ok",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/geo/delete",
+     "status": 200,
+     "body": {
+      "ok": false,
+      "error": "bad"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/geo/delete",
+      "body": {
+       "name": "geoip.dat"
+      }
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "",
+     "err": "bad"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "geo_rename",
+   "cmd": "cd '/data/user/0/app/files/location_assets' 2>/dev/null || { echo FAIL; exit 0; }\n[ -e 'b.dat' ] || [ -L 'b.dat' ] && { echo EXISTS; exit 0; }\nmv 'a.dat' 'b.dat' && echo OK || echo FAIL\n",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/geo/rename",
+     "status": 200,
+     "body": {
+      "result": "OK"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/geo/rename",
+      "body": {
+       "from": "a.dat",
+       "to": "b.dat"
+      }
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "OK",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "geo_rename_fail",
+   "cmd": "cd '/data/user/0/app/files/location_assets' 2>/dev/null || { echo FAIL; exit 0; }\n[ -e 'b.dat' ] || [ -L 'b.dat' ] && { echo EXISTS; exit 0; }\nmv 'a.dat' 'b.dat' && echo OK || echo FAIL\n",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/geo/rename",
+     "status": 200,
+     "body": {
+      "ok": false,
+      "result": "EXISTS"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/geo/rename",
+      "body": {
+       "from": "a.dat",
+       "to": "b.dat"
+      }
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "EXISTS",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "geo_install",
+   "cmd": "umask 022\nmkdir -p '/data/user/0/app/files/location_assets' && chmod 755 '/data/user/0/app/files/location_assets'\ncp -f '/cache/dl' '/data/user/0/app/files/location_assets/geoip.dat.new' || { rm -f '/cache/dl' '/data/user/0/app/files/location_assets/geoip.dat.new'; echo FAIL_DL; exit 0; }\nrm -f '/cache/dl'\n",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/geo/install",
+     "status": 200,
+     "body": {
+      "result": "OK"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/geo/install",
+      "body": {
+       "src": "/cache/dl",
+       "name": "geoip.dat"
+      }
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "OK",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "geo_install_fail",
+   "cmd": "umask 022\nmkdir -p '/data/user/0/app/files/location_assets' && chmod 755 '/data/user/0/app/files/location_assets'\ncp -f '/cache/dl' '/data/user/0/app/files/location_assets/geoip.dat.new' || { rm -f '/cache/dl' '/data/user/0/app/files/location_assets/geoip.dat.new'; echo FAIL_DL; exit 0; }\nrm -f '/cache/dl'\n",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/geo/install",
+     "status": 200,
+     "body": {}
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/geo/install",
+      "body": {
+       "src": "/cache/dl",
+       "name": "geoip.dat"
+      }
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "FAIL_DL",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "geo_install_bad_tmp",
+   "cmd": "umask 022\nmkdir -p '/data/user/0/app/files/location_assets' && chmod 755 '/data/user/0/app/files/location_assets'\ncp -f '/cache/dl' '/tmp/geoip.dat.new' || { x",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not allowed"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "tcping",
+   "cmd": "timeout 30 '/mod/bin/xhuskydg_helper' tcping 'a.example,b.example' 443 5000 2>/dev/null",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/tcping",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "ms": 123
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/tcping",
+      "body": {
+       "host": "a.example,b.example",
+       "port": 443,
+       "timeoutMs": 5000
+      }
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "123",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tcping_status0",
+   "cmd": "timeout 30 '/mod/bin/xhuskydg_helper' tcping 'a.example' 443 5000",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/tcping",
+     "status": 0,
+     "body": {
+      "ok": false,
+      "error": "t"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/tcping",
+      "body": {
+       "host": "a.example",
+       "port": 443,
+       "timeoutMs": 5000
+      }
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "-1",
+     "err": "t"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "net_addr",
+   "cmd": "ip -o addr show 2>/dev/null",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/net/addr",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "text": "1: lo"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/net/addr",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "out": "1: lo",
+     "err": ""
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "file_zero",
+   "cmd": "[ -f '/data/x' ] && echo 1 || echo 0",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 0,
+     "out": "0",
+     "err": ""
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "unknown",
+   "cmd": "echo hello",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 126,
+     "out": "",
+     "err": "not available over the remote WebUI"
+    },
+    "located": [],
+    "headers": []
+   }
+  },
+  {
+   "name": "network_error",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control status",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/proxy/status",
+     "fail": "network"
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/proxy/status",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "",
+     "err": "network error"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "timeout_error",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control status",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/proxy/status",
+     "fail": "timeout"
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/proxy/status",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "",
+     "err": "timeout"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "abort_error",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control status",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/proxy/status",
+     "fail": "abort"
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/proxy/status",
+      "body": null
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "out": "",
+     "err": "aborted"
+    },
+    "located": [],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  },
+  {
+   "name": "redirect_401",
+   "cmd": "/mod/bin/xhuskydg_helper proxy_control status",
+   "responses": [
+    {
+     "method": "GET",
+     "path": "/api/proxy/status",
+     "status": 401,
+     "body": {
+      "ok": false
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "GET",
+      "path": "/api/proxy/status",
+      "body": null
+     }
+    ],
+    "callback": null,
+    "located": [
+     "/login.html"
+    ],
+    "headers": [
+     {
+      "Content-Type": "application/json",
+      "X-MV-CSRF": "csrf-token"
+     }
+    ]
+   }
+  }
+ ],
+ "httpRequest": [
+  {
+   "input": "{\"url\":\"https://example.com\",\"method\":\"GET\"}",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/http",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "code": 0,
+      "body": "hello",
+      "meta": "{\"ok\":true,\"status\":200}"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/http",
+      "body": {
+       "url": "https://example.com",
+       "method": "GET"
+      }
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "body": "hello",
+     "meta": "{\"ok\":true,\"status\":200}"
+    }
+   }
+  },
+  {
+   "input": "{\"url\":\"https://example.com\"}",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/http",
+     "status": 200,
+     "body": {
+      "ok": false,
+      "error": "ssrf blocked"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/http",
+      "body": {
+       "url": "https://example.com"
+      }
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "body": "",
+     "meta": "{\"ok\":false,\"error\":\"ssrf blocked\"}"
+    }
+   }
+  },
+  {
+   "input": "{\"url\":\"https://example.com\"}",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/http",
+     "status": 200,
+     "body": {
+      "code": 7,
+      "body": "x",
+      "meta": ""
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/http",
+      "body": {
+       "url": "https://example.com"
+      }
+     }
+    ],
+    "callback": {
+     "code": 7,
+     "body": "x",
+     "meta": "{}"
+    }
+   }
+  },
+  {
+   "input": "not json",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 1,
+     "body": "",
+     "meta": "{\"ok\":false,\"error\":\"bad options\"}"
+    }
+   }
+  },
+  {
+   "input": "",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/http",
+     "status": 200,
+     "body": {
+      "code": 0,
+      "body": "",
+      "meta": "{}"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/http",
+      "body": {}
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "body": "",
+     "meta": "{}"
+    }
+   }
+  }
+ ],
+ "httpDownload": [
+  {
+   "input": "{\"url\":\"https://example.com/geo.dat\",\"maxRedirects\":4,\"timeoutMs\":999}",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/geo/download",
+     "status": 200,
+     "body": {
+      "ok": true,
+      "code": 0,
+      "path": "/tmp/dl.dat",
+      "meta": "{\"ok\":true}"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/geo/download",
+      "body": {
+       "url": "https://example.com/geo.dat",
+       "maxRedirects": 4
+      }
+     }
+    ],
+    "callback": {
+     "code": 0,
+     "path": "/tmp/dl.dat",
+     "meta": "{\"ok\":true}"
+    }
+   }
+  },
+  {
+   "input": "{\"url\":\"https://example.com/geo.dat\"}",
+   "responses": [
+    {
+     "method": "POST",
+     "path": "/api/geo/download",
+     "status": 200,
+     "body": {
+      "ok": false,
+      "error": "too big"
+     }
+    }
+   ],
+   "expected": {
+    "requests": [
+     {
+      "method": "POST",
+      "path": "/api/geo/download",
+      "body": {
+       "url": "https://example.com/geo.dat"
+      }
+     }
+    ],
+    "callback": {
+     "code": 1,
+     "path": "",
+     "meta": "{\"ok\":false,\"error\":\"too big\"}"
+    }
+   }
+  },
+  {
+   "input": "{bad",
+   "responses": [],
+   "expected": {
+    "requests": [],
+    "callback": {
+     "code": 1,
+     "path": "",
+     "meta": "{\"ok\":false,\"error\":\"bad options\"}"
+    }
+   }
+  }
+ ],
+ "apps": {
+  "all": "[\"com.b\",\"com.a\",\"com.c\"]",
+  "user": "[\"com.a\",\"com.c\"]",
+  "system": "[\"com.b\"]",
+  "other": "[\"com.b\",\"com.a\",\"com.c\"]",
+  "infoA": "[{\"packageName\":\"com.a\",\"appLabel\":\"A\",\"isSystem\":false}]",
+  "infoBad": "[]",
+  "infoEmpty": "[]",
+  "requests": [
+   {
+    "method": "GET",
+    "path": "/api/apps"
+   }
+  ]
+ },
+ "ksuProps": {
+  "mode": "root",
+  "moddir": "/mod",
+  "datadir": "/data/user/0/app/files",
+  "stubdir": "/data/user/0/app/stubs",
+  "overrideDir": "/data/user/0/app/override",
+  "socksLoopback": "127.17.1.3:1808",
+  "sdk": 0,
+  "hasTrafficStats": "undefined",
+  "hasImportGeo": "function",
+  "hasHttpDownload": "function"
+ },
+ "appSettings": {
+  "get1": "{\"theme\":\"dark\"}",
+  "getAfterSet": "abc"
+ },
+ "fallbackInfo": "/data/user/0/app/stubs|/data/user/0/app/override",
+ "pc": {
+  "mode": "nonroot",
+  "stubdir": "/stubs",
+  "overrideDir": "/d/override",
+  "trafficType": "function",
+  "traffic": "{\"ok\":true,\"t\":1,\"_status\":200}",
+  "requests": [
+   {
+    "method": "GET",
+    "path": "/api/traffic/host"
+   }
+  ]
+ },
+ "pcOpenReq": [
+  {
+   "method": "POST",
+   "path": "/api/open"
+  }
+ ],
+ "mvKeys": [
+  "fileKey",
+  "info",
+  "xhr"
+ ],
+ "fileKeyValue": "hosts",
+ "mvXhr": {
+  "sync": {
+   "ok": true,
+   "v": 1,
+   "_status": 200
+  },
+  "asyncCallback": {
+   "ok": true,
+   "v": 1,
+   "_status": 200
+  },
+  "requests": [
+   {
+    "method": "GET",
+    "path": "/api/test",
+    "body": null
+   },
+   {
+    "method": "POST",
+    "path": "/api/test",
+    "body": {
+     "a": 1
+    }
+   }
+  ]
+ }
+}

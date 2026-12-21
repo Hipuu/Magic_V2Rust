@@ -1,0 +1,3358 @@
+{
+ "remarkCases": [
+  {
+   "uri": "vless://uuid@example.com:443?security=tls#My%20Node",
+   "expectedRemark": "My Node",
+   "expectedDisplay": "My Node"
+  },
+  {
+   "uri": "vless://uuid@example.com:443?security=tls",
+   "expectedRemark": "",
+   "expectedDisplay": "example.com"
+  },
+  {
+   "uri": "vless://uuid@example.com:443?security=tls#SOCKS",
+   "expectedRemark": "",
+   "expectedDisplay": "example.com"
+  },
+  {
+   "uri": "socks://127.0.0.1:1080#SOCKS",
+   "expectedRemark": "",
+   "expectedDisplay": "127.0.0.1"
+  },
+  {
+   "uri": "socks5://127.0.0.1:1080#My%20Socks",
+   "expectedRemark": "My Socks",
+   "expectedDisplay": "My Socks"
+  },
+  {
+   "uri": "vmess://eyJ2IjoiMiIsInBzIjoiVk0gTm9kZSIsImFkZCI6InZtLmV4YW1wbGUiLCJwb3J0IjoiNDQzIiwiaWQiOiJ1dWlkIiwidGxzIjoidGxzIn0=",
+   "expectedRemark": "VM Node",
+   "expectedDisplay": "VM Node"
+  },
+  {
+   "uri": "vmess://eyJ2IjoiMiIsImFkZCI6InZtLmV4YW1wbGUiLCJwb3J0IjoiNDQzIiwiaWQiOiJ1dWlkIn0=",
+   "expectedRemark": "",
+   "expectedDisplay": "vm.example"
+  },
+  {
+   "uri": "trojan://pass@t.example:443?security=tls#Trojan%20%231",
+   "expectedRemark": "Trojan #1",
+   "expectedDisplay": "Trojan #1"
+  }
+ ],
+ "displayCases": [
+  {
+   "req": {},
+   "node": null,
+   "lang": "en",
+   "expected": "Unnamed connection"
+  },
+  {
+   "req": {
+    "name": "  spaced   out  "
+   },
+   "node": null,
+   "lang": "en",
+   "expected": "spaced out"
+  },
+  {
+   "req": {
+    "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "node": null,
+   "lang": "en",
+   "expected": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "req": {
+    "name": "",
+    "callerLabel": "Caller",
+    "caller": "com.c"
+   },
+   "node": null,
+   "lang": "en",
+   "expected": "Caller"
+  },
+  {
+   "req": {
+    "name": "Given"
+   },
+   "node": {
+    "protocol": "freedom",
+    "address": "",
+    "port": ""
+   },
+   "lang": "vi",
+   "expected": "Given"
+  },
+  {
+   "req": {},
+   "node": {
+    "protocol": "freedom",
+    "address": "",
+    "port": ""
+   },
+   "lang": "en",
+   "expected": "Unnamed connection"
+  },
+  {
+   "req": {},
+   "node": {
+    "protocol": "freedom",
+    "address": "",
+    "port": ""
+   },
+   "lang": "vi",
+   "expected": "Kết nối chưa đặt tên"
+  },
+  {
+   "req": {},
+   "node": null,
+   "lang": "en",
+   "expected": "Unnamed connection"
+  },
+  {
+   "req": {
+    "name": "  "
+   },
+   "node": {
+    "protocol": "vless",
+    "address": "a.example",
+    "port": "443",
+    "name": " Remark "
+   },
+   "lang": "en",
+   "expected": "a.example"
+  }
+ ],
+ "localCases": [
+  {
+   "address": "127.0.0.1",
+   "localAddresses": [],
+   "expected": true
+  },
+  {
+   "address": "127.1.2.3",
+   "localAddresses": [],
+   "expected": true
+  },
+  {
+   "address": "LOCALHOST",
+   "localAddresses": [],
+   "expected": true
+  },
+  {
+   "address": "[::1]",
+   "localAddresses": [],
+   "expected": true
+  },
+  {
+   "address": "::",
+   "localAddresses": [],
+   "expected": true
+  },
+  {
+   "address": "0.0.0.0",
+   "localAddresses": [],
+   "expected": true
+  },
+  {
+   "address": "[2001:DB8::1]",
+   "localAddresses": [
+    {
+     "addr": "2001:db8::1"
+    }
+   ],
+   "expected": true
+  },
+  {
+   "address": "192.168.1.5",
+   "localAddresses": [
+    {
+     "addr": "192.168.1.5"
+    }
+   ],
+   "expected": true
+  },
+  {
+   "address": "192.168.1.6",
+   "localAddresses": [
+    {
+     "addr": "192.168.1.5"
+    }
+   ],
+   "expected": false
+  },
+  {
+   "address": "",
+   "localAddresses": [],
+   "expected": false
+  },
+  {
+   "address": "127.0.0.2",
+   "localAddresses": [
+    {
+     "addr": "127.0.0.2"
+    },
+    {
+     "addr": "x"
+    }
+   ],
+   "expected": true
+  }
+ ],
+ "excludeCases": [
+  {
+   "req": {},
+   "entry": null,
+   "localAddresses": [],
+   "expected": []
+  },
+  {
+   "req": {
+    "exclude": [
+     "com.a",
+     "com.b",
+     "com.huskydg.magicv2ray"
+    ]
+   },
+   "entry": {
+    "address": "example.com"
+   },
+   "localAddresses": [],
+   "expected": [
+    "com.a",
+    "com.b"
+   ]
+  },
+  {
+   "req": {
+    "exclude": [
+     "com.a",
+     "com.a"
+    ]
+   },
+   "entry": {
+    "address": "127.0.0.1"
+   },
+   "localAddresses": [],
+   "expected": [
+    "com.a"
+   ]
+  },
+  {
+   "req": {
+    "caller": "com.caller",
+    "browser": false
+   },
+   "entry": {
+    "address": "127.0.0.1"
+   },
+   "localAddresses": [],
+   "expected": [
+    "com.caller"
+   ]
+  },
+  {
+   "req": {
+    "caller": "com.caller",
+    "browser": true
+   },
+   "entry": {
+    "address": "127.0.0.1"
+   },
+   "localAddresses": [],
+   "expected": []
+  },
+  {
+   "req": {
+    "caller": "com.caller",
+    "browser": false,
+    "exclude": [
+     "com.huskydg.magicv2ray"
+    ]
+   },
+   "entry": {
+    "address": "192.168.1.9"
+   },
+   "localAddresses": [
+    {
+     "addr": "192.168.1.9"
+    }
+   ],
+   "expected": [
+    "com.caller"
+   ]
+  },
+  {
+   "req": {
+    "caller": "com.huskydg.magicv2ray"
+   },
+   "entry": {
+    "address": "127.0.0.1"
+   },
+   "localAddresses": [],
+   "expected": []
+  }
+ ],
+ "policyGroupParse": [
+  {
+   "uri": "policygroup://localhost/?type=roundRobin&members=%5B%22vless%3A%2F%2Fa%22%2C%22trojan%3A%2F%2Fb%22%5D",
+   "expected": {
+    "type": "roundRobin",
+    "members": [
+     "vless://a",
+     "trojan://b"
+    ]
+   }
+  },
+  {
+   "uri": "policygroup://localhost/?members=%5B%22a%22%2C%22b%22%5D",
+   "expected": {
+    "type": "random",
+    "members": [
+     "a",
+     "b"
+    ]
+   }
+  },
+  {
+   "uri": "policygroup://localhost/?type=bogus&members=%5B%22a%22%2C%22b%22%5D",
+   "expected": null
+  },
+  {
+   "uri": "policygroup://localhost/?members=%5B%22a%22%5D",
+   "expected": null
+  },
+  {
+   "uri": "policygroup://localhost/?members=nope",
+   "expected": null
+  },
+  {
+   "uri": "POLICYGROUP://localhost/?type=leastPing&members=%5B%22%20a%20%22%2C%22%20b%20%22%5D",
+   "expected": {
+    "type": "leastPing",
+    "members": [
+     "a",
+     "b"
+    ]
+   }
+  },
+  {
+   "uri": "policygroup://localhost/?type=leastLoad&members=%5B%22a%22%2C2%5D",
+   "expected": null
+  }
+ ],
+ "policyGroupBuild": [
+  {
+   "type": "random",
+   "uris": [
+    "vless://a",
+    "trojan://b"
+   ],
+   "expected": "policygroup://localhost/?type=random&members=%5B%22vless%3A%2F%2Fa%22%2C%22trojan%3A%2F%2Fb%22%5D"
+  },
+  {
+   "type": "leastPing",
+   "uris": [],
+   "expected": "policygroup://localhost/?type=leastPing&members=%5B%5D"
+  },
+  {
+   "type": "roundRobin",
+   "uris": [
+    "a b",
+    "c&d"
+   ],
+   "expected": "policygroup://localhost/?type=roundRobin&members=%5B%22a%20b%22%2C%22c%26d%22%5D"
+  }
+ ],
+ "resolveCases": [
+  {
+   "input": {
+    "req": {
+     "uri": "vless://uuid@example.com:443?security=tls#A"
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "vless://uuid@example.com:443?security=tls#A",
+    "text": "vless · example.com:443",
+    "node": {
+     "protocol": "vless",
+     "address": "example.com",
+     "port": "443",
+     "rawUri": "vless://uuid@example.com:443?security=tls#A"
+    },
+    "entry": {
+     "protocol": "vless",
+     "address": "example.com",
+     "port": "443",
+     "rawUri": "vless://uuid@example.com:443?security=tls#A"
+    },
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "trojan://pw@example.com:443?security=tls#A"
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "trojan://pw@example.com:443?security=tls#A",
+    "text": "trojan · example.com:443",
+    "node": {
+     "protocol": "trojan",
+     "address": "example.com",
+     "port": "443",
+     "rawUri": "trojan://pw@example.com:443?security=tls#A"
+    },
+    "entry": {
+     "protocol": "trojan",
+     "address": "example.com",
+     "port": "443",
+     "rawUri": "trojan://pw@example.com:443?security=tls#A"
+    },
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "  freedom://localhost  "
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "freedom://direct",
+    "text": "Direct connection (no proxy)",
+    "node": {
+     "protocol": "freedom",
+     "address": "",
+     "port": "",
+     "rawUri": null
+    },
+    "entry": null,
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D"
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D",
+    "text": "Proxy chain · 2 hops: VLESS → TROJAN",
+    "node": {
+     "protocol": "trojan",
+     "address": "b.example",
+     "port": "443",
+     "rawUri": "trojan://pass@b.example:443?security=tls#H2"
+    },
+    "entry": {
+     "protocol": "vless",
+     "address": "a.example",
+     "port": "443",
+     "rawUri": "vless://uuid@a.example:443?security=tls#H1"
+    },
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "chain://localhost/?hopList=%5B%22socks%3A%2F%2F127.0.0.1%3A4311%23Local%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D"
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "chain://localhost/?hopList=%5B%22socks%3A%2F%2F127.0.0.1%3A4311%23Local%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D",
+    "text": "Proxy chain · 2 hops: SOCKS → TROJAN",
+    "node": {
+     "protocol": "trojan",
+     "address": "b.example",
+     "port": "443",
+     "rawUri": "trojan://pass@b.example:443?security=tls#H2"
+    },
+    "entry": {
+     "protocol": "socks",
+     "address": "127.0.0.1",
+     "port": "4311",
+     "rawUri": "socks://127.0.0.1:4311#Local"
+    },
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "chain://localhost/?hopList=%5B%22freedom%3A%2F%2Fx%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D"
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error": "The request does not contain a valid proxy address.",
+    "rawUri": null,
+    "text": null,
+    "node": null,
+    "entry": null,
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%5D"
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error": "The request does not contain a valid proxy address.",
+    "rawUri": null,
+    "text": null,
+    "node": null,
+    "entry": null,
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "policygroup://localhost/?type=leastPing&members=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22socks%3A%2F%2F127.0.0.1%3A4311%23Local%22%5D"
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "pgroup://mvext",
+    "text": "Policy group · leastPing · 2 nodes",
+    "node": {
+     "protocol": "vless",
+     "address": "a.example",
+     "port": "443",
+     "rawUri": "vless://uuid@a.example:443?security=tls#H1"
+    },
+    "entry": {
+     "protocol": "socks",
+     "address": "127.0.0.1",
+     "port": "4311",
+     "rawUri": "socks://127.0.0.1:4311#Local"
+    },
+    "group": {
+     "id": "mvext",
+     "type": "leastPing",
+     "uris": [
+      "vless://uuid@a.example:443?security=tls#H1",
+      "socks://127.0.0.1:4311#Local"
+     ]
+    },
+    "logUri": "policygroup://localhost/?type=leastPing&members=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22socks%3A%2F%2F127.0.0.1%3A4311%23Local%22%5D"
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "policygroup://localhost/?type=random&members=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D"
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "pgroup://mvext",
+    "text": "Policy group · random · 2 nodes",
+    "node": {
+     "protocol": "vless",
+     "address": "a.example",
+     "port": "443",
+     "rawUri": "vless://uuid@a.example:443?security=tls#H1"
+    },
+    "entry": {
+     "protocol": "vless",
+     "address": "a.example",
+     "port": "443",
+     "rawUri": "vless://uuid@a.example:443?security=tls#H1"
+    },
+    "group": {
+     "id": "mvext",
+     "type": "random",
+     "uris": [
+      "vless://uuid@a.example:443?security=tls#H1",
+      "trojan://pass@b.example:443?security=tls#H2"
+     ]
+    },
+    "logUri": "policygroup://localhost/?type=random&members=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D"
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "policygroup://localhost/?type=bogus&members=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D"
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error": "The request does not contain a valid proxy address.",
+    "rawUri": null,
+    "text": null,
+    "node": null,
+    "entry": null,
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "policygroup://localhost/?type=leastPing&members=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22socks%3A%2F%2F127.0.0.1%3A4311%23Local%22%5D"
+    },
+    "browser": true
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "pgroup://mvext",
+    "text": "Policy group · leastPing · 2 nodes",
+    "node": {
+     "protocol": "vless",
+     "address": "a.example",
+     "port": "443",
+     "rawUri": "vless://uuid@a.example:443?security=tls#H1"
+    },
+    "entry": {
+     "protocol": "socks",
+     "address": "127.0.0.1",
+     "port": "4311",
+     "rawUri": "socks://127.0.0.1:4311#Local"
+    },
+    "group": {
+     "id": "mvext",
+     "type": "leastPing",
+     "uris": [
+      "vless://uuid@a.example:443?security=tls#H1",
+      "socks://127.0.0.1:4311#Local"
+     ]
+    },
+    "logUri": "policygroup://localhost/?type=leastPing&members=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22socks%3A%2F%2F127.0.0.1%3A4311%23Local%22%5D"
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "nodeid://n1",
+     "caller": "com.a",
+     "browser": false
+    },
+    "nodeAccess": []
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error": "This app is not allowed to use your nodes (nodeid://). It has to ask for access first.",
+    "rawUri": null,
+    "text": null,
+    "node": null,
+    "entry": null,
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "nodeid://n1",
+     "caller": "com.a",
+     "browser": false
+    },
+    "nodeAccess": [
+     "com.a"
+    ]
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "vless://uuid@saved.example:443?security=tls#Saved",
+    "text": "vless · saved.example:443",
+    "node": {
+     "protocol": "vless",
+     "address": "saved.example",
+     "port": "443",
+     "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+    },
+    "entry": {
+     "protocol": "vless",
+     "address": "saved.example",
+     "port": "443",
+     "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+    },
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "nodeid://n2",
+     "caller": "com.a"
+    },
+    "nodeAccess": [
+     "com.a"
+    ]
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "trojan://pw@o.example:8443?security=tls#Other",
+    "text": "trojan · o.example:8443",
+    "node": {
+     "protocol": "trojan",
+     "address": "o.example",
+     "port": "8443",
+     "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+    },
+    "entry": {
+     "protocol": "trojan",
+     "address": "o.example",
+     "port": "8443",
+     "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+    },
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "nodeid://zz",
+     "caller": "com.a"
+    },
+    "nodeAccess": [
+     "com.a"
+    ]
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error": "The node in the request (nodeid://) does not exist.",
+    "rawUri": null,
+    "text": null,
+    "node": null,
+    "entry": null,
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "nodeid://g1",
+     "caller": "com.a"
+    },
+    "nodeAccess": [
+     "com.a"
+    ]
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error": "The node in the request (nodeid://) does not exist.",
+    "rawUri": null,
+    "text": null,
+    "node": null,
+    "entry": null,
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "nope://x"
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error": "The request does not contain a valid proxy address.",
+    "rawUri": null,
+    "text": null,
+    "node": null,
+    "entry": null,
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": ""
+    }
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": false,
+    "error": "The request does not contain a valid proxy address.",
+    "rawUri": null,
+    "text": null,
+    "node": null,
+    "entry": null,
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D",
+     "caller": "com.a",
+     "browser": false
+    },
+    "nodeAccess": [
+     "com.a"
+    ]
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D",
+    "text": "Proxy chain · 2 hops: VLESS → TROJAN",
+    "node": {
+     "protocol": "trojan",
+     "address": "b.example",
+     "port": "443",
+     "rawUri": "trojan://pass@b.example:443?security=tls#H2"
+    },
+    "entry": {
+     "protocol": "vless",
+     "address": "a.example",
+     "port": "443",
+     "rawUri": "vless://uuid@a.example:443?security=tls#H1"
+    },
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "nodeid://n1",
+     "caller": "com.a"
+    },
+    "nodeAccess": [
+     "com.a"
+    ]
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "n1",
+       "name": "Saved",
+       "protocol": "vless",
+       "address": "saved.example",
+       "port": "443",
+       "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+      },
+      {
+       "id": "g1",
+       "name": "Group",
+       "protocol": "vless",
+       "address": "g.example",
+       "port": "443",
+       "rawUri": "pgroup://x",
+       "pg": {
+        "type": "random"
+       }
+      },
+      {
+       "id": "c1",
+       "name": "Chain",
+       "protocol": "chain",
+       "address": "x",
+       "port": "",
+       "rawUri": ""
+      }
+     ]
+    },
+    "other": {
+     "nodes": [
+      {
+       "id": "n2",
+       "name": "Other",
+       "protocol": "trojan",
+       "address": "o.example",
+       "port": "8443",
+       "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "vless://uuid@saved.example:443?security=tls#Saved",
+    "text": "vless · saved.example:443",
+    "node": {
+     "protocol": "vless",
+     "address": "saved.example",
+     "port": "443",
+     "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+    },
+    "entry": {
+     "protocol": "vless",
+     "address": "saved.example",
+     "port": "443",
+     "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+    },
+    "group": null,
+    "logUri": null
+   }
+  },
+  {
+   "input": {
+    "req": {
+     "uri": "nodeid://ch",
+     "caller": "com.a"
+    },
+    "nodeAccess": [
+     "com.a"
+    ]
+   },
+   "profiles": {
+    "main": {
+     "nodes": [
+      {
+       "id": "ch",
+       "name": "C",
+       "protocol": "chain",
+       "address": "",
+       "port": "",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "ok": true,
+    "error": null,
+    "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D",
+    "text": "Proxy chain · 2 hops: VLESS → TROJAN",
+    "node": {
+     "protocol": "chain",
+     "address": "",
+     "port": "",
+     "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D"
+    },
+    "entry": {
+     "protocol": "vless",
+     "address": "a.example",
+     "port": "443",
+     "rawUri": "vless://uuid@a.example:443?security=tls#H1"
+    },
+    "group": null,
+    "logUri": null
+   }
+  }
+ ],
+ "settingsCases": [
+  {
+   "merged": {
+    "a": 1,
+    "extOutbounds": {
+     "x": "vless://u@h:1"
+    },
+    "routingRules": [
+     {
+      "x": 1
+     }
+    ]
+   },
+   "expected": "{\"a\":1,\"routingRules\":[{\"x\":1}]}"
+  },
+  {
+   "merged": {
+    "mux": true,
+    "routingRules": [],
+    "nested": {
+     "a": [
+      1,
+      2,
+      3
+     ]
+    }
+   },
+   "expected": "{\"mux\":true,\"routingRules\":[],\"nested\":{\"a\":[1,2,3]}}"
+  },
+  {
+   "merged": {
+    "extOutbounds": {},
+    "a": "x"
+   },
+   "expected": "{\"a\":\"x\"}"
+  }
+ ],
+ "settingsBigExpected": "{\"a\":1,\"routingRulesCount\":40000}",
+ "ovSmallInput": {
+  "traffic": {
+   "mux": false
+  },
+  "routing": {
+   "outbounds": [
+    {
+     "name": "out1",
+     "uri": "vless://secret@host:443?x=1"
+    },
+    {
+     "name": "out2",
+     "uri": "not a uri"
+    },
+    {
+     "uri": "trojan://pw@h:443"
+    },
+    {
+     "name": "out4",
+     "uri": 123
+    },
+    {
+     "name": "out5",
+     "uri": "http://a\nb"
+    }
+   ]
+  },
+  "hosts": {
+   "entries": {
+    "a.com": [
+     "1.1.1.1"
+    ],
+    "b.com": [
+     "2.2.2.2"
+    ]
+   }
+  }
+ },
+ "ovSmallExpectedJson": "{\"traffic\":{\"mux\":false},\"routing\":{\"outbounds\":[{\"name\":\"out1\",\"uri\":\"vless://***\"},{\"name\":\"out2\",\"uri\":\"not a uri\"},{\"uri\":\"trojan://***\"},{\"name\":\"out4\",\"uri\":\"123\"},{\"name\":\"out5\",\"uri\":\"http://***\"}]},\"hosts\":{\"entries\":{\"a.com\":[\"1.1.1.1\"],\"b.com\":[\"2.2.2.2\"]}}}",
+ "bigOvExpectedJson": "{\"large\":true,\"routingRules\":3000,\"hosts\":2,\"assets\":[{\"name\":\"geoip.dat\"}]}",
+ "mergeSettings": [
+  {
+   "adv": {
+    "mux": true,
+    "bypassIfaces": "old",
+    "excludeApps": false,
+    "routingRules": [
+     {
+      "r": "base1"
+     },
+     {
+      "r": "base2"
+     }
+    ],
+    "domainStrategy": "AsIs",
+    "keep": "yes"
+   },
+   "ov": {
+    "traffic": {
+     "mux": false,
+     "sniffing": true
+    },
+    "network": {
+     "bypassIfaces": "wlan0",
+     "bypassVpnService": true,
+     "enableIPv6": false
+    },
+    "exclude": {
+     "enabled": false,
+     "apps": [
+      "com.a"
+     ]
+    },
+    "routing": {
+     "domainStrategy": "IPIfNonMatch",
+     "mode": "prepend",
+     "rules": [
+      {
+       "r": "new"
+      }
+     ],
+     "outbounds": [
+      {
+       "name": "o1",
+       "uri": "vless://x"
+      },
+      {
+       "name": "__proto__",
+       "uri": "trojan://y"
+      },
+      {
+       "name": "",
+       "uri": "z"
+      },
+      {
+       "name": "nouri"
+      }
+     ]
+    }
+   },
+   "expectedJson": "{\"mux\":false,\"bypassIfaces\":\"old\",\"excludeApps\":false,\"routingRules\":[{\"r\":\"new\"},{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"IPIfNonMatch\",\"keep\":\"yes\",\"sniffing\":true,\"bypassVpnService\":true,\"enableIPv6\":false,\"extOutbounds\":{\"o1\":\"vless://x\"}}"
+  },
+  {
+   "adv": {
+    "mux": true,
+    "bypassIfaces": "old",
+    "excludeApps": false,
+    "routingRules": [
+     {
+      "r": "base1"
+     },
+     {
+      "r": "base2"
+     }
+    ],
+    "domainStrategy": "AsIs",
+    "keep": "yes"
+   },
+   "ov": {
+    "exclude": {},
+    "routing": {
+     "rules": [
+      {
+       "r": "only"
+      }
+     ]
+    }
+   },
+   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":true,\"routingRules\":[{\"r\":\"only\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
+  },
+  {
+   "adv": {
+    "mux": true,
+    "bypassIfaces": "old",
+    "excludeApps": false,
+    "routingRules": [
+     {
+      "r": "base1"
+     },
+     {
+      "r": "base2"
+     }
+    ],
+    "domainStrategy": "AsIs",
+    "keep": "yes"
+   },
+   "ov": {
+    "traffic": {
+     "a": 1
+    },
+    "network": {
+     "b": 2
+    },
+    "exclude": {
+     "enabled": true
+    },
+    "routing": {
+     "outbounds": []
+    }
+   },
+   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":true,\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\",\"a\":1,\"b\":2}"
+  },
+  {
+   "adv": {
+    "mux": true,
+    "bypassIfaces": "old",
+    "excludeApps": false,
+    "routingRules": [
+     {
+      "r": "base1"
+     },
+     {
+      "r": "base2"
+     }
+    ],
+    "domainStrategy": "AsIs",
+    "keep": "yes"
+   },
+   "ov": {
+    "exclude": {
+     "enabled": "false"
+    },
+    "routing": {
+     "rules": [],
+     "mode": "prepend"
+    }
+   },
+   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":true,\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
+  },
+  {
+   "adv": {
+    "mux": true,
+    "bypassIfaces": "old",
+    "excludeApps": false,
+    "routingRules": [
+     {
+      "r": "base1"
+     },
+     {
+      "r": "base2"
+     }
+    ],
+    "domainStrategy": "AsIs",
+    "keep": "yes"
+   },
+   "ov": {},
+   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":false,\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
+  }
+ ],
+ "mergeHostsCases": [
+  {
+   "ov": {
+    "hosts": {
+     "entries": {
+      "a.com": "1.2.3.4",
+      "b.com": [
+       "5.6.7.8",
+       "9.9.9.9"
+      ]
+     }
+    }
+   },
+   "hostsFileText": "existing\n",
+   "expected": "# Copyright (c) 1993-2009 Microsoft Corp.\n#\n# This is a sample HOSTS file used by Microsoft TCP/IP for Windows.\n#\n# This file contains the mappings of IP addresses to host names. Each\n# entry should be kept on an individual line. The IP address should\n# be placed in the first column followed by the corresponding host name.\n# The IP address and the host name should be separated by at least one\n# space.\n#\n# Additionally, comments (such as these) may be inserted on individual\n# lines or following the machine name denoted by a '#' symbol.\n#\n# For example:\n#\n#      102.54.94.97     rhino.acme.com          # source server\n#       38.25.63.10     x.acme.com              # x client host\n\n# localhost name resolution is handled within DNS itself.\n#\t127.0.0.1       localhost\n#\t::1             localhost\n\n# ==== Managed by Magic V2ray below this line — edit from the Custom Hosts tab ====\n1.2.3.4\ta.com\n5.6.7.8\tb.com\n9.9.9.9\tb.com\n"
+  },
+  {
+   "ov": {
+    "hosts": {
+     "mode": "merge",
+     "entries": {
+      "c.com": [
+       "1.1.1.1"
+      ]
+     }
+    }
+   },
+   "hostsFileText": "base\n\n",
+   "expected": "base\n1.1.1.1\tc.com\n"
+  },
+  {
+   "ov": {
+    "hosts": {
+     "mode": "merge",
+     "entries": {
+      "c.com": []
+     }
+    }
+   },
+   "hostsFileText": "base",
+   "expected": "base\n"
+  },
+  {
+   "ov": {
+    "hosts": {
+     "mode": "merge",
+     "entries": {
+      "c.com": [
+       "1.1.1.1"
+      ]
+     }
+    }
+   },
+   "hostsFileText": "",
+   "expected": "# Copyright (c) 1993-2009 Microsoft Corp.\n#\n# This is a sample HOSTS file used by Microsoft TCP/IP for Windows.\n#\n# This file contains the mappings of IP addresses to host names. Each\n# entry should be kept on an individual line. The IP address should\n# be placed in the first column followed by the corresponding host name.\n# The IP address and the host name should be separated by at least one\n# space.\n#\n# Additionally, comments (such as these) may be inserted on individual\n# lines or following the machine name denoted by a '#' symbol.\n#\n# For example:\n#\n#      102.54.94.97     rhino.acme.com          # source server\n#       38.25.63.10     x.acme.com              # x client host\n\n# localhost name resolution is handled within DNS itself.\n#\t127.0.0.1       localhost\n#\t::1             localhost\n\n# ==== Managed by Magic V2ray below this line — edit from the Custom Hosts tab ====\n1.1.1.1\tc.com\n"
+  },
+  {
+   "ov": {
+    "hosts": {
+     "entries": null
+    }
+   },
+   "hostsFileText": "x",
+   "expected": null
+  },
+  {
+   "ov": {},
+   "hostsFileText": "x",
+   "expected": null
+  }
+ ],
+ "bypassCases": [
+  {
+   "ov": {},
+   "existing": "",
+   "vpn": false,
+   "expected": null,
+   "cmds": []
+  },
+  {
+   "ov": {
+    "network": {
+     "bypassIfaces": [
+      "wlan0",
+      "tun+"
+     ]
+    }
+   },
+   "existing": "",
+   "vpn": true,
+   "expected": "wlan0,tun+",
+   "cmds": []
+  },
+  {
+   "ov": {
+    "network": {
+     "bypassIfaces": [
+      "wlan0",
+      "tun+"
+     ]
+    }
+   },
+   "existing": "",
+   "vpn": false,
+   "expected": "wlan0",
+   "cmds": []
+  },
+  {
+   "ov": {
+    "network": {
+     "bypassVpnService": false
+    }
+   },
+   "existing": "eth0, tun+ ,wlan1",
+   "vpn": true,
+   "expected": "eth0,wlan1",
+   "cmds": [
+    "if [ -f '/data/adb/magic_v2ray/bypassIface.txt' ]; then cat '/data/adb/magic_v2ray/bypassIface.txt'; fi"
+   ]
+  },
+  {
+   "ov": {
+    "network": {
+     "bypassVpnService": true
+    }
+   },
+   "existing": "",
+   "vpn": false,
+   "expected": "tun+",
+   "cmds": [
+    "if [ -f '/data/adb/magic_v2ray/bypassIface.txt' ]; then cat '/data/adb/magic_v2ray/bypassIface.txt'; fi"
+   ]
+  },
+  {
+   "ov": {
+    "network": {}
+   },
+   "existing": "",
+   "vpn": true,
+   "expected": null,
+   "cmds": []
+  },
+  {
+   "ov": {
+    "network": {
+     "bypassIfaces": [],
+     "bypassVpnService": false
+    }
+   },
+   "existing": "",
+   "vpn": true,
+   "expected": "-",
+   "cmds": []
+  }
+ ],
+ "excludeListCases": [
+  {
+   "ov": {},
+   "existing": "",
+   "expected": null,
+   "cmds": []
+  },
+  {
+   "ov": {
+    "exclude": {
+     "apps": [
+      "com.a",
+      "com.b"
+     ]
+    }
+   },
+   "existing": "com.c",
+   "expected": "com.a\ncom.b\n",
+   "cmds": []
+  },
+  {
+   "ov": {
+    "exclude": {
+     "apps": []
+    }
+   },
+   "existing": "x",
+   "expected": "",
+   "cmds": []
+  },
+  {
+   "ov": {
+    "exclude": {
+     "mode": "add",
+     "apps": [
+      "com.b",
+      "com.c",
+      "com.c"
+     ]
+    }
+   },
+   "existing": "com.a\n\ncom.b\n",
+   "expected": "com.a\ncom.b\ncom.c\ncom.c\n",
+   "cmds": [
+    "cat '/data/adb/magic_v2ray/excludelist.txt' 2>/dev/null"
+   ]
+  },
+  {
+   "ov": {
+    "exclude": {
+     "mode": "add",
+     "apps": []
+    }
+   },
+   "existing": "com.a\n",
+   "expected": "com.a\n",
+   "cmds": [
+    "cat '/data/adb/magic_v2ray/excludelist.txt' 2>/dev/null"
+   ]
+  }
+ ],
+ "flowCases": [
+  {
+   "input": {
+    "name": "normal-deny",
+    "req": {
+     "action": "connect",
+     "uri": "vless://uuid@example.com:443?security=tls#Node",
+     "name": "My Node",
+     "caller": "com.caller",
+     "callerLabel": "Caller App"
+    }
+   },
+   "expected": {
+    "confirm": {
+     "name": "My Node",
+     "excludes": [],
+     "warnings": [],
+     "nodeText": "vless · example.com:443",
+     "node": {
+      "protocol": "vless",
+      "address": "example.com",
+      "port": "443"
+     }
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "vless · example.com:443"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "vless://uuid@example.com:443?security=tls#Node",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "plain-vless",
+    "req": {
+     "action": "connect",
+     "uri": "vless://uuid@example.com:80#Plain"
+    }
+   },
+   "expected": {
+    "confirm": {
+     "name": "Plain",
+     "excludes": [],
+     "warnings": [
+      "⚠ Node Plain uses VLESS without TLS or encryption.\nTraffic between this device and the server is sent in plaintext: anyone on the path (ISP, Wi-Fi, carrier) can read it, including destinations and the UUID, and the protocol is easy to fingerprint and block. Only continue if the link is trusted (LAN / private network)."
+     ],
+     "nodeText": "vless · example.com:80",
+     "node": {
+      "protocol": "vless",
+      "address": "example.com",
+      "port": "80"
+     }
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "vless · example.com:80"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "vless://uuid@example.com:80#Plain",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "freedom",
+    "req": {
+     "action": "connect",
+     "uri": "freedom://localhost"
+    }
+   },
+   "expected": {
+    "confirm": {
+     "name": "Unnamed connection",
+     "excludes": [],
+     "warnings": [],
+     "nodeText": "Direct connection (no proxy)",
+     "node": {
+      "protocol": "freedom",
+      "address": "",
+      "port": ""
+     }
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "Direct connection (no proxy)"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "freedom://direct",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "chain",
+    "req": {
+     "action": "connect",
+     "uri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D",
+     "caller": "com.caller",
+     "callerLabel": "Caller"
+    }
+   },
+   "expected": {
+    "confirm": {
+     "name": "Caller",
+     "excludes": [],
+     "warnings": [],
+     "nodeText": "Proxy chain · 2 hops: VLESS → TROJAN",
+     "node": {
+      "protocol": "trojan",
+      "address": "b.example",
+      "port": "443"
+     }
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "Proxy chain · 2 hops: VLESS → TROJAN"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "policygroup-local",
+    "req": {
+     "action": "connect",
+     "uri": "policygroup://localhost/?type=leastPing&members=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22socks%3A%2F%2F127.0.0.1%3A4311%23Local%22%5D",
+     "caller": "com.caller"
+    }
+   },
+   "expected": {
+    "confirm": {
+     "name": "H1",
+     "excludes": [
+      "com.caller"
+     ],
+     "warnings": [],
+     "nodeText": "Policy group · leastPing · 2 nodes",
+     "node": {
+      "protocol": "vless",
+      "address": "a.example",
+      "port": "443"
+     }
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "Policy group · leastPing · 2 nodes"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "pgroup://mvext",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "policygroup-local-browser",
+    "req": {
+     "action": "connect",
+     "uri": "policygroup://localhost/?type=leastPing&members=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22socks%3A%2F%2F127.0.0.1%3A4311%23Local%22%5D",
+     "caller": "com.b",
+     "browser": true
+    }
+   },
+   "expected": {
+    "confirm": {
+     "name": "H1",
+     "excludes": [],
+     "warnings": [
+      "⚠ This server is on this device. If an app serves it, that app must be kept out of the VPN (exclude=<package>), otherwise its own traffic loops back into it."
+     ],
+     "nodeText": "Policy group · leastPing · 2 nodes",
+     "node": {
+      "protocol": "vless",
+      "address": "a.example",
+      "port": "443"
+     }
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "Policy group · leastPing · 2 nodes"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "pgroup://mvext",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "nodeid-allowed",
+    "req": {
+     "action": "connect",
+     "uri": "nodeid://n1",
+     "caller": "com.a"
+    },
+    "profiles": {
+     "main": {
+      "nodes": [
+       {
+        "id": "n1",
+        "name": "Saved",
+        "protocol": "vless",
+        "address": "saved.example",
+        "port": "443",
+        "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+       },
+       {
+        "id": "g1",
+        "name": "Group",
+        "protocol": "vless",
+        "address": "g.example",
+        "port": "443",
+        "rawUri": "pgroup://x",
+        "pg": {
+         "type": "random"
+        }
+       },
+       {
+        "id": "c1",
+        "name": "Chain",
+        "protocol": "chain",
+        "address": "x",
+        "port": "",
+        "rawUri": ""
+       }
+      ]
+     },
+     "other": {
+      "nodes": [
+       {
+        "id": "n2",
+        "name": "Other",
+        "protocol": "trojan",
+        "address": "o.example",
+        "port": "8443",
+        "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+       }
+      ]
+     }
+    },
+    "nodeAccess": [
+     "com.a"
+    ]
+   },
+   "expected": {
+    "confirm": {
+     "name": "Saved",
+     "excludes": [],
+     "warnings": [],
+     "nodeText": "vless · saved.example:443",
+     "node": {
+      "protocol": "vless",
+      "address": "saved.example",
+      "port": "443"
+     }
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "vless · saved.example:443"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "vless://uuid@saved.example:443?security=tls#Saved",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "nodeid-denied",
+    "req": {
+     "action": "connect",
+     "uri": "nodeid://n1",
+     "caller": "com.a"
+    },
+    "profiles": {
+     "main": {
+      "nodes": [
+       {
+        "id": "n1",
+        "name": "Saved",
+        "protocol": "vless",
+        "address": "saved.example",
+        "port": "443",
+        "rawUri": "vless://uuid@saved.example:443?security=tls#Saved"
+       },
+       {
+        "id": "g1",
+        "name": "Group",
+        "protocol": "vless",
+        "address": "g.example",
+        "port": "443",
+        "rawUri": "pgroup://x",
+        "pg": {
+         "type": "random"
+        }
+       },
+       {
+        "id": "c1",
+        "name": "Chain",
+        "protocol": "chain",
+        "address": "x",
+        "port": "",
+        "rawUri": ""
+       }
+      ]
+     },
+     "other": {
+      "nodes": [
+       {
+        "id": "n2",
+        "name": "Other",
+        "protocol": "trojan",
+        "address": "o.example",
+        "port": "8443",
+        "rawUri": "trojan://pw@o.example:8443?security=tls#Other"
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "confirm": null,
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_failed",
+      "detail": "This app is not allowed to use your nodes (nodeid://). It has to ask for access first."
+     }
+    ],
+    "toasts": [
+     {
+      "m": "This app is not allowed to use your nodes (nodeid://). It has to ask for access first.",
+      "k": "error"
+     }
+    ],
+    "ksuCalls": [],
+    "resolvedRawUri": null,
+    "advDuringBuild": null,
+    "hostsDuringBuild": null,
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "bad-uri",
+    "req": {
+     "action": "connect",
+     "uri": "nope://x",
+     "caller": "com.c"
+    }
+   },
+   "expected": {
+    "confirm": null,
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_failed",
+      "detail": "The request does not contain a valid proxy address."
+     }
+    ],
+    "toasts": [
+     {
+      "m": "The request does not contain a valid proxy address.",
+      "k": "error"
+     }
+    ],
+    "ksuCalls": [],
+    "resolvedRawUri": null,
+    "advDuringBuild": null,
+    "hostsDuringBuild": null,
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "promode",
+    "req": {
+     "action": "connect",
+     "uri": "vless://uuid@example.com:443?security=tls#Node"
+    },
+    "adv": {
+     "proMode": true
+    }
+   },
+   "expected": {
+    "confirm": null,
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_failed",
+      "detail": "Professional mode is on: external connections are not allowed."
+     }
+    ],
+    "toasts": [
+     {
+      "m": "Professional mode is on: external connections are not allowed.",
+      "k": "error"
+     }
+    ],
+    "ksuCalls": [],
+    "resolvedRawUri": null,
+    "advDuringBuild": null,
+    "hostsDuringBuild": null,
+    "advAfter": "{\"proMode\":true}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "build-fail",
+    "req": {
+     "action": "connect",
+     "uri": "vless://uuid@example.com:443?security=tls#Node"
+    },
+    "build": {
+     "ok": false,
+     "error": "boom"
+    }
+   },
+   "expected": {
+    "confirm": null,
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_failed",
+      "detail": "Cannot build a usable config: boom"
+     }
+    ],
+    "toasts": [
+     {
+      "m": "Cannot build a usable config: boom",
+      "k": "error"
+     }
+    ],
+    "ksuCalls": [],
+    "resolvedRawUri": "vless://uuid@example.com:443?security=tls#Node",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "overrides-confirm",
+    "req": {
+     "action": "connect",
+     "uri": "vless://uuid@example.com:443?security=tls#Node",
+     "caller": "com.c",
+     "callerLabel": "C",
+     "overrides": {
+      "traffic": {
+       "mux": false
+      },
+      "hosts": {
+       "mode": "merge",
+       "entries": {
+        "a.com": [
+         "1.2.3.4"
+        ]
+       }
+      }
+     }
+    },
+    "adv": {
+     "mux": true
+    },
+    "hostsFileText": "base\n"
+   },
+   "expected": {
+    "confirm": {
+     "name": "C",
+     "excludes": [],
+     "warnings": [
+      "⚠ This app also changes settings while it is connected (traffic, hosts). They apply temporarily and are never saved; your own settings come back when it disconnects."
+     ],
+     "nodeText": "vless · example.com:443",
+     "node": {
+      "protocol": "vless",
+      "address": "example.com",
+      "port": "443"
+     }
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "vless · example.com:443 · traffic, hosts"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "vless://uuid@example.com:443?security=tls#Node",
+    "advDuringBuild": "{\"mux\":false}",
+    "hostsDuringBuild": "base\n1.2.3.4\ta.com\n",
+    "advAfter": "{\"mux\":true}",
+    "hostsAfter": "base\n",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "overrides-assets-warning",
+    "req": {
+     "action": "connect",
+     "uri": "vless://uuid@example.com:443?security=tls#Node",
+     "name": "N",
+     "overrides": {
+      "traffic": {
+       "mux": false
+      },
+      "assets": [
+       {
+        "name": "geoip.dat",
+        "sha256": "abcdef0123456789"
+       },
+       {
+        "name": "x.dat"
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "confirm": {
+     "name": "N",
+     "excludes": [],
+     "warnings": [
+      "⚠ This app also changes settings while it is connected (traffic, assets). They apply temporarily and are never saved; your own settings come back when it disconnects.",
+      "⚠ This app also brings its own geo databases (geoip.dat (abcdef012345), x.dat (?)). While it is connected they replace yours for every geoip: / geosite: / ext: rule. They are never saved and are deleted when it disconnects."
+     ],
+     "nodeText": "vless · example.com:443",
+     "node": {
+      "protocol": "vless",
+      "address": "example.com",
+      "port": "443"
+     }
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "vless · example.com:443 · traffic, assets"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "vless://uuid@example.com:443?security=tls#Node",
+    "advDuringBuild": "{\"mux\":false,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "auto-trusted",
+    "req": {
+     "action": "connect",
+     "uri": "vless://uuid@example.com:443?security=tls#Node",
+     "caller": "com.a",
+     "trusted": true,
+     "exclude": [
+      "com.a"
+     ]
+    }
+   },
+   "expected": {
+    "confirm": null,
+    "start": {
+     "name": "Node",
+     "excludes": [
+      "com.a"
+     ],
+     "configText": "{\"c\":1}",
+     "nodeInfo": {
+      "rawUri": "vless://uuid@example.com:443?security=tls#Node",
+      "nodeFromApp": true
+     }
+    },
+    "logs": [
+     {
+      "kind": "connect_auto",
+      "detail": "vless · example.com:443"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "vless://uuid@example.com:443?security=tls#Node",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "trusted-extra-exclude",
+    "req": {
+     "action": "connect",
+     "uri": "vless://uuid@example.com:443?security=tls#Node",
+     "caller": "com.a",
+     "trusted": true,
+     "exclude": [
+      "com.b"
+     ]
+    }
+   },
+   "expected": {
+    "confirm": {
+     "name": "Node",
+     "excludes": [
+      "com.b"
+     ],
+     "warnings": [],
+     "nodeText": "vless · example.com:443",
+     "node": {
+      "protocol": "vless",
+      "address": "example.com",
+      "port": "443"
+     }
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "vless · example.com:443"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "vless://uuid@example.com:443?security=tls#Node",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "trusted-overrides",
+    "req": {
+     "action": "connect",
+     "uri": "vless://uuid@example.com:443?security=tls#Node",
+     "caller": "com.a",
+     "trusted": true,
+     "exclude": [
+      "com.a"
+     ],
+     "overrides": {
+      "traffic": {
+       "mux": false
+      }
+     }
+    }
+   },
+   "expected": {
+    "confirm": null,
+    "start": {
+     "name": "Node",
+     "excludes": [
+      "com.a"
+     ],
+     "configText": "{\"c\":1}",
+     "nodeInfo": {
+      "rawUri": "vless://uuid@example.com:443?security=tls#Node",
+      "nodeFromApp": true
+     }
+    },
+    "logs": [
+     {
+      "kind": "connect_auto",
+      "detail": "vless · example.com:443 · traffic"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "vless://uuid@example.com:443?security=tls#Node",
+    "advDuringBuild": "{\"mux\":false,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "silent-start",
+    "req": {
+     "action": "connect",
+     "approved": true,
+     "uri": "vless://uuid@example.com:443?security=tls#Node",
+     "caller": "com.a",
+     "callerLabel": "App A",
+     "cold": true,
+     "stageId": "st1",
+     "exclude": [
+      "com.a"
+     ]
+    },
+    "startResult": true
+   },
+   "expected": {
+    "confirm": null,
+    "start": {
+     "name": "App A",
+     "excludes": [
+      "com.a"
+     ],
+     "configText": "{\"c\":1}",
+     "nodeInfo": {
+      "rawUri": "vless://uuid@example.com:443?security=tls#Node",
+      "nodeFromApp": true
+     }
+    },
+    "logs": [
+     {
+      "kind": "connected",
+      "detail": "App A"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [
+     {
+      "fn": "toast",
+      "args": [
+       "Connected: App A"
+      ]
+     },
+     {
+      "fn": "moveToBack"
+     },
+     {
+      "fn": "extDiscardStage",
+      "args": [
+       "st1"
+      ]
+     }
+    ],
+    "resolvedRawUri": "vless://uuid@example.com:443?security=tls#Node",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "trust-start",
+    "req": {
+     "action": "connect",
+     "uri": "vless://uuid@example.com:443?security=tls#Node",
+     "name": "Trusted",
+     "caller": "com.a",
+     "callerLabel": "App A",
+     "trustable": true,
+     "callerIsApp": true,
+     "exclude": [
+      "com.a"
+     ],
+     "trusted": true
+    },
+    "confirmResult": {
+     "ok": true,
+     "trust": true
+    },
+    "startResult": true
+   },
+   "expected": {
+    "confirm": null,
+    "start": {
+     "name": "Trusted",
+     "excludes": [
+      "com.a"
+     ],
+     "configText": "{\"c\":1}",
+     "nodeInfo": {
+      "rawUri": "vless://uuid@example.com:443?security=tls#Node",
+      "nodeFromApp": true
+     }
+    },
+    "logs": [
+     {
+      "kind": "connect_auto",
+      "detail": "vless · example.com:443"
+     },
+     {
+      "kind": "connected",
+      "detail": "Trusted"
+     }
+    ],
+    "toasts": [
+     {
+      "m": "Connected: Trusted",
+      "k": "success"
+     }
+    ],
+    "ksuCalls": [
+     {
+      "fn": "moveToBack"
+     }
+    ],
+    "resolvedRawUri": "vless://uuid@example.com:443?security=tls#Node",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "confirm-trust-start",
+    "req": {
+     "action": "connect",
+     "uri": "vless://uuid@example.com:443?security=tls#Node",
+     "caller": "com.a",
+     "callerLabel": "App A",
+     "trustable": true
+    },
+    "confirmResult": {
+     "ok": true,
+     "trust": true
+    },
+    "startResult": true
+   },
+   "expected": {
+    "confirm": {
+     "name": "App A",
+     "excludes": [],
+     "warnings": [],
+     "nodeText": "vless · example.com:443",
+     "node": {
+      "protocol": "vless",
+      "address": "example.com",
+      "port": "443"
+     }
+    },
+    "start": {
+     "name": "App A",
+     "excludes": [],
+     "configText": "{\"c\":1}",
+     "nodeInfo": {
+      "rawUri": "vless://uuid@example.com:443?security=tls#Node",
+      "nodeFromApp": true
+     }
+    },
+    "logs": [
+     {
+      "kind": "connect_always",
+      "detail": "vless · example.com:443"
+     },
+     {
+      "kind": "connected",
+      "detail": "App A"
+     }
+    ],
+    "toasts": [
+     {
+      "m": "Connected: App A",
+      "k": "success"
+     }
+    ],
+    "ksuCalls": [
+     {
+      "fn": "trustAdd",
+      "args": [
+       "com.a"
+      ]
+     },
+     {
+      "fn": "moveToBack"
+     }
+    ],
+    "resolvedRawUri": "vless://uuid@example.com:443?security=tls#Node",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "no-uri-overrides",
+    "req": {
+     "action": "connect",
+     "caller": "com.a",
+     "callerLabel": "A",
+     "overrides": {
+      "network": {
+       "bypassVpnService": true
+      }
+     }
+    }
+   },
+   "expected": {
+    "confirm": {
+     "name": "A",
+     "excludes": [],
+     "warnings": [
+      "⚠ This app also changes settings while it is connected (network). They apply temporarily and are never saved; your own settings come back when it disconnects."
+     ],
+     "nodeText": "",
+     "node": null
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "A · network"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "freedom://direct",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":true}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "no-uri-base",
+    "req": {
+     "action": "connect",
+     "caller": "com.a",
+     "callerLabel": "A"
+    },
+    "activeConfig": "main:x1",
+    "profiles": {
+     "main": {
+      "nodes": [
+       {
+        "id": "x1",
+        "rawUri": "trojan://pw@base.example:443?security=tls#Base"
+       }
+      ]
+     }
+    }
+   },
+   "expected": {
+    "confirm": {
+     "name": "A",
+     "excludes": [],
+     "warnings": [],
+     "nodeText": "",
+     "node": null
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "A"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "trojan://pw@base.example:443?security=tls#Base",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  },
+  {
+   "input": {
+    "name": "no-uri-unnamed",
+    "req": {
+     "action": "connect"
+    }
+   },
+   "expected": {
+    "confirm": {
+     "name": "Unnamed connection",
+     "excludes": [],
+     "warnings": [],
+     "nodeText": "",
+     "node": null
+    },
+    "start": null,
+    "logs": [
+     {
+      "kind": "connect_denied",
+      "detail": "Unnamed connection"
+     }
+    ],
+    "toasts": [],
+    "ksuCalls": [],
+    "resolvedRawUri": "freedom://direct",
+    "advDuringBuild": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsDuringBuild": "",
+    "advAfter": "{\"mux\":true,\"bypassVpnService\":false}",
+    "hostsAfter": "",
+    "extGroup": null
+   }
+  }
+ ],
+ "chainUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D",
+ "pgUri": "policygroup://localhost/?type=leastPing&members=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22socks%3A%2F%2F127.0.0.1%3A4311%23Local%22%5D",
+ "pgRemote": "policygroup://localhost/?type=random&members=%5B%22vless%3A%2F%2Fuuid%40a.example%3A443%3Fsecurity%3Dtls%23H1%22%2C%22trojan%3A%2F%2Fpass%40b.example%3A443%3Fsecurity%3Dtls%23H2%22%5D",
+ "localSocks": "socks://127.0.0.1:4311#Local"
+}

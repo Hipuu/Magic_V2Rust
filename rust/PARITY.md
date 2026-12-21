@@ -69,7 +69,8 @@ decision because the original relies on a non-Rust third-party binary.
 - [x] i18n: `t()`, language detection/resolution and all language tables extracted into
       `mv2r-webui/data/i18n.json` by `rust/tools/dump-i18n.mjs` (en, vi, ru, zh-CN, zh-HK,
       zh-TW), validated by Node-oracle fixtures; CI key-completeness script still applicable.
-- [ ] Geo asset management (`geoassets.js`) and page bootstrap (`main.js` init) still JS.
+- [~] Geo asset management (`geoassets`) and Exclude Apps tab (`excludeapps`) ported to
+      `mv2r-webui`; page bootstrap (`main.js` init/loadState callers) still JS.
 - [ ] CI security invariants carried over: no interpolated shell, no `escapeAttr`,
       no `curl` from WebUI, no unconditional `allowInsecureTls`.
 
@@ -82,15 +83,19 @@ decision because the original relies on a non-Rust third-party binary.
       functions, `t()`/language detection, `MVTheme`/`ThemePalette`, update check handlers,
       `exportLogs`, settings import/export handlers, `appsettings` bootstrap, `initBackNav`,
       native clipboard shim. `webuiInit` bootstrap installs them.
-- [ ] All tabs (still driven by `main.js`): Dashboard, Traffic Settings, Network Settings,
-      Exclude Apps, Access permissions, Routing Settings, Custom Hosts, Xray Log, Network
-      Latency, Traffic Monitor, App Settings, About, proxy-info tab.
-- [ ] Host bridge `window.ksu`: `exec`, `httpRequest`, `httpDownload`, `listPackages`,
-      `getPackagesInfo`, `mode`, `moddir/datadir/stubdir/overrideDir`, `socksLoopback`,
-      external-session hooks, provider hooks, `users` helpers.
-- [ ] Remote/browser mode shims (`remote-shim.js`, remote login, override, remotewebui).
-- [ ] Deep links / external session UI (`external.js`), `excludeapps.js`, `geoassets.js` and
-      provider website category browser; `index.html` cut-over to the wasm bundle.
+- [~] Ported page modules (batch 2, same global names): Exclude Apps tab logic (`excludeapps`),
+      geo database manager (`geoassets`), external-connect UI + request check/resolve/overlay
+      (`external`), remote-mode shims (`remote_shim`, `remote_override`, `remotewebui`,
+      `remote_login`), async bridge helpers (`js_async`), `webuiInit` bootstrap ordering;
+      verified by Node-oracle fixtures and WASM smoke checks. DOM-only bits (XHR execution,
+      chunked geo upload picker, inline rename, modals) compile for wasm32 but need a
+      WebView check.
+- [ ] All tabs still driven by `main.js`: Dashboard, Traffic Settings, Network Settings,
+      Routing Settings, Custom Hosts, Xray Log, Network Latency, Traffic Monitor, App
+      Settings, About, proxy-info tab (logic/DOM flows).
+- [ ] Host bridge `window.ksu` host side (in `KsuBridge` Rust dispatcher now; Android host
+      wiring open), provider website category browser; `index.html`/`login.html` cut-over to
+      the wasm bundle and deletion of reference JS files.
 
 ## 4. Native root daemon & applets (U3–U7, `mv2r-helper`)
 

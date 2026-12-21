@@ -394,3 +394,149 @@ pub fn date_to_string(value: &JsValue) -> String {
         .and_then(|v| v.as_string())
         .unwrap_or_default()
 }
+
+// ---------------------------------------------------------------------------
+// Generic DOM helpers for the U9 module glue
+// ---------------------------------------------------------------------------
+
+pub fn create(tag: &str) -> Option<Element> {
+    document()?.create_element(tag).ok()
+}
+
+pub fn append(parent: &Element, child: &Element) {
+    let _ = parent.append_child(child);
+}
+
+pub fn remove(el: &Element) {
+    if let Some(parent) = el.parent_node() {
+        let _ = parent.remove_child(el);
+    }
+}
+
+pub fn set_attr(el: &Element, name: &str, value: &str) {
+    let _ = el.set_attribute(name, value);
+}
+
+pub fn remove_attr(el: &Element, name: &str) {
+    let _ = el.remove_attribute(name);
+}
+
+/// Sets an arbitrary JS property (`el.disabled = true`, `el.checked = ...`).
+pub fn set_prop(target: &JsValue, key: &str, value: JsValue) {
+    let _ = js_sys::Reflect::set(target, &JsValue::from_str(key), &value);
+}
+
+pub fn set_bool_prop(target: &JsValue, key: &str, value: bool) {
+    set_prop(target, key, JsValue::from_bool(value));
+}
+
+pub fn bool_prop(target: &JsValue, key: &str) -> bool {
+    get_prop(target, key).is_truthy()
+}
+
+pub fn string_prop(target: &JsValue, key: &str) -> String {
+    let v = get_prop(target, key);
+    if v.is_undefined() || v.is_null() {
+        String::new()
+    } else {
+        js_to_string(&v)
+    }
+}
+
+pub fn get_value(el: &Element) -> String {
+    string_prop(el, "value")
+}
+
+pub fn set_value(el: &Element, value: &str) {
+    set_prop(el, "value", JsValue::from_str(value));
+}
+
+pub fn get_checked(el: &Element) -> bool {
+    bool_prop(el, "checked")
+}
+
+pub fn set_checked(el: &Element, checked: bool) {
+    set_bool_prop(el, "checked", checked);
+}
+
+pub fn set_inner_html(el: &Element, html: &str) {
+    el.set_inner_html(html);
+}
+
+pub fn set_class(el: &Element, class: &str) {
+    set_attr(el, "class", class);
+}
+
+pub fn toggle_class(el: &Element, class: &str, on: bool) {
+    let cl = el.class_list();
+    if on {
+        let _ = cl.add_1(class);
+    } else {
+        let _ = cl.remove_1(class);
+    }
+}
+
+pub fn has_class(el: &Element, class: &str) -> bool {
+    el.class_list().contains(class)
+}
+
+pub fn set_style(el: &Element, prop: &str, value: &str) {
+    if let Some(h) = el.dyn_ref::<HtmlElement>() {
+        let _ = h.style().set_property(prop, value);
+    }
+}
+
+pub fn focus(el: &Element) {
+    if let Some(h) = el.dyn_ref::<HtmlElement>() {
+        let _ = h.focus();
+    }
+}
+
+pub fn select(el: &Element) {
+    let _ = call_method(el, "select", &[]);
+}
+
+pub fn on_event(el: &Element, event: &str, handler: impl FnMut(Event) + 'static) {
+    let target: &EventTarget = el.unchecked_ref();
+    add_listener(target, event, handler);
+}
+
+pub fn doc_query_all(selector: &str) -> Vec<Element> {
+    let Some(doc) = document() else {
+        return Vec::new();
+    };
+    let Ok(list) = doc.query_selector_all(selector) else {
+        return Vec::new();
+    };
+    (0..list.length())
+        .filter_map(|i| list.item(i))
+        .filter_map(|n| n.dyn_into::<Element>().ok())
+        .collect()
+}
+
+/// `el.classList.contains('active')` style check for optional elements.
+pub fn el_has_class(id: &str, class: &str) -> bool {
+    el(id).map(|e| has_class(&e, class)).unwrap_or(false)
+}
+
+/// Reads a lexical `let`/`const` from a still-JS classic script through the
+/// fixed indirect-eval bridge (never interpolates untrusted text).
+pub fn lexical_string(expr: &'static str) -> Option<String> {
+    // Allow an arbitrary expression only from call sites with a static string;
+    // the helper itself never receives user input.
+    let v = js_sys::eval(expr).ok()?;
+    if v.is_undefined() || v.is_null() {
+        None
+    } else {
+        Some(js_to_string(&v))
+    }
+}
+
+/// Fixed-expression JSON lexical read (`JSON.stringify(<name>)`).
+pub fn lexical_json(expr: &'static str) -> Option<serde_json::Value> {
+    let s = lexical_string(expr)?;
+    if s.is_empty() {
+        return None;
+    }
+    serde_json::from_str(&s).ok()
+}

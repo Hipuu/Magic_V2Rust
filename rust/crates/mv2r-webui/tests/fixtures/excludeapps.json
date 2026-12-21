@@ -1,0 +1,806 @@
+{
+ "parse": [
+  {
+   "text": "",
+   "expected": []
+  },
+  {
+   "text": "# only a comment",
+   "expected": []
+  },
+  {
+   "text": "com.a\ncom.b@10\r\ncom.c@x\n  com.d # inline\n\ncom.e@0\ncom.f@\ncom.g-1\n",
+   "expected": [
+    "com.a",
+    "com.b@10",
+    "com.d",
+    "com.e@0"
+   ]
+  },
+  {
+   "text": "com.a\ncom.huskydg.magicv2ray\ncom.a@12\ncom.a@12@3",
+   "expected": [
+    "com.a",
+    "com.huskydg.magicv2ray",
+    "com.a@12"
+   ]
+  }
+ ],
+ "suffix": [
+  {
+   "inst": {
+    "user": "0",
+    "name": "",
+    "key": "com.a"
+   },
+   "expected": "",
+   "key": "com.a"
+  },
+  {
+   "inst": {
+    "user": "10",
+    "name": "Work",
+    "key": "com.a@10"
+   },
+   "expected": " - Work (10)",
+   "key": "com.a@10"
+  },
+  {
+   "inst": {
+    "user": "999",
+    "name": "",
+    "key": "com.a@999"
+   },
+   "expected": " - (999)",
+   "key": "com.a@999"
+  }
+ ],
+ "instances": [
+  {
+   "app": {
+    "packageName": "com.a",
+    "appLabel": "A",
+    "isSystem": false,
+    "users": []
+   },
+   "expectedAll": [
+    {
+     "user": "0",
+     "name": "",
+     "key": "com.a"
+    }
+   ],
+   "expectedWork": [],
+   "expectedWorkers": []
+  },
+  {
+   "app": {
+    "packageName": "com.a",
+    "appLabel": "A",
+    "isSystem": false,
+    "users": [
+     {
+      "id": "10",
+      "name": "Work"
+     },
+     {
+      "id": "999",
+      "name": ""
+     }
+    ]
+   },
+   "expectedAll": [
+    {
+     "user": "0",
+     "name": "",
+     "key": "com.a"
+    },
+    {
+     "user": "10",
+     "name": "Work",
+     "key": "com.a@10"
+    },
+    {
+     "user": "999",
+     "name": "",
+     "key": "com.a@999"
+    }
+   ],
+   "expectedWork": [
+    {
+     "user": "10",
+     "name": "Work",
+     "key": "com.a@10"
+    }
+   ],
+   "expectedWorkers": [
+    {
+     "user": "999",
+     "name": "",
+     "key": "com.a@999"
+    }
+   ]
+  },
+  {
+   "app": {
+    "packageName": "com.b",
+    "appLabel": "B",
+    "isSystem": false,
+    "owner": false,
+    "users": [
+     {
+      "id": "999",
+      "name": "Dual"
+     }
+    ]
+   },
+   "expectedAll": [
+    {
+     "user": "999",
+     "name": "Dual",
+     "key": "com.b@999"
+    }
+   ],
+   "expectedWork": [],
+   "expectedWorkers": [
+    {
+     "user": "999",
+     "name": "Dual",
+     "key": "com.b@999"
+    }
+   ]
+  }
+ ],
+ "collect": [
+  {
+   "apps": [
+    {
+     "packageName": "com.a",
+     "appLabel": "A",
+     "isSystem": false,
+     "users": [
+      {
+       "id": "999",
+       "name": ""
+      },
+      {
+       "id": "10",
+       "name": "Work"
+      }
+     ]
+    },
+    {
+     "packageName": "com.b",
+     "appLabel": "B",
+     "isSystem": false,
+     "users": [
+      {
+       "id": "10",
+       "name": ""
+      },
+      {
+       "id": "999",
+       "name": "Dual"
+      }
+     ]
+    },
+    {
+     "packageName": "com.c",
+     "appLabel": "C",
+     "isSystem": true,
+     "users": [
+      {
+       "id": "11",
+       "name": "Clone"
+      }
+     ]
+    }
+   ],
+   "filter": "all",
+   "expectedUsers": [
+    {
+     "id": "10",
+     "name": "Work"
+    },
+    {
+     "id": "11",
+     "name": "Clone"
+    },
+    {
+     "id": "999",
+     "name": "Dual"
+    }
+   ],
+   "expectedFilter": "all"
+  },
+  {
+   "apps": [
+    {
+     "packageName": "com.a",
+     "appLabel": "A",
+     "isSystem": false,
+     "users": [
+      {
+       "id": "999",
+       "name": ""
+      },
+      {
+       "id": "10",
+       "name": "Work"
+      }
+     ]
+    },
+    {
+     "packageName": "com.b",
+     "appLabel": "B",
+     "isSystem": false,
+     "users": [
+      {
+       "id": "10",
+       "name": ""
+      },
+      {
+       "id": "999",
+       "name": "Dual"
+      }
+     ]
+    },
+    {
+     "packageName": "com.c",
+     "appLabel": "C",
+     "isSystem": true,
+     "users": [
+      {
+       "id": "11",
+       "name": "Clone"
+      }
+     ]
+    }
+   ],
+   "filter": "0",
+   "expectedUsers": [
+    {
+     "id": "10",
+     "name": "Work"
+    },
+    {
+     "id": "11",
+     "name": "Clone"
+    },
+    {
+     "id": "999",
+     "name": "Dual"
+    }
+   ],
+   "expectedFilter": "0"
+  },
+  {
+   "apps": [
+    {
+     "packageName": "com.a",
+     "appLabel": "A",
+     "isSystem": false,
+     "users": [
+      {
+       "id": "999",
+       "name": ""
+      },
+      {
+       "id": "10",
+       "name": "Work"
+      }
+     ]
+    },
+    {
+     "packageName": "com.b",
+     "appLabel": "B",
+     "isSystem": false,
+     "users": [
+      {
+       "id": "10",
+       "name": ""
+      },
+      {
+       "id": "999",
+       "name": "Dual"
+      }
+     ]
+    },
+    {
+     "packageName": "com.c",
+     "appLabel": "C",
+     "isSystem": true,
+     "users": [
+      {
+       "id": "11",
+       "name": "Clone"
+      }
+     ]
+    }
+   ],
+   "filter": "10",
+   "expectedUsers": [
+    {
+     "id": "10",
+     "name": "Work"
+    },
+    {
+     "id": "11",
+     "name": "Clone"
+    },
+    {
+     "id": "999",
+     "name": "Dual"
+    }
+   ],
+   "expectedFilter": "10"
+  },
+  {
+   "apps": [
+    {
+     "packageName": "com.a",
+     "appLabel": "A",
+     "isSystem": false,
+     "users": [
+      {
+       "id": "999",
+       "name": ""
+      },
+      {
+       "id": "10",
+       "name": "Work"
+      }
+     ]
+    },
+    {
+     "packageName": "com.b",
+     "appLabel": "B",
+     "isSystem": false,
+     "users": [
+      {
+       "id": "10",
+       "name": ""
+      },
+      {
+       "id": "999",
+       "name": "Dual"
+      }
+     ]
+    },
+    {
+     "packageName": "com.c",
+     "appLabel": "C",
+     "isSystem": true,
+     "users": [
+      {
+       "id": "11",
+       "name": "Clone"
+      }
+     ]
+    }
+   ],
+   "filter": "11",
+   "expectedUsers": [
+    {
+     "id": "10",
+     "name": "Work"
+    },
+    {
+     "id": "11",
+     "name": "Clone"
+    },
+    {
+     "id": "999",
+     "name": "Dual"
+    }
+   ],
+   "expectedFilter": "11"
+  },
+  {
+   "apps": [
+    {
+     "packageName": "com.a",
+     "appLabel": "A",
+     "isSystem": false,
+     "users": [
+      {
+       "id": "999",
+       "name": ""
+      },
+      {
+       "id": "10",
+       "name": "Work"
+      }
+     ]
+    },
+    {
+     "packageName": "com.b",
+     "appLabel": "B",
+     "isSystem": false,
+     "users": [
+      {
+       "id": "10",
+       "name": ""
+      },
+      {
+       "id": "999",
+       "name": "Dual"
+      }
+     ]
+    },
+    {
+     "packageName": "com.c",
+     "appLabel": "C",
+     "isSystem": true,
+     "users": [
+      {
+       "id": "11",
+       "name": "Clone"
+      }
+     ]
+    }
+   ],
+   "filter": "77",
+   "expectedUsers": [
+    {
+     "id": "10",
+     "name": "Work"
+    },
+    {
+     "id": "11",
+     "name": "Clone"
+    },
+    {
+     "id": "999",
+     "name": "Dual"
+    }
+   ],
+   "expectedFilter": "all"
+  }
+ ],
+ "filters": [
+  {
+   "input": {
+    "filter": "user",
+    "userFilter": "all",
+    "query": "",
+    "set": []
+   },
+   "expected": {
+    "rows": [
+     {
+      "pkg": "com.user.b",
+      "key": "com.user.b"
+     },
+     {
+      "pkg": "com.clone",
+      "key": "com.clone@999"
+     },
+     {
+      "pkg": "com.work.c",
+      "key": "com.work.c"
+     },
+     {
+      "pkg": "com.work.c",
+      "key": "com.work.c@10"
+     }
+    ],
+    "countText": "0 excluded"
+   }
+  },
+  {
+   "input": {
+    "filter": "system",
+    "userFilter": "all",
+    "query": "",
+    "set": []
+   },
+   "expected": {
+    "rows": [
+     {
+      "pkg": "com.sys.a",
+      "key": "com.sys.a"
+     }
+    ],
+    "countText": "0 excluded"
+   }
+  },
+  {
+   "input": {
+    "filter": "all",
+    "userFilter": "10",
+    "query": "",
+    "set": []
+   },
+   "expected": {
+    "rows": [
+     {
+      "pkg": "com.work.c",
+      "key": "com.work.c@10"
+     }
+    ],
+    "countText": "0 excluded"
+   }
+  },
+  {
+   "input": {
+    "filter": "all",
+    "userFilter": "999",
+    "query": "",
+    "set": []
+   },
+   "expected": {
+    "rows": [
+     {
+      "pkg": "com.clone",
+      "key": "com.clone@999"
+     }
+    ],
+    "countText": "0 excluded"
+   }
+  },
+  {
+   "input": {
+    "filter": "user",
+    "userFilter": "all",
+    "query": "chat",
+    "set": []
+   },
+   "expected": {
+    "rows": [
+     {
+      "pkg": "com.work.c",
+      "key": "com.work.c"
+     },
+     {
+      "pkg": "com.work.c",
+      "key": "com.work.c@10"
+     }
+    ],
+    "countText": "0 excluded"
+   }
+  },
+  {
+   "input": {
+    "filter": "user",
+    "userFilter": "all",
+    "query": "COM.SYS",
+    "set": []
+   },
+   "expected": {
+    "rows": [],
+    "countText": "0 excluded"
+   }
+  },
+  {
+   "input": {
+    "filter": "excluded",
+    "userFilter": "all",
+    "query": "",
+    "set": [
+     "com.user.b",
+     "com.work.c@10",
+     "com.unknown"
+    ]
+   },
+   "expected": {
+    "rows": [
+     {
+      "pkg": "com.user.b",
+      "key": "com.user.b"
+     },
+     {
+      "pkg": "com.work.c",
+      "key": "com.work.c@10"
+     }
+    ],
+    "countText": "2 excluded"
+   }
+  },
+  {
+   "input": {
+    "filter": "all",
+    "userFilter": "all",
+    "query": "zzz",
+    "set": []
+   },
+   "expected": {
+    "rows": [],
+    "countText": "0 excluded"
+   }
+  }
+ ],
+ "pagination": {
+  "apps": 85,
+  "pages": [
+   40,
+   false,
+   40,
+   80,
+   false,
+   80,
+   85,
+   true,
+   85,
+   85,
+   true,
+   85
+  ]
+ },
+ "withOther": [
+  {
+   "kind": "java",
+   "usersJavaOut": "noise line\n{\"users\":[{\"id\":10,\"name\":\"Work\"},{\"id\":999,\"name\":\"\"}],\"apps\":[{\"p\":\"com.owner\",\"u\":10,\"uid\":1010,\"l\":\"Owner Work\",\"s\":true},{\"p\":\"com.clone\",\"u\":999,\"uid\":10999,\"l\":\"Clone App\"},{\"p\":\"bad pkg\",\"u\":10}]}",
+   "pmOut": "",
+   "apps": [
+    {
+     "packageName": "com.owner",
+     "appLabel": "Owner",
+     "isSystem": false
+    }
+   ],
+   "expected": [
+    {
+     "packageName": "com.owner",
+     "appLabel": "Owner",
+     "isSystem": false,
+     "owner": null,
+     "users": [
+      {
+       "id": "10",
+       "name": "Work"
+      }
+     ]
+    },
+    {
+     "packageName": "com.clone",
+     "appLabel": "Clone App",
+     "isSystem": false,
+     "owner": false,
+     "users": [
+      {
+       "id": "999",
+       "name": ""
+      }
+     ]
+    }
+   ],
+   "uidCalls": []
+  },
+  {
+   "kind": "pm",
+   "usersJavaOut": "no users json here",
+   "pmOut": "#10 Work\ncom.a\ncom.b\n#999 Dual\ncom.a\n#x bad\ncom.c\n",
+   "apps": [
+    {
+     "packageName": "com.b",
+     "appLabel": "B",
+     "isSystem": true
+    }
+   ],
+   "expected": [
+    {
+     "packageName": "com.b",
+     "appLabel": "B",
+     "isSystem": true,
+     "owner": null,
+     "users": [
+      {
+       "id": "10",
+       "name": "Work"
+      }
+     ]
+    },
+    {
+     "packageName": "com.a",
+     "appLabel": "com.a",
+     "isSystem": false,
+     "owner": false,
+     "users": [
+      {
+       "id": "10",
+       "name": "Work"
+      },
+      {
+       "id": "999",
+       "name": "Dual"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "pm-direct",
+   "usersJavaOut": "",
+   "pmOut": "#10 Work\ncom.a\ncom.b\n#999 Dual\ncom.a\n#x bad\ncom.c\n",
+   "apps": [
+    {
+     "packageName": "com.x",
+     "appLabel": "X",
+     "isSystem": false
+    }
+   ],
+   "expected": [
+    {
+     "packageName": "com.x",
+     "appLabel": "X",
+     "isSystem": false,
+     "owner": null,
+     "users": []
+    },
+    {
+     "packageName": "com.a",
+     "appLabel": "com.a",
+     "isSystem": false,
+     "owner": false,
+     "users": [
+      {
+       "id": "10",
+       "name": "Work"
+      },
+      {
+       "id": "999",
+       "name": "Dual"
+      }
+     ]
+    },
+    {
+     "packageName": "com.b",
+     "appLabel": "com.b",
+     "isSystem": false,
+     "owner": false,
+     "users": [
+      {
+       "id": "10",
+       "name": "Work"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "pmFallback": [
+  {
+   "out": "com.user.a\ncom.user.b\n---\ncom.user.a\ncom.user.b\ncom.sys.c\ncom.sys.c\nbad pkg\n",
+   "expected": [
+    {
+     "packageName": "com.user.a",
+     "appLabel": "com.user.a",
+     "isSystem": false,
+     "owner": null,
+     "users": []
+    },
+    {
+     "packageName": "com.user.b",
+     "appLabel": "com.user.b",
+     "isSystem": false,
+     "owner": null,
+     "users": []
+    },
+    {
+     "packageName": "com.sys.c",
+     "appLabel": "com.sys.c",
+     "isSystem": true,
+     "owner": null,
+     "users": []
+    }
+   ]
+  },
+  {
+   "out": "com.one\n---\n",
+   "expected": []
+  },
+  {
+   "out": "---\ncom.sys.only\n",
+   "expected": [
+    {
+     "packageName": "com.sys.only",
+     "appLabel": "com.sys.only",
+     "isSystem": true,
+     "owner": null,
+     "users": []
+    }
+   ]
+  }
+ ]
+}

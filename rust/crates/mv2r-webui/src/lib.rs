@@ -34,10 +34,19 @@ pub mod backnav;
 /// wasm32-only browser helpers used by the DOM glue of ported JS modules.
 #[cfg(target_arch = "wasm32")]
 mod dom;
+pub mod excludeapps;
 pub mod exportlogs;
+pub mod external;
+pub mod geoassets;
 pub mod i18n;
+#[cfg(target_arch = "wasm32")]
+mod js_async;
 pub mod native_shim;
 pub mod paths;
+pub mod remote_login;
+pub mod remote_override;
+pub mod remote_shim;
+pub mod remotewebui;
 pub mod settingsio;
 pub mod theme;
 pub mod updatecheck;
@@ -49,13 +58,24 @@ pub mod updatecheck;
 pub fn webui_init() {
     #[cfg(target_arch = "wasm32")]
     {
+        // Remote mode first: the shim must be installed before anything reads
+        // `window.ksu`; remote-override replaces `writeFileB64` before the
+        // external-session overlay guard wraps it (same order as the scripts
+        // in the original page: remote-shim, main.js, remote-override.js,
+        // external.js, geoassets.js, backnav.js).
+        remote_shim::install();
+        remote_override::init();
         native_shim::install();
         theme::init();
         updatecheck::init();
         exportlogs::init();
         settingsio::init();
         appsettings::init();
+        geoassets::init();
+        external::init();
         backnav::init_back_nav();
+        remotewebui::init();
+        remote_login::init();
     }
 }
 

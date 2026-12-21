@@ -1,0 +1,559 @@
+{
+ "writeCases": [
+  {
+   "input": {
+    "path": "/data/user/0/app/files/hosts",
+    "content": "1.2.3.4 a.com\n",
+    "resp": {
+     "ok": true
+    }
+   },
+   "expected": {
+    "xhrs": [
+     {
+      "method": "PUT",
+      "path": "/api/files/hosts",
+      "body": {
+       "content": "1.2.3.4 a.com\n"
+      },
+      "async": true
+     }
+    ],
+    "cb": [
+     "",
+     "",
+     0
+    ]
+   }
+  },
+  {
+   "input": {
+    "path": "/data/user/0/app/files/settings.base64",
+    "content": "abc",
+    "resp": {
+     "ok": false,
+     "error": "denied"
+    }
+   },
+   "expected": {
+    "xhrs": [
+     {
+      "method": "PUT",
+      "path": "/api/files/settings",
+      "body": {
+       "content": "abc"
+      },
+      "async": true
+     }
+    ],
+    "cb": [
+     "",
+     "denied",
+     1
+    ]
+   }
+  },
+  {
+   "input": {
+    "path": "/data/user/0/app/files/config.v3.json",
+    "content": 123,
+    "resp": {
+     "ok": false
+    }
+   },
+   "expected": {
+    "xhrs": [
+     {
+      "method": "PUT",
+      "path": "/api/files/config",
+      "body": {
+       "content": "123"
+      },
+      "async": true
+     }
+    ],
+    "cb": [
+     "",
+     "write failed",
+     1
+    ]
+   }
+  },
+  {
+   "input": {
+    "path": "/data/user/0/app/files/profiles.base64",
+    "content": "x",
+    "resp": {
+     "ok": true
+    }
+   },
+   "expected": {
+    "xhrs": [
+     {
+      "method": "PUT",
+      "path": "/api/files/profiles",
+      "body": {
+       "content": "x"
+      },
+      "async": true
+     }
+    ],
+    "cb": [
+     "",
+     "",
+     0
+    ]
+   }
+  },
+  {
+   "input": {
+    "path": "/etc/passwd",
+    "content": "x",
+    "resp": {
+     "ok": true
+    }
+   },
+   "expected": {
+    "xhrs": [],
+    "cb": [
+     "",
+     "not allowed",
+     1
+    ]
+   }
+  }
+ ],
+ "noCbXhrs": [
+  {
+   "method": "PUT",
+   "path": "/api/files/hosts",
+   "body": {
+    "content": "x"
+   },
+   "async": true
+  }
+ ],
+ "dns": [
+  "device"
+ ],
+ "resolveCases": [
+  {
+   "input": {
+    "domain": "example.com",
+    "resp": {
+     "ok": true,
+     "ips": [
+      "1.1.1.1",
+      "",
+      2,
+      "2.2.2.2",
+      null
+     ]
+    }
+   },
+   "expected": {
+    "ips": [
+     "1.1.1.1",
+     "2.2.2.2"
+    ],
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/resolve",
+      "body": {
+       "host": "example.com"
+      },
+      "async": true
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "domain": "localdns",
+    "resp": {
+     "ok": true,
+     "ips": [
+      "1.1.1.1"
+     ]
+    }
+   },
+   "expected": {
+    "ips": [],
+    "xhrs": []
+   }
+  },
+  {
+   "input": {
+    "domain": "gateway.local",
+    "resp": {
+     "ok": true,
+     "ips": [
+      "1.1.1.1"
+     ]
+    }
+   },
+   "expected": {
+    "ips": [],
+    "xhrs": []
+   }
+  },
+  {
+   "input": {
+    "domain": "bad.example",
+    "resp": {
+     "ok": false,
+     "error": "x"
+    }
+   },
+   "expected": {
+    "ips": [],
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/resolve",
+      "body": {
+       "host": "bad.example"
+      },
+      "async": true
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "domain": "bad.example",
+    "resp": {
+     "ok": true,
+     "ips": "nope"
+    }
+   },
+   "expected": {
+    "ips": [],
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/resolve",
+      "body": {
+       "host": "bad.example"
+      },
+      "async": true
+     }
+    ]
+   }
+  }
+ ],
+ "probeCases": [
+  {
+   "input": {
+    "tmpFile": "/data/run/probe/3.json",
+    "config": "e30=",
+    "resp": {
+     "ok": true,
+     "handle": "p-3"
+    }
+   },
+   "expected": {
+    "handle": "p-3",
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/probe/start",
+      "body": {
+       "slot": 3,
+       "config": "e30="
+      },
+      "async": true
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "tmpFile": "/data/run/probe/4.json",
+    "config": "e30=",
+    "resp": {
+     "ok": true
+    }
+   },
+   "expected": {
+    "handle": "",
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/probe/start",
+      "body": {
+       "slot": 4,
+       "config": "e30="
+      },
+      "async": true
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "tmpFile": "/data/run/probe/4.json",
+    "config": "e30=",
+    "resp": {
+     "ok": false,
+     "handle": "x"
+    }
+   },
+   "expected": {
+    "handle": "",
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/probe/start",
+      "body": {
+       "slot": 4,
+       "config": "e30="
+      },
+      "async": true
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "tmpFile": "/data/run/probe/abc.json",
+    "config": "e30=",
+    "resp": {
+     "ok": true,
+     "handle": "p-1"
+    }
+   },
+   "expected": {
+    "handle": "",
+    "xhrs": []
+   }
+  },
+  {
+   "input": {
+    "tmpFile": "12.json",
+    "config": "e30=",
+    "resp": {
+     "ok": true,
+     "handle": "p-1"
+    }
+   },
+   "expected": {
+    "handle": "",
+    "xhrs": []
+   }
+  }
+ ],
+ "stopCases": [
+  {
+   "input": {
+    "handle": "p-3"
+   },
+   "expected": {
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/probe/stop",
+      "body": {
+       "handle": "p-3"
+      },
+      "async": true
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "handle": ""
+   },
+   "expected": {
+    "xhrs": []
+   }
+  },
+  {
+   "input": {
+    "handle": null
+   },
+   "expected": {
+    "xhrs": []
+   }
+  }
+ ],
+ "obsCases": [
+  {
+   "input": {
+    "buildThrows": false,
+    "ok": true,
+    "out": "tag\t1\t9\nproxy\t1\t123\nother\t1\t5"
+   },
+   "expected": {
+    "ms": 123,
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/probe/obs",
+      "body": {
+       "slot": 3,
+       "config": "eyJmaW5hbCI6dHJ1ZX0=",
+       "waitMs": 12000
+      },
+      "async": true
+     }
+    ],
+    "released": 3,
+    "acquired": true,
+    "pinnedArg": "{\"pinned\":3}",
+    "buildArgs": {
+     "base": "{\"base\":1}",
+     "slot": 3,
+     "mode": "obs",
+     "url": "https://probe.example"
+    }
+   }
+  },
+  {
+   "input": {
+    "buildThrows": false,
+    "ok": true,
+    "out": "proxy\t1\t0"
+   },
+   "expected": {
+    "ms": 1,
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/probe/obs",
+      "body": {
+       "slot": 3,
+       "config": "eyJmaW5hbCI6dHJ1ZX0=",
+       "waitMs": 12000
+      },
+      "async": true
+     }
+    ],
+    "released": 3,
+    "acquired": true,
+    "pinnedArg": "{\"pinned\":3}",
+    "buildArgs": {
+     "base": "{\"base\":1}",
+     "slot": 3,
+     "mode": "obs",
+     "url": "https://probe.example"
+    }
+   }
+  },
+  {
+   "input": {
+    "buildThrows": false,
+    "ok": true,
+    "out": "proxy\t0\t42"
+   },
+   "expected": {
+    "ms": -1,
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/probe/obs",
+      "body": {
+       "slot": 3,
+       "config": "eyJmaW5hbCI6dHJ1ZX0=",
+       "waitMs": 12000
+      },
+      "async": true
+     }
+    ],
+    "released": 3,
+    "acquired": true,
+    "pinnedArg": "{\"pinned\":3}",
+    "buildArgs": {
+     "base": "{\"base\":1}",
+     "slot": 3,
+     "mode": "obs",
+     "url": "https://probe.example"
+    }
+   }
+  },
+  {
+   "input": {
+    "buildThrows": false,
+    "ok": true,
+    "out": "proxy\t1\tabc"
+   },
+   "expected": {
+    "ms": -1,
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/probe/obs",
+      "body": {
+       "slot": 3,
+       "config": "eyJmaW5hbCI6dHJ1ZX0=",
+       "waitMs": 12000
+      },
+      "async": true
+     }
+    ],
+    "released": 3,
+    "acquired": true,
+    "pinnedArg": "{\"pinned\":3}",
+    "buildArgs": {
+     "base": "{\"base\":1}",
+     "slot": 3,
+     "mode": "obs",
+     "url": "https://probe.example"
+    }
+   }
+  },
+  {
+   "input": {
+    "buildThrows": false,
+    "ok": false,
+    "out": ""
+   },
+   "expected": {
+    "ms": -1,
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/probe/obs",
+      "body": {
+       "slot": 3,
+       "config": "eyJmaW5hbCI6dHJ1ZX0=",
+       "waitMs": 12000
+      },
+      "async": true
+     }
+    ],
+    "released": 3,
+    "acquired": true,
+    "pinnedArg": "{\"pinned\":3}",
+    "buildArgs": {
+     "base": "{\"base\":1}",
+     "slot": 3,
+     "mode": "obs",
+     "url": "https://probe.example"
+    }
+   }
+  },
+  {
+   "input": {
+    "buildThrows": true,
+    "ok": true,
+    "out": "proxy\t1\t123"
+   },
+   "expected": {
+    "ms": -1,
+    "xhrs": [],
+    "released": 3,
+    "acquired": true,
+    "pinnedArg": null,
+    "buildArgs": {
+     "base": "{\"base\":1}",
+     "slot": 3,
+     "mode": "obs",
+     "url": "https://probe.example"
+    }
+   }
+  }
+ ]
+}

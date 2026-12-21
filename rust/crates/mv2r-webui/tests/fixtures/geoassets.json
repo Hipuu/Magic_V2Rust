@@ -1,0 +1,594 @@
+{
+ "paths": {
+  "moddir": "/data/adb/modules/magic_v2ray",
+  "geoDir": "/data/adb/magic_v2ray/location_assets"
+ },
+ "fmtSize": [
+  {
+   "input": "0",
+   "expected": "0 B"
+  },
+  {
+   "input": "1",
+   "expected": "1 B"
+  },
+  {
+   "input": "1023",
+   "expected": "1023 B"
+  },
+  {
+   "input": "1024",
+   "expected": "1 KB"
+  },
+  {
+   "input": "1536",
+   "expected": "2 KB"
+  },
+  {
+   "input": "2047",
+   "expected": "2 KB"
+  },
+  {
+   "input": "1048576",
+   "expected": "1.0 MB"
+  },
+  {
+   "input": "1572864",
+   "expected": "1.5 MB"
+  },
+  {
+   "input": "1048575",
+   "expected": "1024 KB"
+  },
+  {
+   "input": "2097152",
+   "expected": "2.0 MB"
+  },
+  {
+   "input": "12345678",
+   "expected": "11.8 MB"
+  },
+  {
+   "input": "abc",
+   "expected": "0 B"
+  },
+  {
+   "input": "",
+   "expected": "0 B"
+  },
+  {
+   "input": " 2048 ",
+   "expected": "2 KB"
+  },
+  {
+   "input": "-5",
+   "expected": "-5 B"
+  },
+  {
+   "input": "Infinity",
+   "expected": "Infinity MB"
+  },
+  {
+   "input": "NaN",
+   "expected": "0 B"
+  }
+ ],
+ "fmtDate": [
+  {
+   "input": "1700000000",
+   "expected": "2023-11-14"
+  },
+  {
+   "input": "0",
+   "expected": "1970-01-01"
+  },
+  {
+   "input": "",
+   "expected": ""
+  },
+  {
+   "input": "abc",
+   "expected": "1970-01-01"
+  },
+  {
+   "input": "Infinity",
+   "expected": ""
+  },
+  {
+   "input": "-1",
+   "expected": "1969-12-31"
+  },
+  {
+   "input": "1",
+   "expected": "1970-01-01"
+  },
+  {
+   "input": "2147483647",
+   "expected": "2038-01-19"
+  },
+  {
+   "input": "999999999999",
+   "expected": "33658-09-27"
+  }
+ ],
+ "reseed": [
+  {
+   "name": "geoip.dat",
+   "expected": "cp '/data/adb/modules/magic_v2ray/bin/geoip.dat' '/data/adb/magic_v2ray/location_assets/geoip.dat.new' && chmod 644 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' && chown 0:0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null; chcon u:object_r:system_file:s0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null; mv -f '/data/adb/magic_v2ray/location_assets/geoip.dat.new' '/data/adb/magic_v2ray/location_assets'/'geoip.dat' 2>/dev/null\n"
+  },
+  {
+   "name": "geosite.dat",
+   "expected": "cp '/data/adb/modules/magic_v2ray/bin/geosite.dat' '/data/adb/magic_v2ray/location_assets/geosite.dat.new' && chmod 644 '/data/adb/magic_v2ray/location_assets/geosite.dat.new' && chown 0:0 '/data/adb/magic_v2ray/location_assets/geosite.dat.new' 2>/dev/null; chcon u:object_r:system_file:s0 '/data/adb/magic_v2ray/location_assets/geosite.dat.new' 2>/dev/null; mv -f '/data/adb/magic_v2ray/location_assets/geosite.dat.new' '/data/adb/magic_v2ray/location_assets'/'geosite.dat' 2>/dev/null\n"
+  },
+  {
+   "name": "custom.dat",
+   "expected": ""
+  },
+  {
+   "name": "",
+   "expected": ""
+  }
+ ],
+ "listRows": [
+  {
+   "name": "geoip.dat",
+   "size": "123",
+   "mtime": "1700000000",
+   "bundled": true
+  },
+  {
+   "name": "geosite.dat",
+   "size": "2048",
+   "mtime": "1700000001",
+   "bundled": false
+  },
+  {
+   "name": "geo.dat",
+   "size": "1572864",
+   "mtime": "1700000002",
+   "bundled": false
+  }
+ ],
+ "listOut": "geoip.dat|123|1700000000|1\r\ngeosite.dat|2048|1700000001|0\nfoo.dat.new|10|0|0\nbad name.dat|1|2|3\nshort|1\n\ngeo.dat|1572864|1700000002|0",
+ "listCmd": "cd '/data/adb/magic_v2ray/location_assets' 2>/dev/null || exit 0\nfor f in *.dat; do\n  [ -e \"$f\" ] || continue\n  b=0; [ -f '/data/adb/modules/magic_v2ray/bin/'\"$f\" ] && cmp -s \"$f\" '/data/adb/modules/magic_v2ray/bin/'\"$f\" && b=1\n  s=$(stat -L -c %s \"$f\" 2>/dev/null); m=$(stat -L -c %Y \"$f\" 2>/dev/null)\n  echo \"$f|$s|$m|$b\"\ndone",
+ "rendered": [
+  {
+   "name": "geoip.dat",
+   "subtitle": "bundled · 123 B",
+   "buttons": []
+  },
+  {
+   "name": "geosite.dat",
+   "subtitle": "custom · 2 KB · 2023-11-14",
+   "buttons": [
+    "Rename",
+    "Remove"
+   ]
+  },
+  {
+   "name": "geo.dat",
+   "subtitle": "custom · 1.5 MB · 2023-11-14",
+   "buttons": [
+    "Rename",
+    "Remove"
+   ]
+  }
+ ],
+ "emptyRender": {
+  "classes": [
+   "routing-strategy-hint"
+  ],
+  "texts": [
+   "No database files found."
+  ]
+ },
+ "flows": [
+  {
+   "kind": "rename",
+   "input": {
+    "oldName": "geoip.dat",
+    "newName": "my-geo",
+    "out": "OK"
+   },
+   "expected": {
+    "ret": true,
+    "toasts": [
+     {
+      "m": "Renamed to my-geo.dat",
+      "k": "success"
+     }
+    ],
+    "cmds": [
+     "cd '/data/adb/magic_v2ray/location_assets' 2>/dev/null || { echo FAIL; exit 0; }\n[ -e 'my-geo.dat' ] || [ -L 'my-geo.dat' ] && { echo EXISTS; exit 0; }\nmv 'geoip.dat' 'my-geo.dat' && echo OK || echo FAIL\ncp '/data/adb/modules/magic_v2ray/bin/geoip.dat' '/data/adb/magic_v2ray/location_assets/geoip.dat.new' && chmod 644 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' && chown 0:0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null; chcon u:object_r:system_file:s0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null; mv -f '/data/adb/magic_v2ray/location_assets/geoip.dat.new' '/data/adb/magic_v2ray/location_assets'/'geoip.dat' 2>/dev/null\n",
+     "/data/adb/modules/magic_v2ray/bin/xhuskydg_helper proxy_control status"
+    ]
+   }
+  },
+  {
+   "kind": "rename",
+   "input": {
+    "oldName": "geoip.dat",
+    "newName": "geoip.dat",
+    "out": "OK"
+   },
+   "expected": {
+    "ret": true,
+    "toasts": [],
+    "cmds": []
+   }
+  },
+  {
+   "kind": "rename",
+   "input": {
+    "oldName": "geoip.dat",
+    "newName": "bad name",
+    "out": "OK"
+   },
+   "expected": {
+    "ret": false,
+    "toasts": [
+     {
+      "m": "Invalid name: letters, digits, . _ - only, ending in .dat",
+      "k": "error"
+     }
+    ],
+    "cmds": []
+   }
+  },
+  {
+   "kind": "rename",
+   "input": {
+    "oldName": "geoip.dat",
+    "newName": "",
+    "out": "OK"
+   },
+   "expected": {
+    "ret": false,
+    "toasts": [
+     {
+      "m": "Invalid name: letters, digits, . _ - only, ending in .dat",
+      "k": "error"
+     }
+    ],
+    "cmds": []
+   }
+  },
+  {
+   "kind": "rename",
+   "input": {
+    "oldName": "geoip.dat",
+    "newName": "exists.dat",
+    "out": "EXISTS"
+   },
+   "expected": {
+    "ret": false,
+    "toasts": [
+     {
+      "m": "exists.dat already exists",
+      "k": "error"
+     }
+    ],
+    "cmds": [
+     "cd '/data/adb/magic_v2ray/location_assets' 2>/dev/null || { echo FAIL; exit 0; }\n[ -e 'exists.dat' ] || [ -L 'exists.dat' ] && { echo EXISTS; exit 0; }\nmv 'geoip.dat' 'exists.dat' && echo OK || echo FAIL\ncp '/data/adb/modules/magic_v2ray/bin/geoip.dat' '/data/adb/magic_v2ray/location_assets/geoip.dat.new' && chmod 644 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' && chown 0:0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null; chcon u:object_r:system_file:s0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null; mv -f '/data/adb/magic_v2ray/location_assets/geoip.dat.new' '/data/adb/magic_v2ray/location_assets'/'geoip.dat' 2>/dev/null\n"
+    ]
+   }
+  },
+  {
+   "kind": "rename",
+   "input": {
+    "oldName": "geoip.dat",
+    "newName": "fail.dat",
+    "out": "FAIL"
+   },
+   "expected": {
+    "ret": false,
+    "toasts": [
+     {
+      "m": "Failed: rename",
+      "k": "error"
+     }
+    ],
+    "cmds": [
+     "cd '/data/adb/magic_v2ray/location_assets' 2>/dev/null || { echo FAIL; exit 0; }\n[ -e 'fail.dat' ] || [ -L 'fail.dat' ] && { echo EXISTS; exit 0; }\nmv 'geoip.dat' 'fail.dat' && echo OK || echo FAIL\ncp '/data/adb/modules/magic_v2ray/bin/geoip.dat' '/data/adb/magic_v2ray/location_assets/geoip.dat.new' && chmod 644 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' && chown 0:0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null; chcon u:object_r:system_file:s0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null; mv -f '/data/adb/magic_v2ray/location_assets/geoip.dat.new' '/data/adb/magic_v2ray/location_assets'/'geoip.dat' 2>/dev/null\n"
+    ]
+   }
+  },
+  {
+   "kind": "rename",
+   "input": {
+    "oldName": "custom.dat",
+    "newName": "renamed.DAT",
+    "out": "OK"
+   },
+   "expected": {
+    "ret": false,
+    "toasts": [
+     {
+      "m": "Invalid name: letters, digits, . _ - only, ending in .dat",
+      "k": "error"
+     }
+    ],
+    "cmds": []
+   }
+  },
+  {
+   "kind": "remove",
+   "input": {
+    "name": "geoip.dat",
+    "confirm": true,
+    "out": "ok"
+   },
+   "expected": {
+    "toasts": [
+     {
+      "m": "geoip.dat removed",
+      "k": "success"
+     }
+    ],
+    "cmds": [
+     "rm -f '/data/adb/magic_v2ray/location_assets'/'geoip.dat'\ncp '/data/adb/modules/magic_v2ray/bin/geoip.dat' '/data/adb/magic_v2ray/location_assets/geoip.dat.new' && chmod 644 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' && chown 0:0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null; chcon u:object_r:system_file:s0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null; mv -f '/data/adb/magic_v2ray/location_assets/geoip.dat.new' '/data/adb/magic_v2ray/location_assets'/'geoip.dat' 2>/dev/null\necho ok",
+     "/data/adb/modules/magic_v2ray/bin/xhuskydg_helper proxy_control status"
+    ]
+   }
+  },
+  {
+   "kind": "remove",
+   "input": {
+    "name": "geoip.dat",
+    "confirm": false,
+    "out": ""
+   },
+   "expected": {
+    "toasts": [],
+    "cmds": []
+   }
+  },
+  {
+   "kind": "remove",
+   "input": {
+    "name": "bad name",
+    "confirm": true,
+    "out": ""
+   },
+   "expected": {
+    "toasts": [],
+    "cmds": []
+   }
+  },
+  {
+   "kind": "download",
+   "input": {
+    "url": "https://example.com/path/geoip.dat?sig=1#frag",
+    "dl": {
+     "ok": true,
+     "path": "/cache/dl1"
+    },
+    "out": "OK"
+   },
+   "expected": {
+    "toasts": [
+     {
+      "m": "Downloading…",
+      "k": "success"
+     },
+     {
+      "m": "geoip.dat downloaded",
+      "k": "success"
+     }
+    ],
+    "cmds": [
+     "umask 022\nmkdir -p '/data/adb/magic_v2ray/location_assets' && chmod 755 '/data/adb/magic_v2ray/location_assets'\ncp -f '/cache/dl1' '/data/adb/magic_v2ray/location_assets/geoip.dat.new' || { rm -f '/cache/dl1' '/data/adb/magic_v2ray/location_assets/geoip.dat.new'; echo FAIL_DL; exit 0; }\nrm -f '/cache/dl1'\n[ \"$(stat -c %s '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null || echo 0)\" -ge 16 ] || { rm -f '/data/adb/magic_v2ray/location_assets/geoip.dat.new'; echo FAIL_SIZE; exit 0; }\n[ \"$(head -c1 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' | od -An -tx1 | tr -d ' ')\" = \"0a\" ] || { rm -f '/data/adb/magic_v2ray/location_assets/geoip.dat.new'; echo FAIL_FORMAT; exit 0; }\nchmod 644 '/data/adb/magic_v2ray/location_assets/geoip.dat.new'; chown 0:0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null; chcon u:object_r:system_file:s0 '/data/adb/magic_v2ray/location_assets/geoip.dat.new' 2>/dev/null\nmv -f '/data/adb/magic_v2ray/location_assets/geoip.dat.new' '/data/adb/magic_v2ray/location_assets/geoip.dat' && echo OK || { rm -f '/data/adb/magic_v2ray/location_assets/geoip.dat.new'; echo FAIL_MV; }",
+     "/data/adb/modules/magic_v2ray/bin/xhuskydg_helper proxy_control status"
+    ],
+    "dlOpts": {
+     "url": "https://example.com/path/geoip.dat?sig=1#frag",
+     "schemes": "http,https",
+     "maxRedirects": 5,
+     "connectTimeoutMs": 15000,
+     "timeoutMs": 600000
+    },
+    "modalDisplay": "none"
+   }
+  },
+  {
+   "kind": "download",
+   "input": {
+    "url": "http://example.com/x.dat",
+    "dl": {
+     "ok": true,
+     "path": "/cache/dl2"
+    },
+    "out": "FAIL_FORMAT"
+   },
+   "expected": {
+    "toasts": [
+     {
+      "m": "Downloading…",
+      "k": "success"
+     },
+     {
+      "m": "Failed: not a geoip/geosite database",
+      "k": "error"
+     }
+    ],
+    "cmds": [
+     "umask 022\nmkdir -p '/data/adb/magic_v2ray/location_assets' && chmod 755 '/data/adb/magic_v2ray/location_assets'\ncp -f '/cache/dl2' '/data/adb/magic_v2ray/location_assets/x.dat.new' || { rm -f '/cache/dl2' '/data/adb/magic_v2ray/location_assets/x.dat.new'; echo FAIL_DL; exit 0; }\nrm -f '/cache/dl2'\n[ \"$(stat -c %s '/data/adb/magic_v2ray/location_assets/x.dat.new' 2>/dev/null || echo 0)\" -ge 16 ] || { rm -f '/data/adb/magic_v2ray/location_assets/x.dat.new'; echo FAIL_SIZE; exit 0; }\n[ \"$(head -c1 '/data/adb/magic_v2ray/location_assets/x.dat.new' | od -An -tx1 | tr -d ' ')\" = \"0a\" ] || { rm -f '/data/adb/magic_v2ray/location_assets/x.dat.new'; echo FAIL_FORMAT; exit 0; }\nchmod 644 '/data/adb/magic_v2ray/location_assets/x.dat.new'; chown 0:0 '/data/adb/magic_v2ray/location_assets/x.dat.new' 2>/dev/null; chcon u:object_r:system_file:s0 '/data/adb/magic_v2ray/location_assets/x.dat.new' 2>/dev/null\nmv -f '/data/adb/magic_v2ray/location_assets/x.dat.new' '/data/adb/magic_v2ray/location_assets/x.dat' && echo OK || { rm -f '/data/adb/magic_v2ray/location_assets/x.dat.new'; echo FAIL_MV; }"
+    ],
+    "dlOpts": {
+     "url": "http://example.com/x.dat",
+     "schemes": "http,https",
+     "maxRedirects": 5,
+     "connectTimeoutMs": 15000,
+     "timeoutMs": 600000
+    },
+    "modalDisplay": "none"
+   }
+  },
+  {
+   "kind": "download",
+   "input": {
+    "url": "https://example.com/y.dat",
+    "dl": {
+     "ok": true,
+     "path": "/cache/dl3"
+    },
+    "out": "FAIL_SIZE"
+   },
+   "expected": {
+    "toasts": [
+     {
+      "m": "Downloading…",
+      "k": "success"
+     },
+     {
+      "m": "Failed: file is empty or too small",
+      "k": "error"
+     }
+    ],
+    "cmds": [
+     "umask 022\nmkdir -p '/data/adb/magic_v2ray/location_assets' && chmod 755 '/data/adb/magic_v2ray/location_assets'\ncp -f '/cache/dl3' '/data/adb/magic_v2ray/location_assets/y.dat.new' || { rm -f '/cache/dl3' '/data/adb/magic_v2ray/location_assets/y.dat.new'; echo FAIL_DL; exit 0; }\nrm -f '/cache/dl3'\n[ \"$(stat -c %s '/data/adb/magic_v2ray/location_assets/y.dat.new' 2>/dev/null || echo 0)\" -ge 16 ] || { rm -f '/data/adb/magic_v2ray/location_assets/y.dat.new'; echo FAIL_SIZE; exit 0; }\n[ \"$(head -c1 '/data/adb/magic_v2ray/location_assets/y.dat.new' | od -An -tx1 | tr -d ' ')\" = \"0a\" ] || { rm -f '/data/adb/magic_v2ray/location_assets/y.dat.new'; echo FAIL_FORMAT; exit 0; }\nchmod 644 '/data/adb/magic_v2ray/location_assets/y.dat.new'; chown 0:0 '/data/adb/magic_v2ray/location_assets/y.dat.new' 2>/dev/null; chcon u:object_r:system_file:s0 '/data/adb/magic_v2ray/location_assets/y.dat.new' 2>/dev/null\nmv -f '/data/adb/magic_v2ray/location_assets/y.dat.new' '/data/adb/magic_v2ray/location_assets/y.dat' && echo OK || { rm -f '/data/adb/magic_v2ray/location_assets/y.dat.new'; echo FAIL_MV; }"
+    ],
+    "dlOpts": {
+     "url": "https://example.com/y.dat",
+     "schemes": "http,https",
+     "maxRedirects": 5,
+     "connectTimeoutMs": 15000,
+     "timeoutMs": 600000
+    },
+    "modalDisplay": "none"
+   }
+  },
+  {
+   "kind": "download",
+   "input": {
+    "url": "https://example.com/z.dat",
+    "dl": {
+     "ok": true,
+     "path": "/cache/dl4"
+    },
+    "out": "FAIL_DL"
+   },
+   "expected": {
+    "toasts": [
+     {
+      "m": "Downloading…",
+      "k": "success"
+     },
+     {
+      "m": "Failed: download failed",
+      "k": "error"
+     }
+    ],
+    "cmds": [
+     "umask 022\nmkdir -p '/data/adb/magic_v2ray/location_assets' && chmod 755 '/data/adb/magic_v2ray/location_assets'\ncp -f '/cache/dl4' '/data/adb/magic_v2ray/location_assets/z.dat.new' || { rm -f '/cache/dl4' '/data/adb/magic_v2ray/location_assets/z.dat.new'; echo FAIL_DL; exit 0; }\nrm -f '/cache/dl4'\n[ \"$(stat -c %s '/data/adb/magic_v2ray/location_assets/z.dat.new' 2>/dev/null || echo 0)\" -ge 16 ] || { rm -f '/data/adb/magic_v2ray/location_assets/z.dat.new'; echo FAIL_SIZE; exit 0; }\n[ \"$(head -c1 '/data/adb/magic_v2ray/location_assets/z.dat.new' | od -An -tx1 | tr -d ' ')\" = \"0a\" ] || { rm -f '/data/adb/magic_v2ray/location_assets/z.dat.new'; echo FAIL_FORMAT; exit 0; }\nchmod 644 '/data/adb/magic_v2ray/location_assets/z.dat.new'; chown 0:0 '/data/adb/magic_v2ray/location_assets/z.dat.new' 2>/dev/null; chcon u:object_r:system_file:s0 '/data/adb/magic_v2ray/location_assets/z.dat.new' 2>/dev/null\nmv -f '/data/adb/magic_v2ray/location_assets/z.dat.new' '/data/adb/magic_v2ray/location_assets/z.dat' && echo OK || { rm -f '/data/adb/magic_v2ray/location_assets/z.dat.new'; echo FAIL_MV; }"
+    ],
+    "dlOpts": {
+     "url": "https://example.com/z.dat",
+     "schemes": "http,https",
+     "maxRedirects": 5,
+     "connectTimeoutMs": 15000,
+     "timeoutMs": 600000
+    },
+    "modalDisplay": "none"
+   }
+  },
+  {
+   "kind": "download",
+   "input": {
+    "url": "https://example.com/w.dat",
+    "dl": {
+     "ok": false,
+     "path": ""
+    },
+    "out": ""
+   },
+   "expected": {
+    "toasts": [
+     {
+      "m": "Downloading…",
+      "k": "success"
+     },
+     {
+      "m": "Failed: download failed",
+      "k": "error"
+     }
+    ],
+    "cmds": [],
+    "dlOpts": {
+     "url": "https://example.com/w.dat",
+     "schemes": "http,https",
+     "maxRedirects": 5,
+     "connectTimeoutMs": 15000,
+     "timeoutMs": 600000
+    },
+    "modalDisplay": "none"
+   }
+  },
+  {
+   "kind": "download",
+   "input": {
+    "url": "ftp://example.com/a.dat",
+    "dl": {
+     "ok": true,
+     "path": "/x"
+    },
+    "out": "OK"
+   },
+   "expected": {
+    "toasts": [
+     {
+      "m": "Enter a valid http(s) URL",
+      "k": "error"
+     }
+    ],
+    "cmds": [],
+    "dlOpts": null,
+    "modalDisplay": "none"
+   }
+  },
+  {
+   "kind": "download",
+   "input": {
+    "url": "https://example.com/bad name.dat",
+    "dl": {
+     "ok": true,
+     "path": "/x"
+    },
+    "out": "OK"
+   },
+   "expected": {
+    "toasts": [
+     {
+      "m": "Enter a valid http(s) URL",
+      "k": "error"
+     }
+    ],
+    "cmds": [],
+    "dlOpts": null,
+    "modalDisplay": "none"
+   }
+  },
+  {
+   "kind": "download",
+   "input": {
+    "url": "https://example.com/dir/noext",
+    "dl": {
+     "ok": true,
+     "path": "/x"
+    },
+    "out": "OK"
+   },
+   "expected": {
+    "toasts": [
+     {
+      "m": "Invalid name: letters, digits, . _ - only, ending in .dat",
+      "k": "error"
+     }
+    ],
+    "cmds": [],
+    "dlOpts": null,
+    "modalDisplay": "none"
+   }
+  }
+ ]
+}

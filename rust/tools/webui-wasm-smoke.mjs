@@ -109,6 +109,55 @@ wasm.closeSettingsIoModal();
 wasm.openSettingsImport();
 assert(typeof wasm.webuiInit === 'function' && typeof wasm.onUpdateInfo === 'function', 'bootstrap exports present');
 
+// ---- U9 modules: same global names as the original JS + DOM-less no-ops
+const u9Fns = [
+  'onExcludeTabOpened', 'loadExcludePage', 'onExcludeListScroll', 'setExcludeUserFilter',
+  'setExcludeFilter', 'onExcludeSearchInput', 'excludeSelectVisible', 'onExcludeEnabledChange',
+  'onExcludeAutoApplyChange', 'applyExcludeChanges',
+  'geoImport', 'geoDownload', 'geoOpenDownload', 'geoCloseDownload', 'geoRefresh',
+  'extState', 'checkExternalRequest', 'endExternalSession', 'extReconcile', 'renderExtBanner',
+  'onExtSessionChanged', 'renderAccessTab', 'openAppLog', 'openAccessHelp', 'extRefreshBase',
+  '_extParsePolicyGroup', 'installRemoteShim',
+];
+for (const name of u9Fns) assert(typeof wasm[name] === 'function', `U9 export ${name} present`);
+assertEq(
+  wasm._extParsePolicyGroup('policygroup://localhost/?type=leastPing&members=' + encodeURIComponent(JSON.stringify(['vless://a', 'trojan://b']))),
+  { type: 'leastPing', members: ['vless://a', 'trojan://b'] },
+  '_extParsePolicyGroup valid group'
+);
+assertEq(
+  wasm._extParsePolicyGroup('policygroup://localhost/?type=bad&members=%5B%22a%22%2C%22b%22%5D'),
+  null,
+  '_extParsePolicyGroup invalid group'
+);
+assertEq(wasm.extState(), { active: false }, 'extState without bridge');
+
+wasm.setExcludeFilter('user');
+wasm.setExcludeUserFilter('all');
+wasm.onExcludeEnabledChange({ checked: true });
+wasm.excludeSelectVisible(true);
+wasm.onExcludeListScroll();
+wasm.loadExcludePage();
+wasm.onExcludeTabOpened();
+wasm.geoOpenDownload();
+wasm.geoCloseDownload();
+wasm.geoRefresh();
+wasm.geoDownload();
+wasm.geoImport();
+wasm.renderExtBanner();
+wasm.renderAccessTab();
+wasm.openAccessHelp();
+wasm.openAppLog({});
+wasm.onExtSessionChanged();
+wasm.checkExternalRequest();
+wasm.endExternalSession();
+wasm.extReconcile();
+wasm.extRefreshBase();
+wasm.installRemoteShim();
+assert(typeof globalThis.ksu === 'undefined', 'installRemoteShim must not install ksu without a server');
+// Let the spawned microtasks run; none may throw.
+await new Promise((r) => setTimeout(r, 10));
+
 // helper.js exports still present alongside the new ones.
 assertEq(wasm.isPlainVlessUri('vless://u@h:80'), true, 'helper.js isPlainVlessUri');
 assertEq(wasm.setSocksTestEndpoint('127.0.0.1:1080'), true, 'helper.js setSocksTestEndpoint');
