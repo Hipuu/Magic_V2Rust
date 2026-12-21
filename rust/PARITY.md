@@ -47,11 +47,20 @@ decision because the original relies on a non-Rust third-party binary.
 - [~] Subscription import: URI extraction, base64 blob decoding, import text classification,
       `Subscription-Userinfo` parsing are Rust; fetch through `ksu.httpRequest`, auto-reload
       markers and the hourly hand-off files are still JS/daemon.
-- [ ] Migration routines (`migrateDnsSettings`, `migrateLanBypassSetting`, `_migrateNodeIds`,
-      settings load merge) — pure parts not yet ported.
-- [ ] Node probing flows (TCPing, real delay / Check HTTP, IP check) wiring.
-- [ ] Policy group & chain editing UI flows, routing tab presets/drag-drop, process picker,
-      DNS modals, Traffic Monitor tab, Latency tab, IP hunter.
+- [x] Migration/load routines in Rust (`mv2r-core::settings_migrate`): `migrateDnsSettings`,
+      `migrateLanBypassSetting`, `parseDnsEntries`, `loadState` pure merge (profiles/settings
+      parsing, legacy config carry-over, `initHostsFile` external), mark-255 helpers,
+      autocheck/pending-sublist parsing, verified by 792 main.js oracle fixtures.
+- [x] Routing/policy-group pure logic (`routing_ui`): node remark lookup, route-node URI
+      collection, policy group collection/filtering/enabled ids, legacy migration,
+      `resolve_xray_config` config assembly for chain/policy-group/external-group;
+      profile append/dedup/stable-id and `_migrateNodeIds`; node details/serialize/URI
+      builders (`node_config`); misc validators/formatters (`webui_misc`).
+- [ ] Node probing flows (TCPing, real delay / Check HTTP, IP check) wiring (pure
+      `node_probe_target` ported; shell orchestration still JS).
+- [ ] Policy group & chain editing UI flows (DOM), routing tab presets/drag-drop, process
+      picker, DNS modals, Traffic Monitor tab, Latency tab, IP hunter (formatters/parsers
+      ported; DOM orchestration still JS).
 - [~] Backup/restore by scope (`settingsio`), export logs with UUID masking (`exportlogs`),
       app settings helpers (`appsettings`), theming (`theme`: palettes/schemes/LCH), back
       navigation state (`backnav`), update check (`updatecheck`), native clipboard shim:

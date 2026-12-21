@@ -701,6 +701,36 @@ fn js_regexp_valid(pattern: &str) -> bool {
     false
 }
 
+/// Compiles a JS `new RegExp(pattern, flags)` subset (case-insensitive flag)
+/// with the same JS-syntax validation + Annex-B sanitizing retry as
+/// `is_usable_hosts_key`. Returns `None` for patterns JS would reject (and for
+/// exotic patterns both engines cannot share).
+pub(crate) fn compile_js_regexp(
+    pattern: &str,
+    case_insensitive: bool,
+) -> Option<fancy_regex::Regex> {
+    if !js_group_syntax_ok(pattern) {
+        return None;
+    }
+    let build = |p: &str| {
+        fancy_regex::RegexBuilder::new(p)
+            .case_insensitive(case_insensitive)
+            .build()
+            .ok()
+    };
+    if let Some(r) = build(pattern) {
+        return Some(r);
+    }
+    if let Some(sanitized) = sanitize_js_regex(pattern) {
+        if sanitized != pattern {
+            if let Some(r) = build(&sanitized) {
+                return Some(r);
+            }
+        }
+    }
+    None
+}
+
 /// `isUsableHostsKey`: whether a normalized hosts key can be emitted into
 /// `dns.hosts` without making Xray reject the whole config.
 pub fn is_usable_hosts_key(key: &str) -> bool {

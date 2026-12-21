@@ -7,8 +7,9 @@
 
 use crate::uri::convert_outbound_to_uri;
 use crate::util::{
-    as_str, decode_base64, decode_uri_component, get, js_object_assign, js_to_string, js_trim,
-    normalize_uri_ipv6_host, obj, sv, to_js_json, truthy, try_decode_base64, unwrap_ipv6,
+    arr, as_str, decode_base64, decode_uri_component, get, js_object_assign, js_ordered_keys,
+    js_to_string, js_trim, normalize_uri_ipv6_host, obj, set, sv, to_js_json, truthy,
+    try_decode_base64, unwrap_ipv6,
 };
 use indexmap::IndexMap;
 use regex::Regex;
@@ -693,6 +694,257 @@ pub fn parse_proxy_uri(uri: &str) -> Option<Value> {
 #[allow(dead_code)]
 fn _assign_node(node: &mut Value, extra: &Value) {
     js_object_assign(node, extra);
+}
+
+// ---------------------------------------------------------------------------
+// Profile list helpers from main.js: _uniqueNodeId, _migrateNodeIds,
+// parseAndAppendNodes
+// ---------------------------------------------------------------------------
+
+fn hash_id_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^h_[0-9a-z]+(-[0-9]+)?$").unwrap())
+}
+
+fn is_hash_id(v: Option<&Value>) -> bool {
+    match v {
+        Some(val) => hash_id_re().is_match(&js_to_string(val)),
+        None => false,
+    }
+}
+
+/// `_uniqueNodeId(nodes, base)`: appends `-2`, `-3`, ... until the id is not
+/// taken by a node in the same category (collisions compared as strings).
+pub fn unique_node_id(nodes: &[Value], base: &str) -> String {
+    let taken: Vec<&str> = nodes
+        .iter()
+        .filter_map(|n| match get(n, "id") {
+            Some(Value::String(s)) => Some(s.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut id = base.to_string();
+    let mut i = 2usize;
+    while taken.iter().any(|t| *t == id) {
+        id = format!("{}-{}", base, i);
+        i += 1;
+    }
+    id
+}
+
+/// Result of [`migrate_node_ids`]: which side effects the original triggers
+/// (`saveProfiles()` when `changed`, `saveActiveConfig()` when `active_changed`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MigrateNodeIdsResult {
+    pub changed: bool,
+    pub active_changed: bool,
+}
+
+/// `_migrateNodeIds()`: converts non-hash node ids to stable
+/// `h_<cyrb53(base36)>` ids per category, avoiding collisions with ids that
+/// are already hash-shaped; policy-group nodes and already-migrated ids are
+/// left alone. Also rewrites `active_config` if it pointed at a migrated node.
+pub fn migrate_node_ids(
+    profiles: &mut Value,
+    active_config: &mut Option<String>,
+) -> MigrateNodeIdsResult {
+    let mut res = MigrateNodeIdsResult::default();
+    let Some(pmap) = profiles.as_object_mut() else {
+        return res;
+    };
+    let cats: Vec<String> = js_ordered_keys(pmap).into_iter().cloned().collect();
+    for cat in cats {
+        let Some(cat_obj) = pmap.get_mut(&cat).and_then(|v| v.as_object_mut()) else {
+            continue;
+        };
+        let Some(Value::Array(nodes)) = cat_obj.get_mut("nodes") else {
+            continue;
+        };
+        let mut taken: Vec<String> = nodes
+            .iter()
+            .filter_map(|n| match get(n, "id") {
+                Some(Value::String(s)) if hash_id_re().is_match(s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect();
+        for n in nodes.iter_mut() {
+            if !truthy(Some(n)) || is_group_node(n) || is_hash_id(get(n, "id")) {
+                continue;
+            }
+            let old_id = get(n, "id").cloned();
+            let base = format!("h_{}", base36(cyrb53(&build_node_key(n)) as u64));
+            let mut id = base.clone();
+            let mut i = 2usize;
+            while taken.iter().any(|t| t == &id) {
+                id = format!("{}-{}", base, i);
+                i += 1;
+            }
+            set(n, "id", sv(id.clone()));
+            taken.push(id.clone());
+            let old_str = match &old_id {
+                Some(v) => js_to_string(v),
+                None => "undefined".to_string(),
+            };
+            if active_config.as_deref() == Some(format!("{}:{}", cat, old_str).as_str()) {
+                *active_config = Some(format!("{}:{}", cat, id));
+                res.active_changed = true;
+            }
+            res.changed = true;
+        }
+    }
+    res
+}
+
+/// Outcome of [`parse_and_append_nodes`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AppendResult {
+    /// `false` only when the input list was empty (the original returns false).
+    pub ok: bool,
+    pub imported: usize,
+    pub active_cleared: bool,
+}
+
+/// `parseAndAppendNodes(category, xrayConfigs, url, isReload, silent)` pure
+/// core: appends parsed nodes to a profile category with dedup (unless
+/// `dedup === false`), stable hash ids, flag (`loc` / `locFail`) preservation
+/// on reload, group-node preservation and `activeConfig` cleanup. UI side
+/// effects (toasts, saving, rendering) are left to the caller.
+pub fn parse_and_append_nodes(
+    profiles: &mut Value,
+    active_config: &mut Option<String>,
+    category: &str,
+    xray_configs: &[String],
+    url: Option<&str>,
+    is_reload: bool,
+) -> AppendResult {
+    let mut result = AppendResult::default();
+    if xray_configs.is_empty() {
+        return result;
+    }
+    let Some(pmap) = profiles.as_object_mut() else {
+        return result;
+    };
+    let exists_truthy = pmap.get(category).map(|v| truthy(Some(v))).unwrap_or(false);
+    struct OldFlags {
+        loc: Option<Value>,
+        loc_fail: Option<Value>,
+    }
+    let mut old_flags: Vec<(String, OldFlags)> = Vec::new();
+    if is_reload && exists_truthy {
+        if let Some(cat_obj) = pmap.get_mut(category).and_then(|v| v.as_object_mut()) {
+            if let Some(Value::Array(nodes)) = cat_obj.get_mut("nodes") {
+                for n in nodes.iter() {
+                    let loc = get(n, "loc").cloned();
+                    let loc_fail = get(n, "locFail").cloned();
+                    if (truthy(loc.as_ref()) || truthy(loc_fail.as_ref()))
+                        && matches!(get(n, "id"), Some(Value::String(_)))
+                    {
+                        if let Some(Value::String(id)) = get(n, "id") {
+                            if let Some(existing) = old_flags.iter_mut().find(|(k, _)| k == id) {
+                                existing.1 = OldFlags { loc, loc_fail };
+                            } else {
+                                old_flags.push((id.clone(), OldFlags { loc, loc_fail }));
+                            }
+                        }
+                    }
+                }
+                nodes.retain(is_group_node);
+            }
+        }
+    }
+    if !exists_truthy {
+        let url_val = match url {
+            Some(s) => sv(s),
+            None => Value::Null,
+        };
+        pmap.insert(
+            category.to_string(),
+            obj(vec![("url", url_val), ("nodes", arr(vec![]))]),
+        );
+    } else if let Some(s) = url {
+        if !s.is_empty() {
+            if let Some(Value::Object(cat_obj)) = pmap.get_mut(category) {
+                cat_obj.insert("url".into(), sv(s));
+            }
+        }
+    }
+    let Some(cat_obj) = pmap.get_mut(category).and_then(|v| v.as_object_mut()) else {
+        return result;
+    };
+    let should_dedup = !matches!(cat_obj.get("dedup"), Some(Value::Bool(false)));
+    let Some(Value::Array(nodes)) = cat_obj.get_mut("nodes") else {
+        return result;
+    };
+    let mut existing_keys: Vec<String> = if should_dedup {
+        nodes.iter().map(build_node_key).collect()
+    } else {
+        Vec::new()
+    };
+    let mut taken: Vec<String> = nodes
+        .iter()
+        .filter_map(|n| match get(n, "id") {
+            Some(Value::String(s)) => Some(s.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut imported = 0usize;
+    for line in xray_configs {
+        let Some(node) = parse_proxy_uri(line) else {
+            continue;
+        };
+        let key = build_node_key(&node);
+        if should_dedup && existing_keys.iter().any(|k| k == &key) {
+            continue;
+        }
+        let id = hash_node_id(&node, &taken);
+        taken.push(id.clone());
+        // main.js parseProxyUri() gives every node a random `id` as its first
+        // key; parseAndAppendNodes overwrites it in place, so the saved node
+        // has `id` first followed by the parsed fields.
+        let mut with_id = Map::new();
+        with_id.insert("id".into(), sv(id.clone()));
+        if let Value::Object(m) = &node {
+            for (k, v) in m {
+                with_id.insert(k.clone(), v.clone());
+            }
+        }
+        let mut node = Value::Object(with_id);
+        if let Some((_, flags)) = old_flags.iter().find(|(k, _)| k == &id) {
+            if let Some(l) = &flags.loc {
+                if truthy(Some(l)) {
+                    set(&mut node, "loc", l.clone());
+                }
+            }
+            if let Some(lf) = &flags.loc_fail {
+                if truthy(Some(lf)) {
+                    set(&mut node, "locFail", lf.clone());
+                }
+            }
+        }
+        nodes.push(node);
+        if should_dedup {
+            existing_keys.push(key);
+        }
+        imported += 1;
+    }
+    if is_reload {
+        if let Some(ac) = active_config.clone() {
+            let prefix = format!("{}:", category);
+            if ac.starts_with(&prefix) {
+                let current_id = ac.split(':').nth(1).unwrap_or("");
+                let still = nodes
+                    .iter()
+                    .any(|n| matches!(get(n, "id"), Some(Value::String(s)) if s == current_id));
+                if !still {
+                    *active_config = None;
+                    result.active_cleared = true;
+                }
+            }
+        }
+    }
+    result.ok = true;
+    result.imported = imported;
+    result
 }
 
 #[cfg(test)]

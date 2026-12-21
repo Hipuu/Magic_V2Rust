@@ -95,11 +95,19 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   Remaining JS: `main.js`, `external.js`, `excludeapps.js`, `geoassets.js`, `helper.js` DOM
   glue, remote shims, `index.html` wiring (transitional bridges to JS globals documented in
   `mv2r-webui/README.md`).
-- Workspace gate at 2026-12-21 02:45: clippy clean, **686 tests pass**, wasm32 +
-  aarch64-linux-android checks clean.
-- Next: `main.js`/remaining DOM port + index.html cut-over, ExternalSession/KsuBridge/
-  VpnService pure cores + generated Android shim + APK build (`xtask android`), bpf2socks
-  eBPF rewrite (fork ready).
+- **main.js pure logic: done 2026-12-21 02:55** in `mv2r-core`: `settings_migrate.rs`,
+  `routing_ui.rs`, `node_config.rs`, `webui_misc.rs`, `profiles.rs` additions (+ `util`
+  parse_js_json/is_object_prototype_member, `hosts::compile_js_regexp`). 792 oracle fixtures
+  from extracted real `main.js` functions (`rust/tools/main-logic-oracle.mjs` +
+  `tests/fixtures/main_logic.json`, `tests/main_logic.rs`) + 15 unit tests. Remaining
+  `main.js` work is DOM/shell orchestration + a few pure helpers (`validateCustomConfig`,
+  DNS host collection, edit-form validation, reorder helpers) — list in subagent notes.
+- In flight at 2026-12-21 02:55: Android Java layer batch 2 (`external_session`,
+  `ksu_bridge`, `vpn_plan`, `module_installer`, `adb_cert`, …) and WebUI remaining smaller
+  modules (`excludeapps`, `external`, `geoassets`, remote shims) — verify/gate/document/push
+  when they report.
+- Next: `main.js` DOM/UI port + index.html cut-over, generated Android shim + APK build
+  (`xtask android`), bpf2socks eBPF rewrite (fork ready).
 
 ## Tools available on this machine
 

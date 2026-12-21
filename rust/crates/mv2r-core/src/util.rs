@@ -642,7 +642,7 @@ pub fn prop_or(v: Option<&Value>, default: Value) -> Value {
 
 /// Canonical array-index property name per ECMAScript OrdinaryOwnPropertyKeys:
 /// "0", "1", ... up to 2^32 - 2 (no leading zeros, no sign, no decimals).
-fn js_array_index(key: &str) -> Option<u32> {
+pub(crate) fn js_array_index(key: &str) -> Option<u32> {
     if key.is_empty() || key.len() > 10 {
         return None;
     }
@@ -674,6 +674,61 @@ pub fn js_ordered_keys(map: &Map<String, Value>) -> Vec<&String> {
     }
     indices.sort_by_key(|(n, _)| *n);
     indices.into_iter().map(|(_, k)| k).chain(rest).collect()
+}
+
+/// Property names present on `Object.prototype` (the `in` operator and plain
+/// property reads see them on every `{}`). Used to keep `key in obj` and
+/// `obj[key] || ...` quirks from main.js.
+pub(crate) fn is_object_prototype_member(key: &str) -> bool {
+    matches!(
+        key,
+        "__proto__"
+            | "constructor"
+            | "hasOwnProperty"
+            | "isPrototypeOf"
+            | "propertyIsEnumerable"
+            | "toLocaleString"
+            | "toString"
+            | "valueOf"
+            | "__defineGetter__"
+            | "__defineSetter__"
+            | "__lookupGetter__"
+            | "__lookupSetter__"
+    )
+}
+
+/// `JSON.parse(text)` with JS number normalization: parsed numbers are IEEE-754
+/// doubles, so integral values (`1.0`, `1e3`, ...) stringify without a
+/// fractional part (serde_json would keep `1.0`).
+pub fn parse_js_json(text: &str) -> Result<Value, String> {
+    let mut v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    normalize_js_numbers(&mut v);
+    Ok(v)
+}
+
+fn normalize_js_numbers(v: &mut Value) {
+    match v {
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64() {
+                if f == 0.0 {
+                    *n = Number::from(0);
+                } else if f.is_finite() && f.fract() == 0.0 && f.abs() <= 9_007_199_254_740_992.0 {
+                    *n = Number::from(f as i64);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for x in items {
+                normalize_js_numbers(x);
+            }
+        }
+        Value::Object(map) => {
+            for (_, x) in map.iter_mut() {
+                normalize_js_numbers(x);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// `serde::Serialize` adapter that emits objects in JavaScript key order.

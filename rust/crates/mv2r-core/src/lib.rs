@@ -16,12 +16,16 @@ pub mod context;
 pub mod convert;
 pub mod dns;
 pub mod hosts;
+pub mod node_config;
 pub mod profiles;
 pub mod routing;
+pub mod routing_ui;
 pub mod settings;
+pub mod settings_migrate;
 pub mod uri;
 pub mod urlq;
 pub mod util;
+pub mod webui_misc;
 
 pub use config::{
     bpf_flow_token, convert_chain_hops_to_xray_json, convert_chain_uris_to_xray_json, convert_uri,
