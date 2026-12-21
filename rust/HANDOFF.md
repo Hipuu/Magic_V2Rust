@@ -171,17 +171,36 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `main.js`: provider flows, Traffic/Network/Routing tabs & DNS modals, routing-rule
   modal/process picker, probe pipelines, Traffic/Latency monitors, proxy-info, Shizuku
   card, deep links, drag-sort pointer helper, then page cut-over.
-- In flight at 2026-12-21 04:45: `cargo run -p xtask -- native` payload build
-  (xhuskydg_helper, bpf2socks, xray-rust for Android ABIs into `rust/prebuilt/`).
-- Next: remaining `main.js` DOM flows + `index.html` cut-over; bundle Rust payload binaries
-  + remaining Android transports/glue & third-party libs into the APK; emulator/device run;
-  release signing; delete reference trees.
+- **Rust Android payload binaries: done 2026-12-21 04:55.** `cargo run -p xtask -- native
+  [--release|--debug] [--abi arm64-v8a|x86_64|all] [--only helper|bpf2socks|xray]`
+  (`xtask/src/native.rs`, 8 tests) builds with the NDK clang (API 26, 16 KB page flags,
+  env auto-set) and stages into `rust/prebuilt/<abi>/` (gitignored, exec name +
+  `lib<name>.so` alias, stripped): `xray-rust` (xray-cli, needs Rust **1.96.0** toolchain
+  from `core/xray-rs/rust-toolchain.toml` + android targets added to it; 21.3 MB arm64 /
+  24.7 MB x86_64), `xhuskydg_helper` (2.25 MB / 2.51 MB; embeds staged xray SHA-256 via
+  `MV_XRAY_SHA256`, built after xray), `bpf2socks` (Rust fork, 0.74 MB / 0.80 MB; fork
+  commit `8d2ac42` adds 16 KB page flags + full NDK env to its `xtask android`). Verified
+  ELF64, LOAD 0x4000 alignment, only libc/libdl/libm deps. Not yet staged into the
+  APK/module zip by `xtask android`.
+- In flight at 2026-12-21 04:55: WebUI `main.js` batch 5 (`providers`, `routing_tab`,
+  `settings_tabs`, `dns_flow`, `web_common`, `core_exports` files appearing) and Android
+  glue batch 3 (`http_client`, `remote_runtime`, `update_runtime`, shim changes in
+  mv2r-android/xtask android).
+- Next: verify/gate those; stage prebuilt `.so` into APK `lib/<abi>/` + module zip
+  `bin/<abi>/`; BusyBox replacement; WebUI `index.html`/`login.html` cut-over + delete old
+  JS; emulator/device run; release signing; replace module scripts; delete reference trees.
 
 ## Tools available on this machine
 
-- `cargo`/`rustc` 1.100, targets `x86_64-pc-windows-msvc`, `aarch64-linux-android`.
+- `cargo`/`rustc` 1.100 (default); `rustup` toolchain **1.96.0** with
+  `aarch64-linux-android` + `x86_64-linux-android` targets added (required by
+  `core/xray-rs/rust-toolchain.toml`); default targets `x86_64-pc-windows-msvc`,
+  `aarch64-linux-android`, `x86_64-linux-android`, `wasm32-unknown-unknown`.
 - Node 26 (oracle for `helper.js`), JDK 25, Android SDK at `C:\android-toolchain\android-sdk`
-  (platforms 36/37, build-tools 35–37, emulator + android-34 x86_64 image; **no NDK installed**).
+  (platforms 36/37, build-tools 35–37, emulator + android-34 x86_64 image, NDK
+  `27.3.13750724` installed at `<sdk>\ndk\27.3.13750724`).
+- bpf-linker 0.13.0 + nightly 1.103 in `C:\bpf2socks` toolchain setup (for rebuilding the
+  eBPF ELF; prebuilt object is committed in the fork).
 - `gh` authenticated as `Hipuu`; crates.io reachable.
 
 ## Traps found

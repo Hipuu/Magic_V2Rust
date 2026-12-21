@@ -174,8 +174,9 @@ decision because the original relies on a non-Rust third-party binary.
       (CLI `--probe/--start/--stop/--stats`, bpf(2) layer, ELF loader, SOCKS bridge, PID/lock/
       stats), `xtask ebpf/android`; 74 host tests pass, aarch64/x86_64-linux-android check
       clean. Still open: kernel verifier/cgroup/TC on a rooted device, simplified UDP/TCP
-      bridge vs C, unported interface-policy/network-selection watchers, NDK build of the
-      binary, and bundling the built `bpf2socks` into the Magic V2Rust module payload.
+      bridge vs C, unported interface-policy/network-selection watchers, and bundling the
+      built `bpf2socks` (now cross-built for Android by `xtask native` into
+      `rust/prebuilt/<abi>/bpf2socks`) into the Magic V2Rust APK/module payload.
 - [ ] Stub/module scripts: `module/{customize,service,action,uninstall}.sh` + `module.prop`
       (or Rust replacements), `stub/` installer, `build.sh`/`build-stub.sh` → `cargo xtask`.
 
@@ -252,12 +253,18 @@ decision because the original relies on a non-Rust third-party binary.
       staged into assets, `--skip-native`/`--no-sign`/`--module-zip`/`--debug`, debug-signed
       APKs produced and verified (apksigner/aapt2). Manifest keeps package, permissions,
       components, actions/schemes; ShizukuProvider omitted until the library is bundled.
-- [ ] Functional APK still needs: shim lifecycle forwarding to new JNI entry points
-      (MainActivity WebView/ksu bridge, VpnService tun+xray, tile/providers/receivers,
-      RemoteWebService, hotspot/ADB, update job), bundling `xray-rust`, `mv2r-helper`,
-      BusyBox/bpf2socks binaries and third-party Android libs (libsu, androidx.webkit,
-      Shizuku, libadb, hiddenapibypass), WebUI cut-over to wasm, release signing, and an
-      emulator/device test.
+- [x] Rust Android payload binaries via `cargo run -p xtask -- native`: builds `xray-rust`
+      (`xray-cli`, Rust 1.96.0 toolchain), `xhuskydg_helper` (`mv2r-helper`, embeds the
+      staged `xray-rust` SHA-256 via `MV_XRAY_SHA256`) and the Rust `bpf2socks` fork binary
+      for arm64-v8a + x86_64 with NDK clang (API 26, 16 KB page-aligned, stripped) into
+      `rust/prebuilt/<abi>/` (executable name + `lib<name>.so` alias; gitignored). 8 xtask
+      tests; artifacts verified with `llvm-readelf` (ELF64, `0x4000` LOAD alignment, only
+      libc/libdl/libm).
+- [ ] Functional APK still needs: copying `rust/prebuilt/<abi>/*.so` into APK `lib/<abi>/`
+      and module zip `bin/<abi>/` (xtask android staging), BusyBox replacement for non-root
+      mode, third-party Android libs (androidx.webkit, Shizuku/libadb/hiddenapibypass;
+      direct `su` + framework APIs replace libsu), WebUI cut-over to wasm, release signing,
+      and an emulator/device test.
 
 ## 6. PC edition (U2, `mv2r-desktop`)
 
