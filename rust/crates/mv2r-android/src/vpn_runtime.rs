@@ -12,6 +12,7 @@
 
 use crate::android_host::AppEnv;
 use crate::nonroot_env::{self, NonRootLayout};
+use crate::org_json;
 use crate::proxy_notifier;
 use crate::shell_quote::sq;
 use crate::uid_lookup;
@@ -294,6 +295,64 @@ pub fn hotspot_config_path(env: &AppEnv, session_active: bool) -> String {
     path_string(&layout.hotspot_config_file(override_active, &override_dir))
 }
 
+/// Builds the hotspot bridge plan used by `ShizukuHotspot.startBridge`:
+/// writes `config.hotspot.json` (pointing at the main engine's pinned
+/// `socks-test-in` endpoint) and returns every path the Java side needs to
+/// hand the TUN fd to the bridge xray.
+///
+/// Reads the main runtime config from the regular workdir (external-session
+/// overrides are not consulted here; the hotspot session is independent from
+/// the main engine's session override).
+pub fn plan_hotspot_bridge(env: &AppEnv) -> Result<Value, String> {
+    let layout = env.layout();
+    let root_engine = !env.non_root;
+    let (override_active, override_dir, workdir) = work_dirs(env, false);
+    let main_runtime = layout.runtime_config_file(override_active, &override_dir);
+    let main_text = std::fs::read_to_string(&main_runtime).ok();
+    let saved = std::fs::read_to_string(layout.socks_loopback_file())
+        .ok()
+        .and_then(|s| nonroot_env::parse_loopback(Some(&s)))
+        .and_then(|s| nonroot_env::split_host_port(&s));
+    let (default_host, default_port) = match saved {
+        Some((h, p)) => (h, p as i64),
+        None => (
+            nonroot_env::SOCKS_LEGACY_HOST.to_string(),
+            i64::from(nonroot_env::SOCKS_LEGACY_PORT),
+        ),
+    };
+    let (host, port) = nonroot_env::hotspot_endpoint(
+        root_engine,
+        &default_host,
+        default_port,
+        main_text.as_deref(),
+    );
+    let settings_path = layout.settings_file(override_active, &override_dir);
+    let settings = nonroot_env::parse_settings_base64(
+        &std::fs::read_to_string(&settings_path).unwrap_or_default(),
+    );
+    let block_ipv6 = !org_json::opt_bool(&settings, "enableIPv6", false);
+    let cfg = nonroot_env::hotspot_config(&host, port, block_ipv6);
+    let cfg_path = layout.hotspot_config_file(override_active, &override_dir);
+    if let Some(parent) = cfg_path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    std::fs::write(&cfg_path, cfg.as_bytes())
+        .map_err(|e| format!("cannot write {}: {e}", cfg_path.display()))?;
+    Ok(json!({
+        "ok": true,
+        "config": path_string(&cfg_path),
+        "xray": path_string(&layout.bin("xray")),
+        "helper": path_string(&layout.bin("xhuskydg_helper")),
+        "assets": path_string(&layout.assets_dir()),
+        "log": path_string(&layout.hotspot_log_file()),
+        "workdir": path_string(&workdir),
+        "root": root_engine,
+        "socksHost": host,
+        "socksPort": port,
+    }))
+}
+
 /// Notification content JSON helper shared by the JNI `notifContent` entry
 /// point: builds content from the stored prefs values and external session
 /// facts.
@@ -554,6 +613,43 @@ mod tests {
             root_log_read_script("/m", 100),
             "'/m/bin/xhuskydg_helper' proxy_control log_read 100 2>&1"
         );
+    }
+
+    #[test]
+    fn hotspot_bridge_plan_writes_config_and_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = dir.path().join("files");
+        let cache = dir.path().join("cache");
+        std::fs::create_dir_all(files.join("data")).unwrap();
+        std::fs::write(
+            files.join("data").join("config.nonroot.json"),
+            r#"{"inbounds":[{"tag":"socks-test-in","listen":"127.9.8.7","port":45678}]}"#,
+        )
+        .unwrap();
+        let e = AppEnv {
+            files_dir: files.to_string_lossy().replace('\\', "/"),
+            cache_dir: cache.to_string_lossy().replace('\\', "/"),
+            ..env()
+        };
+        let v = plan_hotspot_bridge(&e).unwrap();
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["socksHost"], "127.9.8.7");
+        assert_eq!(v["socksPort"], 45678);
+        assert_eq!(v["xray"], path_string(&e.layout().bin("xray")));
+        assert_eq!(v["helper"], path_string(&e.layout().bin("xhuskydg_helper")));
+        let cfg_path = v["config"].as_str().unwrap();
+        assert_eq!(
+            cfg_path,
+            path_string(
+                &e.layout()
+                    .hotspot_config_file(false, &PathBuf::from(e.override_dir()))
+            )
+        );
+        let cfg = std::fs::read_to_string(cfg_path).unwrap();
+        assert!(cfg.contains("\"address\":\"127.9.8.7\""));
+        assert!(cfg.contains("\"port\":45678"));
+        assert!(cfg.contains("\"mtu\":1500"));
+        assert!(cfg.contains("\"inboundTag\":[\"tun-in\"]"));
     }
 
     #[test]

@@ -18,7 +18,9 @@ public final class AdbPairActivity extends Activity {
                 NativeBridge.adbPairActivityOnCreate(NativeBridge.intentJson(getIntent(), this)));
         String service = p == null ? "" : p.optString("serviceName", "");
         TextView tv = new TextView(this);
-        tv.setText("ADB pairing" + (service.isEmpty() ? "" : ": " + service));
+        tv.setText("Wireless debugging pairing is not available in this build.\n\n"
+                + "Use Shizuku or root mode to share the proxy over hotspot."
+                + (service.isEmpty() ? "" : "\n\nRequested service: " + service));
         tv.setTextSize(16);
         tv.setPadding(48, 48, 48, 48);
         setContentView(tv);

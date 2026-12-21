@@ -4,15 +4,18 @@ package com.huskydg.magicv2ray;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
-import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 
-import org.json.JSONObject;
+/**
+ * Second way for the app_process helper (HotspotMain) to hand over its Binder: a synchronous
+ * ContentProvider call, the same route Shizuku uses. Unlike a broadcast it cannot be silently
+ * dropped by OEM background restrictions, and the helper sees the error when it fails.
+ * Exported because the caller is the shell user; the one-time nonce authenticates it.
+ */
+public final class HotspotBinderProvider extends ContentProvider {
 
-/** Hotspot binder hand-over provider (U14). The binder hand-over is not wired in the shim; calls are forwarded to Rust. */
-public class HotspotBinderProvider extends ContentProvider {
     @Override
     public boolean onCreate() {
         return true;
@@ -20,11 +23,12 @@ public class HotspotBinderProvider extends ContentProvider {
 
     @Override
     public Bundle call(String method, String arg, Bundle extras) {
-        Context c = getContext();
-        if (c == null) return null;
-        NativeBridge.attach(c);
-        NativeBridge.executePlan(c, null, NativeBridge.hotspotBinderOnCall(method, arg));
-        return null;
+        Bundle reply = new Bundle();
+        if (!HotspotMain.METHOD_SEND_BINDER.equals(method) || extras == null) return reply;
+        boolean ok = HotspotBinderReceiver.offer(extras.getString(HotspotMain.EXTRA_NONCE),
+                extras.getBinder(HotspotMain.KEY_BINDER));
+        reply.putBoolean("accepted", ok);
+        return reply;
     }
 
     @Override

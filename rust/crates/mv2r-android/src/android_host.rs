@@ -1316,17 +1316,21 @@ impl<'a> BridgeHost for AndroidBridgeHost<'a> {
             "not_installed" => "not_installed",
             _ => "not_running",
         };
+        let shizuku_uid = call_str(self.ops, "shizuku.uid", json!({}))
+            .parse::<i32>()
+            .unwrap_or(-1);
         let adb_paired = call_bool(self.ops, "adb.paired", json!({}));
+        let adb_tcp = !root && call_bool(self.ops, "adb.tcp", json!({}));
         let info = shizuku_hotspot::HotspotInfo {
             sdk: env.sdk,
             root,
             shizuku_state,
-            shizuku_uid: -1,
+            shizuku_uid: if root { -1 } else { shizuku_uid },
             adb_paired,
-            adb_tcp: false,
+            adb_tcp,
             via_root: self.state.hotspot_session.via_root,
             via_adb: self.state.hotspot_session.via_adb,
-            engine_running: call_bool(self.ops, "vpn.engine_up", json!({})),
+            engine_running: hotspot_engine_up(self.ops),
             state: self.state.hotspot_session.state.clone(),
             detail: self.state.hotspot_session.detail.clone(),
             code: self.state.hotspot_session.error_code.clone(),
@@ -1855,6 +1859,17 @@ impl<'a> OomHost for AndroidOomHost<'a> {
 
 // ------------------------------------------------------------------ HotspotStartHost
 
+/// `ShizukuHotspot.engineUp`: non-root asks the VpnService; root mode runs
+/// `<moddir>/bin/xhuskydg_helper proxy_control status` through the root shell.
+fn hotspot_engine_up(ops: &mut dyn PlatformOps) -> bool {
+    let env = ops.env();
+    if env.non_root {
+        return call_bool(ops, "vpn.engine_up", json!({}));
+    }
+    let script = crate::vpn_runtime::root_control_script(&env.moddir(), "status");
+    ops.run_script(&script, 8_000).code == 0
+}
+
 pub struct AndroidHotspotHost<'a> {
     pub ops: &'a mut dyn PlatformOps,
 }
@@ -1867,7 +1882,7 @@ impl<'a> HotspotStartHost for AndroidHotspotHost<'a> {
         !self.ops.env().non_root
     }
     fn engine_up(&mut self) -> bool {
-        call_bool(self.ops, "vpn.engine_up", json!({}))
+        hotspot_engine_up(self.ops)
     }
     fn shizuku_state(&mut self) -> String {
         let s = call_str(self.ops, "shizuku.state", json!({}));
@@ -1889,10 +1904,45 @@ impl<'a> HotspotStartHost for AndroidHotspotHost<'a> {
         }
     }
     fn bind(&mut self, via_adb: bool, via_root: bool) -> Result<(), (String, String)> {
+        if via_root {
+            // Root mode: launch HotspotMain from the root shell (dropped to uid
+            // 2000 when `su 2000` works) and wait for its Binder hand-over.
+            let nonce = crate::adb_ports::new_nonce_hex();
+            let _ = self
+                .ops
+                .call("hotspot.expect_binder", &json!({"nonce": nonce}));
+            let apk = call_str(self.ops, "app.source_dir", json!({}));
+            let package = self.ops.env().package_name;
+            let script = crate::adb_ports::launch_root_script(&apk, &package, &nonce);
+            let res = self.ops.run_script(&script, 20_000);
+            let vpn_res = crate::vpn_plan::VpnResult::new(res.code, res.out, res.err);
+            if let Err(f) = crate::adb_ports::check_root_launch(&vpn_res) {
+                let _ = self.ops.call("hotspot.cancel_binder", &json!({}));
+                return Err((f.code.to_string(), f.message));
+            }
+            let v = call_json(
+                self.ops,
+                "hotspot.take_binder",
+                json!({"timeoutMs": 25_000}),
+            );
+            if v.is_null() || org_json::opt_bool(&v, "ok", false) {
+                return Ok(());
+            }
+            return Err((
+                org_json::opt_string(&v, "code", "adb_no_binder"),
+                org_json::opt_string(&v, "error", "the helper started but never reported back"),
+            ));
+        }
+        if via_adb {
+            return Err((
+                "adb_connect_failed".to_string(),
+                "Wireless debugging pairing/transport is not bundled in this build".to_string(),
+            ));
+        }
         let v = call_json(
             self.ops,
             "hotspot.bind",
-            json!({"viaAdb": via_adb, "viaRoot": via_root}),
+            json!({"viaAdb": false, "viaRoot": false}),
         );
         if v.is_null() || org_json::opt_bool(&v, "ok", false) {
             Ok(())

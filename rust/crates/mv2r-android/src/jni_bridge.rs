@@ -154,6 +154,7 @@ impl PlatformOps for JniOps {
                 let usable = crate::remote_config::RemoteConfig::from_json(&text).is_usable();
                 platform_call("remote.ensure", &json!({"usable": usable}))
             }
+            "hotspot.start_bridge" => hotspot_start_bridge_platform(),
             _ => {
                 if let Some(v) = crate::external_app_log::platform_op_with(op, args, &mut |o, a| {
                     platform_call(o, a)
@@ -220,6 +221,7 @@ impl RemotePlatform for JniRemotePlatform {
                 let usable = crate::remote_config::RemoteConfig::from_json(&text).is_usable();
                 platform_call("remote.ensure", &json!({"usable": usable}))
             }
+            "hotspot.start_bridge" => hotspot_start_bridge_platform(),
             _ => {
                 if let Some(v) = crate::external_app_log::platform_op_with(op, args, &mut |o, a| {
                     platform_call(o, a)
@@ -229,6 +231,27 @@ impl RemotePlatform for JniRemotePlatform {
                 platform_call(op, args)
             }
         }
+    }
+}
+
+/// Writes the hotspot bridge config (`config.hotspot.json`) from the Rust
+/// side and forwards the resulting paths to Java, which starts the bridge
+/// xray on the TUN fd.
+fn hotspot_start_bridge_platform() -> Value {
+    let env = env_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    match crate::vpn_runtime::plan_hotspot_bridge(&env) {
+        Ok(plan) => {
+            let v = platform_call("hotspot.start_bridge", &plan);
+            if v.is_null() {
+                json!({"ok": false, "error": "hotspot bridge platform is unavailable"})
+            } else {
+                v
+            }
+        }
+        Err(e) => json!({"ok": false, "error": e}),
     }
 }
 

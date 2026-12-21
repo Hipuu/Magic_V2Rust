@@ -57,15 +57,14 @@ pub fn shim_classes() -> Vec<(&'static str, String)> {
         ("AdbPairActivity.java", adb_pair_activity()),
         ("AdbPairingService.java", adb_pairing_service()),
         ("AdbPairReplyReceiver.java", adb_pair_reply_receiver()),
+        ("ShizukuBridge.java", shizuku_bridge()),
+        ("ShizukuProviderBridge.java", shizuku_provider_bridge()),
+        ("BinderContainer.java", binder_container()),
+        ("HotspotBridge.java", hotspot_bridge()),
         ("HotspotService.java", hotspot_service()),
-        (
-            "HotspotBinderProvider.java",
-            content_provider("HotspotBinderProvider"),
-        ),
-        (
-            "HotspotBinderReceiver.java",
-            receiver("HotspotBinderReceiver", true),
-        ),
+        ("HotspotMain.java", hotspot_main()),
+        ("HotspotBinderProvider.java", hotspot_binder_provider()),
+        ("HotspotBinderReceiver.java", hotspot_binder_receiver()),
         ("RemoteWebService.java", remote_web_service()),
         ("RemoteWebMain.java", remote_web_main()),
         ("UpdateJobService.java", update_job_service()),
@@ -83,7 +82,14 @@ pub fn shim_classes() -> Vec<(&'static str, String)> {
 pub fn shim_sources() -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = shim_classes()
         .into_iter()
-        .map(|(name, body)| (format!("{PACKAGE_DIR}/{name}"), body))
+        .map(|(name, body)| {
+            let rel = if name == "BinderContainer.java" {
+                "moe/shizuku/api/BinderContainer.java".to_string()
+            } else {
+                format!("{PACKAGE_DIR}/{name}")
+            };
+            (rel, body)
+        })
         .collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
@@ -2829,7 +2835,9 @@ public final class AdbPairActivity extends Activity {
                 NativeBridge.adbPairActivityOnCreate(NativeBridge.intentJson(getIntent(), this)));
         String service = p == null ? "" : p.optString("serviceName", "");
         TextView tv = new TextView(this);
-        tv.setText("ADB pairing" + (service.isEmpty() ? "" : ": " + service));
+        tv.setText("Wireless debugging pairing is not available in this build.\n\n"
+                + "Use Shizuku or root mode to share the proxy over hotspot."
+                + (service.isEmpty() ? "" : "\n\nRequested service: " + service));
         tv.setTextSize(16);
         tv.setPadding(48, 48, 48, 48);
         setContentView(tv);
@@ -2914,95 +2922,1208 @@ public final class AdbPairReplyReceiver extends BroadcastReceiver {
 }
 
 fn hotspot_service() -> String {
+    java_file(include_str!(
+        "../../../../app/src/main/java/com/huskydg/magicv2ray/HotspotService.java"
+    ))
+}
+
+fn hotspot_main() -> String {
+    java_file(include_str!(
+        "../../../../app/src/main/java/com/huskydg/magicv2ray/HotspotMain.java"
+    ))
+}
+
+fn hotspot_binder_provider() -> String {
+    java_file(include_str!(
+        "../../../../app/src/main/java/com/huskydg/magicv2ray/HotspotBinderProvider.java"
+    ))
+}
+
+fn hotspot_binder_receiver() -> String {
+    java_file(include_str!(
+        "../../../../app/src/main/java/com/huskydg/magicv2ray/HotspotBinderReceiver.java"
+    ))
+}
+
+fn binder_container() -> String {
     java_file(
-        r##"package com.huskydg.magicv2ray;
+        r###"package moe.shizuku.api;
 
 import android.os.IBinder;
-import android.os.ParcelFileDescriptor;
+import android.os.Parcel;
+import android.os.Parcelable;
 
-import org.json.JSONObject;
+/** Minimal Shizuku binder container: matches the server's parcelable class name. */
+public class BinderContainer implements Parcelable {
+    public IBinder binder;
 
-/** Shizuku UserService stub for the AIDL IHotspotService (U14). Logic lives in Rust. */
-public final class HotspotService extends IHotspotService.Stub {
-    private static JSONObject plan(String raw) {
-        try {
-            return NativeBridge.parse(raw);
-        } catch (Throwable t) {
-            return null;
-        }
+    public BinderContainer(IBinder binder) {
+        this.binder = binder;
     }
 
     @Override
-    public int getContractVersion() {
-        try {
-            return NativeBridge.hotspotContractVersion();
-        } catch (Throwable t) {
-            return 0;
-        }
+    public int describeContents() {
+        return 0;
     }
 
     @Override
-    public String checkCompatibility() {
-        try {
-            return NativeBridge.hotspotCheckCompatibility();
-        } catch (Throwable t) {
-            return null;
+    public void writeToParcel(Parcel dest, int flags) {
+        dest.writeStrongBinder(this.binder);
+    }
+
+    protected BinderContainer(Parcel in) {
+        this.binder = in.readStrongBinder();
+    }
+
+    public static final Creator<BinderContainer> CREATOR = new Creator<BinderContainer>() {
+        @Override
+        public BinderContainer createFromParcel(Parcel source) {
+            return new BinderContainer(source);
         }
+
+        @Override
+        public BinderContainer[] newArray(int size) {
+            return new BinderContainer[size];
+        }
+    };
+}
+"###,
+    )
+}
+
+fn shizuku_provider_bridge() -> String {
+    java_file(
+        r###"package com.huskydg.magicv2ray;
+
+import android.content.ContentProvider;
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.util.Log;
+
+import moe.shizuku.api.BinderContainer;
+
+/**
+ * Receives the Shizuku server binder via the same ContentProvider.call protocol
+ * as rikka.shizuku.ShizukuProvider, without bundling the Shizuku API library.
+ */
+public final class ShizukuProviderBridge extends ContentProvider {
+    static final String METHOD_SEND_BINDER = "sendBinder";
+    static final String METHOD_GET_BINDER = "getBinder";
+    static final String EXTRA_BINDER = "moe.shizuku.privileged.api.intent.extra.BINDER";
+
+    @Override
+    public boolean onCreate() {
+        return true;
     }
 
     @Override
-    public String prepare(String options, IBinder lifetime) {
-        try {
-            return NativeBridge.hotspotPrepare(options);
-        } catch (Throwable t) {
-            return null;
+    public Bundle call(String method, String arg, Bundle extras) {
+        if (method == null) return null;
+        if (METHOD_SEND_BINDER.equals(method)) {
+            Bundle reply = new Bundle();
+            reply.putBoolean("accepted", true);
+            Context c = getContext();
+            if (extras != null && c != null) {
+                try {
+                    extras.setClassLoader(BinderContainer.class.getClassLoader());
+                    BinderContainer container = extras.getParcelable(EXTRA_BINDER);
+                    if (container != null && container.binder != null) {
+                        ShizukuBridge.onBinderReceived(c.getApplicationContext(), container.binder);
+                    }
+                } catch (Throwable t) {
+                    Log.w("ShizukuBridge", "sendBinder failed: " + t);
+                }
+            }
+            return reply;
         }
-    }
-
-    @Override
-    public ParcelFileDescriptor getTunFd() {
-        // TUN creation in the Shizuku helper process is not wired in the shim.
+        if (METHOD_GET_BINDER.equals(method)) {
+            IBinder b = ShizukuBridge.getBinder();
+            if (b == null || !b.pingBinder()) return null;
+            Bundle reply = new Bundle();
+            reply.putParcelable(EXTRA_BINDER, new BinderContainer(b));
+            return reply;
+        }
         return null;
     }
 
     @Override
-    public String activate() {
+    public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
+        return null;
+    }
+
+    @Override
+    public String getType(Uri uri) {
+        return null;
+    }
+
+    @Override
+    public Uri insert(Uri uri, ContentValues values) {
+        return null;
+    }
+
+    @Override
+    public int delete(Uri uri, String selection, String[] selectionArgs) {
+        return 0;
+    }
+
+    @Override
+    public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
+        return 0;
+    }
+}
+"###,
+    )
+}
+
+fn shizuku_bridge() -> String {
+    java_file(
+        r###"package com.huskydg.magicv2ray;
+
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Binder;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.RemoteException;
+import android.util.Log;
+
+/**
+ * Manual client for the Shizuku server binder (moe.shizuku.server.IShizukuService,
+ * wire version 13). The binder arrives through ShizukuProviderBridge; no
+ * dev.rikka.shizuku:api library is bundled. All transaction codes follow AIDL:
+ * FIRST_CALL_TRANSACTION (1) + the explicit id in IShizukuService.aidl.
+ */
+final class ShizukuBridge {
+    private static final String TAG = "ShizukuBridge";
+    private static final String DESCRIPTOR = "moe.shizuku.server.IShizukuService";
+    private static final String APP_DESCRIPTOR = "moe.shizuku.server.IShizukuApplication";
+    private static final int SERVER_VERSION = 13;
+
+    private static final int T_GET_VERSION = 3;
+    private static final int T_GET_UID = 4;
+    private static final int T_CHECK_PERMISSION = 5;
+    private static final int T_ADD_USER_SERVICE = 12;
+    private static final int T_REMOVE_USER_SERVICE = 13;
+    private static final int T_ATTACH_APPLICATION_V11 = 14;
+    private static final int T_REQUEST_PERMISSION = 15;
+    private static final int T_CHECK_SELF_PERMISSION = 16;
+    private static final int T_SHOULD_SHOW_RATIONALE = 17;
+    private static final int T_ATTACH_APPLICATION_V13 = 18;
+
+    private static final String K_ATTACH_PACKAGE = "shizuku:attach-package-name";
+    private static final String K_ATTACH_API = "shizuku:attach-api-version";
+    private static final String K_UID = "shizuku:attach-reply-uid";
+    private static final String K_VERSION = "shizuku:attach-reply-version";
+    private static final String K_PATCH = "shizuku:attach-reply-patch-version";
+    private static final String K_SECONTEXT = "shizuku:attach-reply-secontext";
+    private static final String K_GRANTED = "shizuku:attach-reply-permission-granted";
+    private static final String K_RATIONALE = "shizuku:attach-reply-should-show-request-permission-rationale";
+    private static final String K_RESULT_ALLOWED = "shizuku:request-permission-reply-allowed";
+
+    private static final Object LOCK = new Object();
+    private static IBinder binder;
+    private static boolean preV11;
+    private static boolean permissionGranted;
+    private static boolean shouldShowRequestPermissionRationale;
+    private static int serverUid = -1;
+    private static int serverVersion = -1;
+    private static int serverPatchVersion = -1;
+    private static String serverContext;
+
+    private static final IBinder.DeathRecipient DEATH = new IBinder.DeathRecipient() {
+        @Override
+        public void binderDied() {
+            onBinderDied();
+        }
+    };
+
+    private static final Binder APPLICATION = new Binder() {
+        @Override
+        public String getInterfaceDescriptor() {
+            return APP_DESCRIPTOR;
+        }
+
+        @Override
+        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
+            if (code == 2 || code == 3) {
+                try {
+                    data.enforceInterface(APP_DESCRIPTOR);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (code == 2) { // bindApplication(Bundle)
+                Bundle b = readBundle(data);
+                if (b != null) applyAttachReply(b);
+                return true;
+            }
+            if (code == 3) { // dispatchRequestPermissionResult(int, Bundle)
+                data.readInt();
+                Bundle b = readBundle(data);
+                boolean allowed = b != null && b.getBoolean(K_RESULT_ALLOWED, false);
+                permissionGranted = allowed;
+                if (allowed) shouldShowRequestPermissionRationale = false;
+                return true;
+            }
+            if (code == 10001) { // showPermissionConfirmation (Sui only)
+                if (reply != null) reply.writeNoException();
+                return true;
+            }
+            return super.onTransact(code, data, reply, flags);
+        }
+    };
+
+    private ShizukuBridge() {
+    }
+
+    private static Bundle readBundle(Parcel data) {
         try {
-            return NativeBridge.hotspotActivate();
+            int present = data.readInt();
+            if (present == 0) return null;
+            Bundle b = Bundle.CREATOR.createFromParcel(data);
+            return b;
         } catch (Throwable t) {
+            Log.w(TAG, "readBundle: " + t);
             return null;
         }
     }
 
-    @Override
-    public String stop() {
-        try {
-            JSONObject p = plan(NativeBridge.hotspotStop());
-            return p == null ? null : p.optString("out", "");
-        } catch (Throwable t) {
-            return null;
+    private static void applyAttachReply(Bundle b) {
+        synchronized (LOCK) {
+            serverUid = b.getInt(K_UID, -1);
+            serverVersion = b.getInt(K_VERSION, -1);
+            serverPatchVersion = b.getInt(K_PATCH, -1);
+            serverContext = b.getString(K_SECONTEXT);
+            permissionGranted = b.getBoolean(K_GRANTED, false);
+            shouldShowRequestPermissionRationale = b.getBoolean(K_RATIONALE, false);
         }
     }
 
-    @Override
-    public String getStatus() {
-        try {
-            JSONObject p = plan(NativeBridge.hotspotGetStatus());
-            return p == null ? null : p.optString("status", null);
-        } catch (Throwable t) {
-            return null;
+    private static void onBinderDied() {
+        synchronized (LOCK) {
+            binder = null;
+            preV11 = false;
+            permissionGranted = false;
+            shouldShowRequestPermissionRationale = false;
+            serverUid = -1;
+            serverVersion = -1;
+            serverPatchVersion = -1;
+            serverContext = null;
         }
     }
 
-    @Override
-    public void destroy() {
+    static void onBinderReceived(Context ctx, IBinder newBinder) {
+        if (newBinder == null) {
+            onBinderDied();
+            return;
+        }
+        synchronized (LOCK) {
+            if (binder == newBinder && newBinder.pingBinder()) return;
+            if (binder != null) {
+                try {
+                    binder.unlinkToDeath(DEATH, 0);
+                } catch (Throwable ignored) {
+                }
+            }
+            binder = newBinder;
+            preV11 = false;
+            permissionGranted = false;
+            shouldShowRequestPermissionRationale = false;
+            serverUid = -1;
+            serverVersion = -1;
+            serverPatchVersion = -1;
+            serverContext = null;
+        }
         try {
-            NativeBridge.hotspotDestroy();
+            newBinder.linkToDeath(DEATH, 0);
+        } catch (Throwable ignored) {
+        }
+        String pkg = ctx != null ? ctx.getPackageName() : "com.huskydg.magicv2ray";
+        boolean attached = false;
+        try {
+            attached = attachApplicationV13(newBinder, pkg);
+        } catch (Throwable t) {
+            Log.w(TAG, "attach v13: " + t);
+        }
+        if (!attached) {
+            try {
+                attached = attachApplicationV11(newBinder, pkg);
+            } catch (Throwable t) {
+                Log.w(TAG, "attach v11: " + t);
+            }
+        }
+        if (!attached) {
+            synchronized (LOCK) {
+                preV11 = true;
+            }
+        }
+        Log.i(TAG, "binder received (attached=" + attached + ")");
+    }
+
+    private static boolean attachApplicationV13(IBinder b, String packageName) throws RemoteException {
+        Bundle args = new Bundle();
+        args.putInt(K_ATTACH_API, SERVER_VERSION);
+        args.putString(K_ATTACH_PACKAGE, packageName);
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            data.writeStrongBinder(APPLICATION);
+            data.writeInt(1);
+            args.writeToParcel(data, 0);
+            boolean ok = b.transact(T_ATTACH_APPLICATION_V13, data, reply, 0);
+            if (ok) reply.readException();
+            return ok;
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    private static boolean attachApplicationV11(IBinder b, String packageName) throws RemoteException {
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            data.writeStrongBinder(APPLICATION);
+            data.writeString(packageName);
+            boolean ok = b.transact(T_ATTACH_APPLICATION_V11, data, reply, 0);
+            if (ok) reply.readException();
+            return ok;
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    static IBinder getBinder() {
+        synchronized (LOCK) {
+            return binder;
+        }
+    }
+
+    static boolean pingBinder() {
+        IBinder b = getBinder();
+        return b != null && b.pingBinder();
+    }
+
+    static boolean isPreV11() {
+        synchronized (LOCK) {
+            return preV11;
+        }
+    }
+
+    private static boolean isInstalled(Context c) {
+        if (c == null) return false;
+        PackageManager pm = c.getPackageManager();
+        for (String p : new String[]{"moe.shizuku.privileged.api", "moe.shizuku.redirect"}) {
+            try {
+                pm.getPackageInfo(p, 0);
+                return true;
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
+    }
+
+    static String state(Context c) {
+        boolean installed = isInstalled(c);
+        if (!pingBinder()) return installed ? "not_running" : "not_installed";
+        if (isPreV11()) return "not_running";
+        try {
+            if (checkSelfPermission() != PackageManager.PERMISSION_GRANTED) return "permission";
+            return "ready";
+        } catch (Throwable t) {
+            return installed ? "not_running" : "not_installed";
+        }
+    }
+
+    static int getUid() {
+        if (!pingBinder() || isPreV11()) return -1;
+        synchronized (LOCK) {
+            if (serverUid != -1) return serverUid;
+        }
+        try {
+            int uid = callInt(getBinder(), T_GET_UID);
+            synchronized (LOCK) {
+                serverUid = uid;
+            }
+            return uid;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    static int getVersion() {
+        if (!pingBinder() || isPreV11()) return -1;
+        synchronized (LOCK) {
+            if (serverVersion != -1) return serverVersion;
+        }
+        try {
+            int v = callInt(getBinder(), T_GET_VERSION);
+            synchronized (LOCK) {
+                serverVersion = v;
+            }
+            return v;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    private static int callInt(IBinder b, int code) throws RemoteException {
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            b.transact(code, data, reply, 0);
+            reply.readException();
+            return reply.readInt();
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    private static void callVoidInt(IBinder b, int code, int value) throws RemoteException {
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            data.writeInt(value);
+            b.transact(code, data, reply, 0);
+            reply.readException();
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    private static int callUserService(IBinder b, int code, IBinder conn, Bundle options) throws RemoteException {
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            data.writeStrongBinder(conn);
+            data.writeInt(1);
+            options.writeToParcel(data, 0);
+            b.transact(code, data, reply, 0);
+            reply.readException();
+            return reply.readInt();
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    static int checkSelfPermission() {
+        if (isPreV11()) return PackageManager.PERMISSION_DENIED;
+        synchronized (LOCK) {
+            if (permissionGranted) return PackageManager.PERMISSION_GRANTED;
+        }
+        if (!pingBinder()) return PackageManager.PERMISSION_DENIED;
+        try {
+            boolean ok = callInt(getBinder(), T_CHECK_SELF_PERMISSION) != 0;
+            synchronized (LOCK) {
+                permissionGranted = ok;
+            }
+            return ok ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
+        } catch (Throwable t) {
+            return PackageManager.PERMISSION_DENIED;
+        }
+    }
+
+    static boolean shouldShowRequestPermissionRationale() {
+        if (checkSelfPermission() == PackageManager.PERMISSION_GRANTED) return false;
+        synchronized (LOCK) {
+            if (shouldShowRequestPermissionRationale) return true;
+        }
+        try {
+            boolean show = callInt(getBinder(), T_SHOULD_SHOW_RATIONALE) != 0;
+            synchronized (LOCK) {
+                shouldShowRequestPermissionRationale = show;
+            }
+            return show;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    static void requestPermission(int requestCode) throws RemoteException {
+        callVoidInt(getBinder(), T_REQUEST_PERMISSION, requestCode);
+    }
+
+    static String requestPermissionFlow() {
+        try {
+            if (!pingBinder() || isPreV11()) return "unavailable";
+            if (checkSelfPermission() == PackageManager.PERMISSION_GRANTED) return "requested";
+            if (shouldShowRequestPermissionRationale()) return "denied_forever";
+            requestPermission(4001);
+            return "requested";
+        } catch (Throwable t) {
+            return "unavailable";
+        }
+    }
+
+    static int addUserService(IBinder conn, Bundle options) throws RemoteException {
+        return callUserService(getBinder(), T_ADD_USER_SERVICE, conn, options);
+    }
+
+    static int removeUserService(IBinder conn, Bundle options) throws RemoteException {
+        return callUserService(getBinder(), T_REMOVE_USER_SERVICE, conn, options);
+    }
+}
+"###,
+    )
+}
+
+fn hotspot_bridge() -> String {
+    java_file(
+        r###"package com.huskydg.magicv2ray;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.net.LocalServerSocket;
+import android.net.LocalSocket;
+import android.os.Binder;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
+import android.os.RemoteException;
+import android.util.Log;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * App-side half of the hotspot bridge: manual AIDL client for IHotspotService
+ * (Shizuku UserService or app_process helper), TUN fd hand-off to the bridge
+ * xray and log pumping. Pure state machine lives in Rust.
+ */
+final class HotspotBridge {
+    private static final String TAG = "HotspotBridge";
+    private static final String DESCRIPTOR = "com.huskydg.magicv2ray.IHotspotService";
+    private static final int T_CONTRACT = 2;
+    private static final int T_COMPAT = 3;
+    private static final int T_PREPARE = 4;
+    private static final int T_TUN_FD = 5;
+    private static final int T_ACTIVATE = 6;
+    private static final int T_STOP = 7;
+    private static final int T_STATUS = 8;
+    private static final int T_DESTROY = 16777115;
+    private static final long LOG_MAX_BYTES = 512L * 1024;
+
+    private static final Object LOCK = new Object();
+    private static IBinder service;
+    private static IBinder connection;
+    private static ComponentName userComponent;
+    private static boolean viaShizuku;
+    private static boolean stopping;
+    private static volatile boolean helperLost;
+    private static Process bridge;
+    private static volatile Thread poller;
+    private static CompletableFuture<IBinder> pendingBinder;
+    private static final Binder LIFETIME = new Binder();
+
+    private HotspotBridge() {
+    }
+
+    private static String msg(Throwable t) {
+        return t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+    }
+
+    private static void put(JSONObject o, String k, Object v) {
+        try {
+            o.put(k, v);
         } catch (Throwable ignored) {
         }
     }
+
+    private static ParcelFileDescriptor readFd(Parcel reply) {
+        int present = reply.readInt();
+        if (present == 0) return null;
+        return ParcelFileDescriptor.CREATOR.createFromParcel(reply);
+    }
+
+    private static IBinder requireService() {
+        IBinder b;
+        synchronized (LOCK) {
+            b = service;
+        }
+        if (b == null || !b.pingBinder()) throw new IllegalStateException("hotspot helper is not bound");
+        return b;
+    }
+
+    private static String callString(int code, String arg) throws RemoteException {
+        IBinder b = requireService();
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            if (arg != null) data.writeString(arg);
+            b.transact(code, data, reply, 0);
+            reply.readException();
+            return reply.readString();
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    // ------------------------------------------------------------ binding
+
+    static JSONObject bindShizuku(Context app) {
+        JSONObject out = new JSONObject();
+        try {
+            IBinder existing;
+            synchronized (LOCK) {
+                existing = service;
+            }
+            if (existing != null && existing.pingBinder()) {
+                put(out, "ok", true);
+                return out;
+            }
+            unbind(false);
+            if (!ShizukuBridge.pingBinder() || ShizukuBridge.isPreV11()) {
+                throw new IllegalStateException("Shizuku is not running or has no binder");
+            }
+            final CountDownLatch latch = new CountDownLatch(1);
+            final IBinder[] box = new IBinder[1];
+            Binder conn = new Binder() {
+                @Override
+                public String getInterfaceDescriptor() {
+                    return "moe.shizuku.server.IShizukuServiceConnection";
+                }
+
+                @Override
+                protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
+                    if (code == 1) { // connected(IBinder)
+                        try {
+                            data.enforceInterface("moe.shizuku.server.IShizukuServiceConnection");
+                        } catch (Throwable ignored) {
+                        }
+                        IBinder svc = data.readStrongBinder();
+                        synchronized (LOCK) {
+                            box[0] = svc;
+                        }
+                        latch.countDown();
+                        return true;
+                    }
+                    if (code == 2) { // died()
+                        onHelperDied();
+                        return true;
+                    }
+                    return super.onTransact(code, data, reply, flags);
+                }
+            };
+            ComponentName component = new ComponentName(app.getPackageName(), HotspotService.class.getName());
+            int versionCode = 1;
+            try {
+                PackageInfo pi = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+                versionCode = Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : pi.versionCode;
+            } catch (Throwable ignored) {
+            }
+            Bundle options = new Bundle();
+            options.putParcelable("shizuku:user-service-arg-component", component);
+            options.putBoolean("shizuku:user-service-arg-debuggable", false);
+            options.putInt("shizuku:user-service-arg-version-code", versionCode);
+            options.putBoolean("shizuku:user-service-arg-daemon", false);
+            options.putBoolean("shizuku:user-service-arg-use-32-bit-app-process", false);
+            options.putString("shizuku:user-service-arg-process-name", "hotspot");
+            options.putString("shizuku:user-service-arg-tag", "magic-hotspot");
+            int r = ShizukuBridge.addUserService(conn, options);
+            Log.i(TAG, "addUserService -> " + r);
+            boolean got = latch.await(35, TimeUnit.SECONDS) && box[0] != null;
+            if (!got) {
+                try {
+                    ShizukuBridge.removeUserService(null, removeOptions(component));
+                } catch (Throwable ignored) {
+                }
+                throw new IllegalStateException("Shizuku did not start the helper process within 35 s");
+            }
+            synchronized (LOCK) {
+                service = box[0];
+                connection = conn;
+                userComponent = component;
+                viaShizuku = true;
+                stopping = false;
+                helperLost = false;
+            }
+            try {
+                service.linkToDeath(new IBinder.DeathRecipient() {
+                    @Override
+                    public void binderDied() {
+                        onHelperDied();
+                    }
+                }, 0);
+            } catch (Throwable ignored) {
+            }
+            put(out, "ok", true);
+        } catch (Throwable t) {
+            put(out, "ok", false);
+            put(out, "code", "bind_failed");
+            put(out, "error", msg(t));
+        }
+        return out;
+    }
+
+    private static Bundle removeOptions(ComponentName component) {
+        Bundle b = new Bundle();
+        if (component != null) b.putParcelable("shizuku:user-service-arg-component", component);
+        b.putString("shizuku:user-service-arg-tag", "magic-hotspot");
+        b.putBoolean("shizuku:user-service-remove", true);
+        return b;
+    }
+
+    static void expectBinder(String nonce) {
+        pendingBinder = HotspotBinderReceiver.expect(nonce);
+    }
+
+    static void cancelBinder() {
+        HotspotBinderReceiver.cancel();
+        pendingBinder = null;
+    }
+
+    static JSONObject takeBinder(long timeoutMs) {
+        JSONObject out = new JSONObject();
+        try {
+            CompletableFuture<IBinder> f = pendingBinder;
+            if (f == null) throw new IllegalStateException("no pending binder expectation");
+            IBinder b = f.get(timeoutMs, TimeUnit.MILLISECONDS);
+            if (b == null) throw new IllegalStateException("helper returned no binder");
+            synchronized (LOCK) {
+                service = b;
+                viaShizuku = false;
+                stopping = false;
+                helperLost = false;
+            }
+            try {
+                b.linkToDeath(new IBinder.DeathRecipient() {
+                    @Override
+                    public void binderDied() {
+                        onHelperDied();
+                    }
+                }, 0);
+            } catch (Throwable ignored) {
+            }
+            put(out, "ok", true);
+        } catch (Throwable t) {
+            put(out, "ok", false);
+            put(out, "code", "adb_no_binder");
+            put(out, "error", "the helper started but never reported back: " + msg(t));
+        } finally {
+            cancelBinder();
+        }
+        return out;
+    }
+
+    private static void onHelperDied() {
+        synchronized (LOCK) {
+            service = null;
+            helperLost = true;
+        }
+        if (stopping) return;
+        Log.w(TAG, "helper process went away");
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                teardown();
+                notifyRustStopped();
+            }
+        }, "mv-hotspot-lost");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void notifyRustStopped() {
+        try {
+            NativeBridge.hotspotStopRun(null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void unbind(boolean destroyBinder) {
+        IBinder svc;
+        ComponentName component;
+        boolean shizuku;
+        synchronized (LOCK) {
+            svc = service;
+            component = userComponent;
+            shizuku = viaShizuku;
+            service = null;
+            connection = null;
+            userComponent = null;
+            viaShizuku = false;
+        }
+        if (destroyBinder && svc != null && svc.pingBinder()) {
+            try {
+                sendDestroy(svc);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (shizuku) {
+            try {
+                ShizukuBridge.removeUserService(null, removeOptions(component));
+            } catch (Throwable t) {
+                Log.w(TAG, "removeUserService: " + t);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ AIDL calls
+
+    static int contractVersion() {
+        IBinder b = requireService();
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            b.transact(T_CONTRACT, data, reply, 0);
+            reply.readException();
+            return reply.readInt();
+        } catch (Throwable t) {
+            throw new RuntimeException(msg(t), t);
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    static String checkCompatibility() {
+        try {
+            return callString(T_COMPAT, null);
+        } catch (Throwable t) {
+            return "{\"ok\":false,\"code\":\"failed\",\"reason\":" + JSONObject.quote(msg(t)) + "}";
+        }
+    }
+
+    static String prepare(String options) {
+        try {
+            IBinder b = requireService();
+            Parcel data = Parcel.obtain();
+            Parcel reply = Parcel.obtain();
+            try {
+                data.writeInterfaceToken(DESCRIPTOR);
+                data.writeString(options == null ? "{}" : options);
+                data.writeStrongBinder(LIFETIME);
+                b.transact(T_PREPARE, data, reply, 0);
+                reply.readException();
+                String s = reply.readString();
+                return s == null ? "{\"state\":\"ERROR\",\"detail\":\"helper returned no status\"}" : s;
+            } finally {
+                reply.recycle();
+                data.recycle();
+            }
+        } catch (Throwable t) {
+            return "{\"state\":\"ERROR\",\"detail\":" + JSONObject.quote(msg(t)) + "}";
+        }
+    }
+
+    static ParcelFileDescriptor getTunFd() throws RemoteException {
+        IBinder b = requireService();
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            b.transact(T_TUN_FD, data, reply, 0);
+            reply.readException();
+            return readFd(reply);
+        } finally {
+            reply.recycle();
+            data.recycle();
+        }
+    }
+
+    static String activate() {
+        try {
+            String s = callString(T_ACTIVATE, null);
+            return s == null ? "{\"state\":\"ERROR\",\"detail\":\"helper returned no status\"}" : s;
+        } catch (Throwable t) {
+            return "{\"state\":\"ERROR\",\"detail\":" + JSONObject.quote(msg(t)) + "}";
+        }
+    }
+
+    static String status() {
+        try {
+            String s = callString(T_STATUS, null);
+            return s == null ? "{\"state\":\"ERROR\",\"detail\":\"helper returned no status\"}" : s;
+        } catch (Throwable t) {
+            return "{\"state\":\"ERROR\",\"detail\":" + JSONObject.quote(msg(t)) + "}";
+        }
+    }
+
+    private static void sendDestroy(IBinder b) throws RemoteException {
+        Parcel data = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(DESCRIPTOR);
+            b.transact(T_DESTROY, data, null, IBinder.FLAG_ONEWAY);
+        } finally {
+            data.recycle();
+        }
+    }
+
+    // ------------------------------------------------------------ bridge xray
+
+    static JSONObject startBridge(Context app, JSONObject plan) {
+        JSONObject out = new JSONObject();
+        ParcelFileDescriptor tun = null;
+        synchronized (LOCK) {
+            stopping = false;
+        }
+        killBridge();
+        try {
+            tun = getTunFd();
+            if (tun == null) throw new IOException("the helper returned no TUN fd");
+            String helper = plan.optString("helper");
+            String xray = plan.optString("xray");
+            String cfg = plan.optString("config");
+            String assets = plan.optString("assets");
+            String workdir = plan.optString("workdir");
+            String logPath = plan.optString("log");
+            if (helper.isEmpty() || xray.isEmpty() || cfg.isEmpty()) {
+                throw new IOException("hotspot bridge plan is incomplete");
+            }
+            String sock = "mv-hs-" + android.os.Process.myPid() + "-" + System.nanoTime();
+            LocalServerSocket server = new LocalServerSocket(sock);
+            ProcessBuilder pb = new ProcessBuilder(helper, "vpnrun", sock, xray, "run", "-config", cfg);
+            pb.environment().put("XRAY_LOCATION_ASSET", assets);
+            File wd = new File(workdir);
+            if (wd.isDirectory()) pb.directory(wd);
+            pb.redirectErrorStream(true);
+            final Process p;
+            try {
+                p = pb.start();
+                p.getOutputStream().close();
+            } catch (IOException e) {
+                server.close();
+                throw e;
+            }
+            final CountDownLatch sent = new CountDownLatch(1);
+            final AtomicBoolean ok = new AtomicBoolean();
+            final FileDescriptor fd = tun.getFileDescriptor();
+            Thread sender = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try (LocalSocket s = server.accept()) {
+                        s.setFileDescriptorsForSend(new FileDescriptor[]{fd});
+                        OutputStream o = s.getOutputStream();
+                        o.write(0);
+                        o.flush();
+                        ok.set(true);
+                    } catch (IOException ignored) {
+                    } finally {
+                        sent.countDown();
+                    }
+                }
+            }, "mv-hotspot-fd");
+            sender.start();
+            boolean done;
+            try {
+                done = sent.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                done = false;
+                Thread.currentThread().interrupt();
+            }
+            try {
+                server.close();
+            } catch (IOException ignored) {
+            }
+            if (!done || !ok.get()) {
+                p.destroyForcibly();
+                throw new IOException("could not hand the TUN fd to the bridge xray");
+            }
+            pump(p, logPath);
+            synchronized (LOCK) {
+                bridge = p;
+            }
+            final Process watched = p;
+            Thread watcher = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        watched.waitFor();
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    if (bridge == watched && !stopping) {
+                        Log.w(TAG, "bridge xray exited (code " + watched.exitValue() + "), see hotspot.log");
+                    }
+                }
+            }, "mv-hotspot-watch");
+            watcher.setDaemon(true);
+            watcher.start();
+            try {
+                Thread.sleep(800);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            if (!p.isAlive()) {
+                synchronized (LOCK) {
+                    if (bridge == p) bridge = null;
+                }
+                throw new IOException("the bridge xray exited right after start (code " + p.exitValue() + "), see hotspot.log");
+            }
+            put(out, "ok", true);
+        } catch (Throwable t) {
+            put(out, "ok", false);
+            put(out, "error", msg(t));
+        } finally {
+            if (tun != null) {
+                try {
+                    tun.close();
+                } catch (IOException ignored) {
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void pump(final Process p, final String logPath) {
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File f;
+                if (logPath != null && !logPath.isEmpty()) f = new File(logPath);
+                else f = new File(new File(new File(new File("/data/user/0/com.huskydg.magicv2ray/files"), "stubs"), "logs"), "hotspot.log");
+                try (InputStream in = p.getInputStream(); FileOutputStream out = new FileOutputStream(f, false)) {
+                    byte[] b = new byte[4096];
+                    int n;
+                    long size = 0;
+                    while ((n = in.read(b)) > 0) {
+                        if (size < LOG_MAX_BYTES) {
+                            out.write(b, 0, n);
+                            size += n;
+                        }
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+        }, "mv-hotspot-log");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static void killBridge() {
+        Process p;
+        synchronized (LOCK) {
+            p = bridge;
+            bridge = null;
+        }
+        if (p == null) return;
+        p.destroy();
+        try {
+            if (!p.waitFor(3, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                p.waitFor(2, TimeUnit.SECONDS);
+            }
+        } catch (InterruptedException e) {
+            p.destroyForcibly();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    // ------------------------------------------------------------ lifecycle
+
+    static JSONObject teardown() {
+        stopping = true;
+        stopPoller();
+        killBridge();
+        IBinder svc;
+        synchronized (LOCK) {
+            svc = service;
+        }
+        if (svc != null && svc.pingBinder()) {
+            try {
+                callString(T_STOP, null);
+            } catch (Throwable ignored) {
+            }
+        }
+        unbind(false);
+        stopping = false;
+        try {
+            return new JSONObject().put("ok", true);
+        } catch (Throwable t) {
+            return new JSONObject();
+        }
+    }
+
+    static JSONObject destroy() {
+        JSONObject r = teardown();
+        unbind(false);
+        return r;
+    }
+
+    static void startPoller() {
+        stopPoller();
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (poller == Thread.currentThread()) {
+                    try {
+                        Thread.sleep(3000);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    IBinder svc;
+                    synchronized (LOCK) {
+                        svc = service;
+                    }
+                    if (svc == null || !svc.pingBinder()) {
+                        if (!stopping) {
+                            teardown();
+                            notifyRustStopped();
+                        }
+                        return;
+                    }
+                    try {
+                        String st = callString(T_STATUS, null);
+                        JSONObject o = st == null ? null : new JSONObject(st);
+                        if (o == null || !"ACTIVE".equals(o.optString("state"))) {
+                            if (!stopping) {
+                                teardown();
+                                notifyRustStopped();
+                            }
+                            return;
+                        }
+                    } catch (Throwable t) {
+                        if (!stopping) {
+                            teardown();
+                            notifyRustStopped();
+                        }
+                        return;
+                    }
+                }
+            }
+        }, "mv-hotspot-poll");
+        t.setDaemon(true);
+        poller = t;
+        t.start();
+    }
+
+    static void stopPoller() {
+        Thread t = poller;
+        poller = null;
+        if (t != null && t != Thread.currentThread()) t.interrupt();
+    }
 }
-"##,
+"###,
     )
 }
 
@@ -3777,7 +4898,8 @@ public final class NativeBridge {
                 foreground(ctx, "mv_remote_webui", 7312, "Magic V2Ray", "Remote WebUI is running");
                 break;
             case "startForegroundAdbPairing":
-                foreground(ctx, "adb_pairing", 7411, "Magic V2Ray", "ADB pairing");
+                foreground(ctx, "adb_pairing", 7411, "Magic V2Ray",
+                        "Wireless debugging pairing is not available in this build");
                 break;
             case "stopSelf":
                 if (ctx instanceof Service) ((Service) ctx).stopSelf();
@@ -4775,47 +5897,22 @@ public final class NativeBridge {
                 case "hotspot.info":
                     return JSONObject.quote("{}");
                 case "hotspot.request_permission":
-                    return JSONObject.quote("unavailable");
+                    return JSONObject.quote(ShizukuBridge.requestPermissionFlow());
                 case "hotspot.start_run":
                 case "hotspot.stop_run":
                     return null;
-                case "hotspot.contract_version":
-                    return "1";
-                case "hotspot.check_compatibility":
-                case "hotspot.prepare":
-                case "hotspot.activate":
-                case "hotspot.status":
-                    return null;
                 case "hotspot.engine_up":
+                    return MagicVpnService.instance != null && MagicVpnService.instance.engineUpApprox() ? "true" : "false";
                 case "adb.paired":
-                    return "false";
-                case "shizuku.state": {
-                    // The Shizuku API library is not bundled: best-effort binder
-                    // probe through the system ServiceManager ("shizuku"). When the
-                    // binder answers we cannot verify our permission, so report
-                    // "permission" (never "ready"); otherwise installed-based state.
-                    boolean installed = false;
-                    PackageManager pm = app.getPackageManager();
-                    for (String p : new String[]{"moe.shizuku.privileged.api", "moe.shizuku.redirect"}) {
-                        try {
-                            pm.getPackageInfo(p, 0);
-                            installed = true;
-                            break;
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                    if (!installed) return JSONObject.quote("not_installed");
-                    boolean running = false;
-                    try {
-                        Class<?> sm = Class.forName("android.os.ServiceManager");
-                        Object binder = sm.getMethod("getService", String.class).invoke(null, "shizuku");
-                        if (binder instanceof android.os.IBinder) {
-                            running = ((android.os.IBinder) binder).pingBinder();
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                    return JSONObject.quote(running ? "permission" : "not_running");
-                }
+                    return app.getSharedPreferences("adb_identity", Context.MODE_PRIVATE)
+                            .getBoolean("paired", false) ? "true" : "false";
+                case "adb.tcp":
+                    return app.getSharedPreferences("adb_identity", Context.MODE_PRIVATE)
+                            .getBoolean("tcp_mode", true) ? "true" : "false";
+                case "shizuku.state":
+                    return JSONObject.quote(ShizukuBridge.state(app));
+                case "shizuku.uid":
+                    return String.valueOf(ShizukuBridge.getUid());
                 case "nonroot.ensure": {
                     // NonRootEnv.ensure: private-storage layout, native lib symlinks,
                     // geo databases from the APK's `bin/` zip entries.
@@ -4928,14 +6025,45 @@ public final class NativeBridge {
                         return jo("ok", false, "error", String.valueOf(t.getMessage())).toString();
                     }
                 }
-                case "hotspot.bind":
-                    return jo("ok", false, "code", "failed",
-                            "error", "Shizuku/ADB hotspot transport is not bundled in the shim").toString();
+                case "hotspot.expect_binder":
+                    HotspotBridge.expectBinder(a.optString("nonce"));
+                    return "true";
+                case "hotspot.cancel_binder":
+                    HotspotBridge.cancelBinder();
+                    return null;
+                case "hotspot.take_binder":
+                    return HotspotBridge.takeBinder(a.optLong("timeoutMs", 25000L)).toString();
+                case "hotspot.bind": {
+                    if (a.optBoolean("viaAdb", false)) {
+                        return jo("ok", false, "code", "adb_connect_failed",
+                                "error", "Wireless debugging pairing/transport is not bundled in this build").toString();
+                    }
+                    return HotspotBridge.bindShizuku(app).toString();
+                }
+                case "hotspot.contract_version": {
+                    try {
+                        return String.valueOf(HotspotBridge.contractVersion());
+                    } catch (Throwable t) {
+                        return "-1";
+                    }
+                }
+                case "hotspot.check_compatibility":
+                    return HotspotBridge.checkCompatibility();
+                case "hotspot.prepare":
+                    return HotspotBridge.prepare(a.optString("options", "{}"));
+                case "hotspot.activate":
+                    return HotspotBridge.activate();
                 case "hotspot.start_bridge":
-                    return jo("ok", false, "error", "hotspot bridge is not bundled in the shim").toString();
+                    return HotspotBridge.startBridge(app, a).toString();
+                case "hotspot.status":
+                    return HotspotBridge.status();
                 case "hotspot.teardown":
+                    return HotspotBridge.teardown().toString();
                 case "hotspot.destroy":
+                    return HotspotBridge.destroy().toString();
                 case "hotspot.start_poller":
+                    HotspotBridge.startPoller();
+                    return null;
                 case "hotspot.binder_received":
                 case "hotspot.binder_call":
                     return null;
@@ -5390,6 +6518,8 @@ pub fn manifest(version_name: &str, version_code: u32) -> String {
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Lets Shizuku's server deliver its binder to ShizukuProviderBridge. -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <application
         android:allowBackup="false"
@@ -5398,6 +6528,10 @@ pub fn manifest(version_name: &str, version_code: u32) -> String {
         android:label="@string/app_name"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
         android:usesCleartextTraffic="true">
+
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
 
         <activity
             android:name=".MainActivity"
@@ -5567,6 +6701,15 @@ pub fn manifest(version_name: &str, version_code: u32) -> String {
             android:exported="true"
             android:multiprocess="false" />
 
+        <!-- Shizuku binder hand-over (same ContentProvider protocol as ShizukuProvider, no library). -->
+        <provider
+            android:name=".ShizukuProviderBridge"
+            android:authorities="com.huskydg.magicv2ray.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <!-- One-time adb pairing for the no-Shizuku hotspot helper. -->
         <activity
             android:name=".AdbPairActivity"
@@ -5626,15 +6769,19 @@ mod tests {
         let first = shim_sources();
         let second = shim_sources();
         assert_eq!(first, second, "generator must be deterministic");
-        assert_eq!(first.len(), 25);
+        assert_eq!(first.len(), 30);
         let mut paths: Vec<&str> = first.iter().map(|(p, _)| p.as_str()).collect();
         paths.sort();
         paths.dedup();
         assert_eq!(paths.len(), first.len(), "no duplicate shim paths");
         for (path, body) in &first {
-            assert!(path.starts_with(&format!("{PACKAGE_DIR}/")), "{path}");
+            if path == "moe/shizuku/api/BinderContainer.java" {
+                assert!(body.contains("package moe.shizuku.api;"), "{path}");
+            } else {
+                assert!(path.starts_with(&format!("{PACKAGE_DIR}/")), "{path}");
+                assert!(body.contains("package com.huskydg.magicv2ray;"), "{path}");
+            }
             assert!(path.ends_with(".java"), "{path}");
-            assert!(body.contains("package com.huskydg.magicv2ray;"), "{path}");
             assert!(body.contains("GENERATED by `cargo run -p xtask -- android --regen-shim`"));
         }
 
@@ -5675,6 +6822,7 @@ mod tests {
         let mut expected: Vec<String> = shim_classes()
             .into_iter()
             .map(|(name, _)| name.to_string())
+            .filter(|name| name != "BinderContainer.java")
             .collect();
         expected.sort();
         assert_eq!(on_disk, expected);
@@ -5846,7 +6994,18 @@ mod tests {
         assert!(receiver.contains("setResultExtras"));
 
         for (name, body) in &classes {
-            if name == "NativeBridge.java" || name == "HotspotService.java" {
+            if matches!(
+                name.as_str(),
+                "NativeBridge.java"
+                    | "HotspotService.java"
+                    | "HotspotMain.java"
+                    | "HotspotBinderProvider.java"
+                    | "HotspotBinderReceiver.java"
+                    | "ShizukuBridge.java"
+                    | "ShizukuProviderBridge.java"
+                    | "BinderContainer.java"
+                    | "HotspotBridge.java"
+            ) {
                 continue;
             }
             assert!(
@@ -5872,9 +7031,18 @@ mod tests {
             assert!(bridge.contains(native), "NativeBridge missing {native}");
         }
         let hotspot = &classes["HotspotService.java"];
-        assert!(hotspot.contains("NativeBridge.hotspotContractVersion"));
-        assert!(hotspot.contains("NativeBridge.hotspotPrepare"));
-        assert!(hotspot.contains("NativeBridge.hotspotActivate"));
+        assert!(hotspot.contains("extends IHotspotService.Stub"));
+        assert!(hotspot.contains("createTunInterface"));
+        assert!(hotspot.contains("setPreferTestNetworks"));
+        assert!(classes["HotspotBridge.java"].contains("ShizukuBridge.addUserService"));
+        assert!(classes["HotspotBridge.java"].contains("getTunFd"));
+        let shizuku = &classes["ShizukuBridge.java"];
+        assert!(shizuku.contains("IShizukuService"));
+        assert!(shizuku.contains("attachApplicationV13"));
+        assert!(shizuku.contains("addUserService"));
+        assert!(shizuku.contains("requestPermissionFlow"));
+        assert!(classes["ShizukuProviderBridge.java"].contains("METHOD_SEND_BINDER"));
+        assert!(classes["BinderContainer.java"].contains("writeStrongBinder"));
     }
 
     #[test]
@@ -5924,6 +7092,10 @@ mod tests {
                 name,
                 "NativeBridge"
                     | "HotspotService"
+                    | "HotspotMain"
+                    | "HotspotBridge"
+                    | "ShizukuBridge"
+                    | "BinderContainer"
                     | "RemoteWebMain"
                     | "ProxyNotifier"
                     | "TrafficMeter"
@@ -5939,6 +7111,12 @@ mod tests {
         }
         assert!(m.contains("android:authorities=\"com.huskydg.magicv2ray.api\""));
         assert!(m.contains("android:authorities=\"com.huskydg.magicv2ray.hotspot\""));
+        assert!(m.contains("android:authorities=\"com.huskydg.magicv2ray.shizuku\""));
+        assert!(m.contains("android:name=\".ShizukuProviderBridge\""));
+        assert!(m.contains(
+            "<uses-permission android:name=\"moe.shizuku.manager.permission.API_V23\" />"
+        ));
+        assert!(m.contains("android:name=\"moe.shizuku.client.V3_SUPPORT\""));
         assert!(m.contains("android:name=\"android.net.VpnService\""));
         assert!(m.contains("android:name=\"android.service.quicksettings.action.QS_TILE\""));
         assert!(

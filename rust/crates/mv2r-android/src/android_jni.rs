@@ -4183,18 +4183,40 @@ mod tests {
         assert_eq!(info["state"], "IDLE");
         assert_eq!(info["busy"], false);
         assert_eq!(info["adbPaired"], false);
-        // root mode without transport: shim's hotspot.bind failure is reported
-        let mut root_ops = ops_root().respond("vpn.engine_up", json!(true)).respond(
-            "hotspot.bind",
-            json!({"ok": false, "code": "failed",
-                       "error": "Shizuku/ADB hotspot transport is not bundled in the shim"}),
-        );
+        // root mode: the helper is launched from the root shell and its Binder
+        // hand-over is awaited through the expect/take platform ops.
+        let mut root_ops = ops_root()
+            .respond("app.source_dir", json!("/data/app/base.apk"))
+            .respond("hotspot.take_binder", json!({"ok": true}))
+            .script(
+                "launched uid=",
+                crate::ksu_bridge::ExecResult::new(0, "launched uid=2000\n", ""),
+            );
         let out = engine.hotspot_bridge_start(&mut root_ops, Some("{}"), None);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["code"], 0);
+        assert_eq!(v["out"], "started\n");
+        assert!(root_ops.called("hotspot.expect_binder"));
+        assert!(root_ops.called("hotspot.take_binder"));
+        // root bind never calls the Shizuku platform op.
+        assert!(!root_ops.called("hotspot.bind"));
+
+        // non-root Shizuku transport failure is reported verbatim.
+        engine.state.hotspot_session = crate::shizuku_hotspot::HotspotSession::new();
+        let mut shizuku_ops = ops_nonroot()
+            .respond("vpn.engine_up", json!(true))
+            .respond("shizuku.state", json!("ready"))
+            .respond(
+                "hotspot.bind",
+                json!({"ok": false, "code": "bind_failed",
+                       "error": "Shizuku did not start the helper process"}),
+            );
+        let out = engine.hotspot_bridge_start(&mut shizuku_ops, Some("{}"), None);
         let v = crate::remote_json::parse(&out).unwrap();
         assert_eq!(v["code"], 1);
         assert_eq!(
             v["err"],
-            "failed|Shizuku/ADB hotspot transport is not bundled in the shim"
+            "bind_failed|Shizuku did not start the helper process"
         );
     }
 

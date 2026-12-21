@@ -481,7 +481,8 @@ public final class NativeBridge {
                 foreground(ctx, "mv_remote_webui", 7312, "Magic V2Ray", "Remote WebUI is running");
                 break;
             case "startForegroundAdbPairing":
-                foreground(ctx, "adb_pairing", 7411, "Magic V2Ray", "ADB pairing");
+                foreground(ctx, "adb_pairing", 7411, "Magic V2Ray",
+                        "Wireless debugging pairing is not available in this build");
                 break;
             case "stopSelf":
                 if (ctx instanceof Service) ((Service) ctx).stopSelf();
@@ -1479,47 +1480,22 @@ public final class NativeBridge {
                 case "hotspot.info":
                     return JSONObject.quote("{}");
                 case "hotspot.request_permission":
-                    return JSONObject.quote("unavailable");
+                    return JSONObject.quote(ShizukuBridge.requestPermissionFlow());
                 case "hotspot.start_run":
                 case "hotspot.stop_run":
                     return null;
-                case "hotspot.contract_version":
-                    return "1";
-                case "hotspot.check_compatibility":
-                case "hotspot.prepare":
-                case "hotspot.activate":
-                case "hotspot.status":
-                    return null;
                 case "hotspot.engine_up":
+                    return MagicVpnService.instance != null && MagicVpnService.instance.engineUpApprox() ? "true" : "false";
                 case "adb.paired":
-                    return "false";
-                case "shizuku.state": {
-                    // The Shizuku API library is not bundled: best-effort binder
-                    // probe through the system ServiceManager ("shizuku"). When the
-                    // binder answers we cannot verify our permission, so report
-                    // "permission" (never "ready"); otherwise installed-based state.
-                    boolean installed = false;
-                    PackageManager pm = app.getPackageManager();
-                    for (String p : new String[]{"moe.shizuku.privileged.api", "moe.shizuku.redirect"}) {
-                        try {
-                            pm.getPackageInfo(p, 0);
-                            installed = true;
-                            break;
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                    if (!installed) return JSONObject.quote("not_installed");
-                    boolean running = false;
-                    try {
-                        Class<?> sm = Class.forName("android.os.ServiceManager");
-                        Object binder = sm.getMethod("getService", String.class).invoke(null, "shizuku");
-                        if (binder instanceof android.os.IBinder) {
-                            running = ((android.os.IBinder) binder).pingBinder();
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                    return JSONObject.quote(running ? "permission" : "not_running");
-                }
+                    return app.getSharedPreferences("adb_identity", Context.MODE_PRIVATE)
+                            .getBoolean("paired", false) ? "true" : "false";
+                case "adb.tcp":
+                    return app.getSharedPreferences("adb_identity", Context.MODE_PRIVATE)
+                            .getBoolean("tcp_mode", true) ? "true" : "false";
+                case "shizuku.state":
+                    return JSONObject.quote(ShizukuBridge.state(app));
+                case "shizuku.uid":
+                    return String.valueOf(ShizukuBridge.getUid());
                 case "nonroot.ensure": {
                     // NonRootEnv.ensure: private-storage layout, native lib symlinks,
                     // geo databases from the APK's `bin/` zip entries.
@@ -1632,14 +1608,45 @@ public final class NativeBridge {
                         return jo("ok", false, "error", String.valueOf(t.getMessage())).toString();
                     }
                 }
-                case "hotspot.bind":
-                    return jo("ok", false, "code", "failed",
-                            "error", "Shizuku/ADB hotspot transport is not bundled in the shim").toString();
+                case "hotspot.expect_binder":
+                    HotspotBridge.expectBinder(a.optString("nonce"));
+                    return "true";
+                case "hotspot.cancel_binder":
+                    HotspotBridge.cancelBinder();
+                    return null;
+                case "hotspot.take_binder":
+                    return HotspotBridge.takeBinder(a.optLong("timeoutMs", 25000L)).toString();
+                case "hotspot.bind": {
+                    if (a.optBoolean("viaAdb", false)) {
+                        return jo("ok", false, "code", "adb_connect_failed",
+                                "error", "Wireless debugging pairing/transport is not bundled in this build").toString();
+                    }
+                    return HotspotBridge.bindShizuku(app).toString();
+                }
+                case "hotspot.contract_version": {
+                    try {
+                        return String.valueOf(HotspotBridge.contractVersion());
+                    } catch (Throwable t) {
+                        return "-1";
+                    }
+                }
+                case "hotspot.check_compatibility":
+                    return HotspotBridge.checkCompatibility();
+                case "hotspot.prepare":
+                    return HotspotBridge.prepare(a.optString("options", "{}"));
+                case "hotspot.activate":
+                    return HotspotBridge.activate();
                 case "hotspot.start_bridge":
-                    return jo("ok", false, "error", "hotspot bridge is not bundled in the shim").toString();
+                    return HotspotBridge.startBridge(app, a).toString();
+                case "hotspot.status":
+                    return HotspotBridge.status();
                 case "hotspot.teardown":
+                    return HotspotBridge.teardown().toString();
                 case "hotspot.destroy":
+                    return HotspotBridge.destroy().toString();
                 case "hotspot.start_poller":
+                    HotspotBridge.startPoller();
+                    return null;
                 case "hotspot.binder_received":
                 case "hotspot.binder_call":
                     return null;
