@@ -70,8 +70,19 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   (upstream forked to `Hipuu/bpf2socks`, ADR-010 — Rust eBPF rewrite queued, needs rooted-device
   validation), WebUI DOM modules + wasm-bindgen page wiring (U9), Android Java layer/JNI +
   component shim + VpnService/etc. (U10–U15), `cargo xtask` build/module scripts (U16).
-- Next: WebUI DOM modules → WASM; Android JNI host + component shim; `curl` applet; `cargo
-  xtask`; bpf2socks decision.
+- **Android Java layer batch 1: done 2026-12-21 02:00.** `mv2r-android` now also ports
+  `dns_refresh`, `log_export`, `update_check`, `get_real_interface`, `net_info`,
+  `latency_probe`, `external_nodes`, `nonroot_env`, `uid_lookup`, `traffic_meter`,
+  `local_proxy`, `geo_assets`, `app_prefs`, `external_app_log`, `org_json`, `shell_quote`,
+  plus JNI scaffolding (`android_jni` handlers + representational `jni_bridge` NativeBridge,
+  cfg android). 164 tests in mv2r-android, clippy + `cargo check --target
+  aarch64-linux-android` clean. Remaining Java glue is inventoried in the subagent table
+  (ExternalSession, KsuBridge, MagicVpnService/VpnController, ModuleInstaller, Hotspot/ADB,
+  installer/job services, generated logic-free shim + NDK build).
+- In flight at 2026-12-21 02:00: `curl` applet (mv2r-helper) and WebUI DOM modules → WASM
+  + `cargo xtask webui` (mv2r-webui/xtask). Verify, gate, document, push when they report.
+- Next after those: ExternalSession/KsuBridge/VpnService pure cores, generated Android shim
+  + APK build, main.js port, bpf2socks eBPF rewrite (fork ready).
 
 ## Tools available on this machine
 

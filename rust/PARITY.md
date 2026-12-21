@@ -122,24 +122,27 @@ decision because the original relies on a non-Rust third-party binary.
 
 ## 5. Android app (U10–U15, `mv2r-android`)
 
+- [~] Android JNI host scaffolding: `mv2r-android` exposes `android_jni` handlers + a
+      representative `jni_bridge` (`NativeBridge` native methods: bridge info, log masking,
+      config redaction, update no-cache URL, UID lookup reply) that compile-checks clean for
+      `aarch64-linux-android`; the logic-free Java shim class + `System.loadLibrary` remain
+      to be generated (no NDK/device test yet).
 - [ ] `MainActivity` WebView host, welcome/setup screens, Terms, native UI screens
       (ADB pair, provider browser, external prompt/access screens), theme/insets.
-- [ ] `KsuBridge` (`window.ksu` full surface) + `HttpBridge` (HTTP request/download with
-      limits/timeouts/redirects), `RootShell` (pooled root shells, script files),
-      `MiniJson` equivalent.
-- [ ] `ModuleInstaller` (root check, install from APK payload into MODDIR, app.apk copy,
-      native binaries list, live update from versionCode 176), `AlwaysOn`, `OomGuard`,
-      `AppPrefs`, `RunMode`.
-- [ ] Non-root `MagicVpnService` (VpnService.establish, addDisallowedApplication,
-      excludeRoute, IPv6 drop, tun fd to `vpnrun`, settings, notifications),
-      `VpnController` (`proxy_control` verbs intercepted in-process), `NonRootEnv`
-      layout + runtime config pinning, `UidLookupServer`, `CoreTileService`,
-      `ProxyNotifier`, `TrafficMeter`, `LocalProxy`.
-- [ ] External API (API level 1–4): `ExternalApi` (info + state events), `ExternalSession`
-      (connect/disconnect, caller identity, trust, overrides, temporary settings),
-      `ExternalNodes`, `ExternalAssets`, `ExternalAppLog`, `ExternalApiProvider`,
-      `ExternalControlReceiver`, `ExternalHeadless[Service]`, `ExternalPromptActivity`,
-      `ExternalNodeAccessActivity`, deep links (`magicv2ray://`).
+- [~] `KsuBridge` (`window.ksu` full surface), `HttpBridge` (validation logic ported in
+      `remote_net`; fetch glue open), `RootShell` (`sq` quoting ported; runner open),
+      `MiniJson` (ported as `remote_json`/`org_json`).
+- [~] `ModuleInstaller` (open), `AlwaysOn`/`OomGuard` (open), `AppPrefs`, `RunMode`, `Terms`
+      (ported with tests).
+- [~] Non-root VPN: `NonRootEnv` layout/runtime config/hotspot config, `UidLookupServer`
+      request/reply protocol, `TrafficMeter` sampling/formatting, `LocalProxy` ordering
+      (ported with tests); `MagicVpnService`, `VpnController`, `CoreTileService`,
+      `ProxyNotifier` glue open.
+- [~] External API (API level 1–4): `ExternalNodes` helpers (URI/JSON/policy groups/chains/
+      grants/access levels) and `ExternalAppLog` ported; `ExternalApi`, `ExternalSession`,
+      `ExternalAssets`, `ExternalApiProvider`, `ExternalControlReceiver`,
+      `ExternalHeadless[Service]`, `ExternalPromptActivity`, `ExternalNodeAccessActivity`,
+      deep links (`magicv2ray://`) open.
 - [x] Remote WebUI core in Rust (`mv2r-android`, 68 tests): `RemoteAuth` (sessions, CSRF,
       login backoff), `RemoteConfig` (PBKDF2-HMAC-SHA256, `webui_remote.json`), `MiniJson`
       parser/writer, `RemoteWebServer` HTTP/1.1 framing/guard/static/shim injection, the full
@@ -155,11 +158,14 @@ decision because the original relies on a non-Rust third-party binary.
 - [ ] Hotspot without root: `ShizukuHotspot`, `HotspotService` (+ AIDL contract),
       `HotspotMain`, `HotspotBinderProvider/Receiver`, ADB pairing identity
       (`AdbBridge`, `AdbHelper`, `AdbPairActivity`, `AdbPairingService`,
-      `AdbPairReplyReceiver`, `AdbPorts`, `AdbCert`).
-- [ ] DNS/logs/update: `DnsRefresh`/`DnsRefreshMain`, `GetRealInterface`,
-      `LogExporter`, `UpdateChecker`/`UpdateJobService`, `ApkInstaller`/`ApkInstallReceiver`,
-      `GeoAssets`, `NetInfo`, `BatteryOpt`, `Terms`, `SystemUi`, `HiddenApi`,
-      `LatencyProbe`, `UsersMain`, `SystemDnsMain`/`SystemDnsServer`.
+      `AdbPairReplyReceiver`, `AdbPorts`, `AdbCert` — none ported yet; `AdbCert` DER builder
+      is the next pure-logic candidate).
+- [~] DNS/logs/update: `DnsRefresh`, `GetRealInterface` scoring, `LogExporter` text/redaction
+      builders, `UpdateChecker` parsing/decision logic, `NetInfo` helpers, `LatencyProbe`
+      (full blocking probe), `GeoAssets` validation ported with tests; `DnsRefreshMain`,
+      `UpdateJobService`, `ApkInstaller`/`ApkInstallReceiver`, `BatteryOpt`, `SystemUi`,
+      `HiddenApi`, `UsersMain`, `SystemDnsMain`/`SystemDnsServer`, `GeoAssets` I/O and
+      `LogExporter` logcat/ZIP glue open.
 - [ ] Android manifest/resources/strings (6 locales), launcher icons, tile service,
       providers, AIDL → generated shim + Rust; APK packaging via `cargo xtask`/gradle
       bridge as decided.
