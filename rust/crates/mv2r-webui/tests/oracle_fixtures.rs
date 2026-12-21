@@ -5,14 +5,15 @@
 //! `tests/fixtures/`. These tests replay every fixture against the pure Rust
 //! implementations (host build, no WASM needed).
 
-use mv2r_core::util::{js_to_string, to_js_json, truthy};
+use mv2r_core::context::ConvertContext;
+use mv2r_core::util::{js_to_string, js_trim, to_js_json, truthy};
 use mv2r_webui::excludeapps::{self, App, ExcludeState, Instance, OtherUser};
 use mv2r_webui::exportlogs::{self, Session};
 use mv2r_webui::geoassets::{self, GeoPaths, GeoRow};
 use mv2r_webui::settingsio;
 use mv2r_webui::{
-    appsettings, external, hoststab, i18n, logtab, main_logic, remote_login, remote_override,
-    remote_shim, remotewebui, theme, updatecheck,
+    appsettings, dashboard, external, hoststab, i18n, logtab, main_logic, node_modal, remote_login,
+    remote_override, remote_shim, remotewebui, state_flow, theme, updatecheck,
 };
 use serde_json::{json, Map, Value};
 
@@ -32,6 +33,7 @@ fn fixture(name: &str) -> Value {
         "remotewebui" => include_str!("fixtures/remotewebui.json"),
         "remote_login" => include_str!("fixtures/remote_login.json"),
         "main_logic" => include_str!("fixtures/main_logic.json"),
+        "state_flow" => include_str!("fixtures/state_flow.json"),
         other => panic!("unknown fixture {other}"),
     };
     serde_json::from_str(text).expect("fixture is valid JSON")
@@ -3056,5 +3058,433 @@ fn main_log_about_and_misc_match_js() {
             s(&c["expected"]),
             "flush {c}"
         );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// state_flow / dashboard / node_modal (U9 batch 4)
+// ---------------------------------------------------------------------------
+
+fn state_fx() -> Value {
+    fixture("state_flow")
+}
+
+fn state_view_to_snapshot(view: &Value, direct: &Value) -> Value {
+    let menu_proj = |items: Option<&Vec<Value>>| -> Vec<Value> {
+        items
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|m| json!({ "label": m["label"], "class": m["class"] }))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    let categories: Vec<Value> = view["categories"]
+        .as_array()
+        .map(|cats| {
+            cats.iter()
+                .map(|c| {
+                    let nodes: Vec<Value> = c["nodes"]
+                        .as_array()
+                        .map(|nodes| {
+                            nodes
+                                .iter()
+                                .map(|n| {
+                                    let flag = n["flag"].clone();
+                                    let has_flag = flag.is_string();
+                                    let has_ping = n["has_ping"].as_bool().unwrap_or(false);
+                                    json!({
+                                        "name": n["name"],
+                                        "meta": n["meta"],
+                                        "selected": n["selected"],
+                                        "pinned": n["selected"],
+                                        "flag": if has_flag { flag } else { Value::Null },
+                                        "flag_node_id": if has_flag { n["id"].clone() } else { Value::Null },
+                                        "has_ping": has_ping,
+                                        "ping_id": if has_ping { n["ping_id"].clone() } else { Value::Null },
+                                        "menu": menu_proj(n["menu"].as_array()),
+                                    })
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    let website = if c["website"].is_object() {
+                        c["website"].clone()
+                    } else {
+                        Value::Null
+                    };
+                    let loading_only = c["loading_only"].as_bool().unwrap_or(false);
+                    json!({
+                        "category": c["category"],
+                        "title": format!(
+                            "{} ({})",
+                            c["category"].as_str().unwrap_or(""),
+                            c["count"].as_u64().unwrap_or(0)
+                        ),
+                        "expanded": if loading_only { Value::Null } else { c["expanded"].clone() },
+                        "loading_row": c["fetching"],
+                        "loading_only": loading_only,
+                        "website": website,
+                        "usage": !c["usage"].is_null(),
+                        "menu": menu_proj(c["cat_menu"].as_array()),
+                        "nodes": nodes,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({
+        "direct": {
+            "label": direct["label"],
+            "meta": direct["meta"],
+            "selected": direct["selected"],
+            "pinned": direct["selected"],
+        },
+        "empty": view["empty"],
+        "categories": categories,
+    })
+}
+
+#[test]
+fn state_render_profiles_matches_js() {
+    let f = state_fx();
+    let cases = arr(&f["renderProfiles"]);
+    assert!(cases.len() >= 6);
+    for c in cases {
+        let fetching: Vec<String> = c["fetching"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| s(v).to_string())
+            .collect();
+        let lang = s(&c["lang"]);
+        let active = c["active"].as_str();
+        let view =
+            dashboard::profiles_view(&c["profiles"], active, &fetching, &c["expanded"], lang);
+        let direct = dashboard::direct_node_model(active, lang);
+        let got = state_view_to_snapshot(&view, &direct);
+        assert_eq!(got, c["expected"], "renderProfiles case {}", c["id"]);
+    }
+}
+
+#[test]
+fn state_active_label_and_provider_list_match_js() {
+    let f = state_fx();
+    for c in arr(&f["activeLabel"]) {
+        let active = c["active"].as_str();
+        let got = state_flow::active_node_label(
+            &c["profiles"],
+            &c["adv"],
+            active,
+            &c["ext"],
+            s(&c["lang"]),
+        );
+        assert_eq!(got, s(&c["expected"]), "activeLabel {:?}", c["active"]);
+    }
+    for c in arr(&f["providerNodeList"]) {
+        let got = state_flow::provider_node_list(&c["cat"]);
+        assert_eq!(got, c["expected"], "providerNodeList {}", c["cat"]);
+    }
+}
+
+#[test]
+fn state_import_plans_match_js() {
+    let f = state_fx();
+    for c in arr(&f["importText"]) {
+        let raw = s(&c["raw"]);
+        let plan = state_flow::import_text_plan(raw);
+        let kind = s(&plan["kind"]);
+        let fetch_calls = arr(&c["fetch"]);
+        let append_calls = arr(&c["append"]);
+        let toasts = arr(&c["toasts"]);
+        match kind {
+            "empty" => {
+                assert_eq!(c["ret"].as_f64().unwrap(), 0.0, "ret raw={raw:?}");
+                assert!(fetch_calls.is_empty() && append_calls.is_empty());
+                assert_eq!(toasts.len(), 1);
+                assert_eq!(
+                    s(&toasts[0][0]),
+                    i18n::tr_for("en", "toast_clipboard_empty", &[])
+                );
+                assert_eq!(s(&toasts[0][1]), "error");
+            }
+            "invalid_url" => {
+                assert_eq!(c["ret"].as_f64().unwrap(), 0.0, "ret raw={raw:?}");
+                assert!(fetch_calls.is_empty() && append_calls.is_empty());
+                assert_eq!(toasts.len(), 1);
+                assert_eq!(
+                    s(&toasts[0][0]),
+                    i18n::tr_for("en", "toast_invalid_sub", &[])
+                );
+            }
+            "subscription" => {
+                assert_eq!(c["ret"].as_f64().unwrap(), 0.0, "ret raw={raw:?}");
+                assert_eq!(fetch_calls.len(), 1);
+                assert_eq!(s(&fetch_calls[0][0]), s(&plan["domain"]));
+                assert_eq!(s(&fetch_calls[0][1]), s(&plan["url"]));
+                assert!(append_calls.is_empty() && toasts.is_empty());
+            }
+            "uris" => {
+                assert!(fetch_calls.is_empty() && toasts.is_empty());
+                assert_eq!(append_calls.len(), 1);
+                assert_eq!(s(&append_calls[0]["category"]), "Manual");
+                assert_eq!(append_calls[0]["uris"], plan["uris"]);
+                assert_eq!(
+                    c["ret"].as_f64().unwrap(),
+                    plan["uris"].as_array().unwrap().len() as f64,
+                    "ret raw={raw:?}"
+                );
+            }
+            "no_configs" => {
+                assert_eq!(c["ret"].as_f64().unwrap(), 0.0, "ret raw={raw:?}");
+                assert!(fetch_calls.is_empty() && append_calls.is_empty());
+                assert_eq!(toasts.len(), 1);
+                assert_eq!(
+                    s(&toasts[0][0]),
+                    i18n::tr_for("en", "toast_no_configs_extracted", &[])
+                );
+            }
+            other => panic!("unknown kind {other}"),
+        }
+    }
+    for c in arr(&f["processImport"]) {
+        let input = s(&c["input"]);
+        let trimmed = js_trim(input);
+        let plan = state_flow::process_import_plan(trimmed);
+        let kind = s(&plan["kind"]);
+        let fetch_calls = arr(&c["fetch"]);
+        let append_calls = arr(&c["append"]);
+        let toasts = arr(&c["toasts"]);
+        match kind {
+            "empty" => {
+                assert!(fetch_calls.is_empty() && append_calls.is_empty());
+                assert_eq!(s(&c["inputAfter"]), input);
+                assert_eq!(toasts.len(), 1);
+                assert_eq!(
+                    s(&toasts[0][0]),
+                    i18n::tr_for("en", "toast_empty_import", &[])
+                );
+            }
+            "invalid_url" => {
+                assert!(fetch_calls.is_empty() && append_calls.is_empty());
+                assert_eq!(s(&c["inputAfter"]), input);
+                assert_eq!(toasts.len(), 1);
+                assert_eq!(
+                    s(&toasts[0][0]),
+                    i18n::tr_for("en", "toast_invalid_sub", &[])
+                );
+            }
+            "subscription" => {
+                assert_eq!(fetch_calls.len(), 1);
+                assert_eq!(s(&fetch_calls[0][0]), s(&plan["domain"]));
+                assert_eq!(s(&fetch_calls[0][1]), s(&plan["url"]));
+                assert!(append_calls.is_empty());
+                assert_eq!(s(&c["inputAfter"]), "");
+            }
+            "uris" => {
+                assert!(fetch_calls.is_empty());
+                assert_eq!(append_calls.len(), 1);
+                assert_eq!(s(&append_calls[0]["category"]), "Manual");
+                assert_eq!(append_calls[0]["uris"], plan["uris"]);
+                assert_eq!(s(&c["inputAfter"]), "");
+            }
+            other => panic!("unknown processImport kind {other}"),
+        }
+    }
+}
+
+#[test]
+fn state_advanced_form_matches_js() {
+    let f = state_fx();
+    let cases = arr(&f["advancedForm"]);
+    assert!(cases.len() >= 8);
+    for c in cases {
+        let lang_only = c["isLangOnly"].as_bool().unwrap();
+        let res = state_flow::apply_advanced_settings_form(&c["adv"], &c["form"], lang_only);
+        let exp = &c["expected"];
+        assert_eq!(res.ok, exp["ret"].as_bool().unwrap(), "case {} ok", c["id"]);
+        assert_eq!(
+            to_js_json(&res.adv),
+            s(&exp["advJson"]),
+            "case {} advSettings",
+            c["id"]
+        );
+        if res.ok {
+            assert!(res.error.is_none());
+            let writes = arr(&exp["writes"]);
+            assert_eq!(writes.len(), 1, "case {} writes", c["id"]);
+            assert_eq!(
+                s(&writes[0]["path"]),
+                "/data/adb/magic_v2ray/settings.base64"
+            );
+            let decoded = mv2r_core::util::decode_base64(s(&writes[0]["text"])).unwrap();
+            assert_eq!(
+                decoded,
+                s(&exp["advJson"]),
+                "case {} write content",
+                c["id"]
+            );
+            let toasts = arr(&exp["toasts"]);
+            if lang_only {
+                assert!(toasts.is_empty());
+                assert_eq!(exp["applied"], 0);
+                assert!(arr(&exp["cleaned"]).is_empty());
+            } else {
+                assert_eq!(toasts.len(), 1);
+                assert_eq!(
+                    s(&toasts[0][0]),
+                    i18n::tr_for("en", "toast_settings_saved", &[]),
+                    "case {} toast",
+                    c["id"]
+                );
+                assert_eq!(s(&toasts[0][1]), "success");
+                assert_eq!(exp["applied"], 1);
+                assert_eq!(exp["cleaned"], json!(["tab-settings"]));
+            }
+        } else {
+            let key = res.error.expect("error key");
+            assert!(arr(&exp["writes"]).is_empty());
+            assert_eq!(exp["applied"], 0);
+            assert!(arr(&exp["cleaned"]).is_empty());
+            let toasts = arr(&exp["toasts"]);
+            assert_eq!(toasts.len(), 1);
+            assert_eq!(s(&toasts[0][0]), i18n::tr_for("en", key, &[]));
+            assert_eq!(s(&toasts[0][1]), "error");
+        }
+    }
+}
+
+#[test]
+fn state_resolve_checked_matches_js() {
+    let f = state_fx();
+    let default_adv = &f["defaultAdv"];
+    let ctx = ConvertContext {
+        hosts_file: Some(String::new()),
+        ..ConvertContext::default()
+    };
+    let cases = arr(&f["resolveChecked"]);
+    assert!(cases.len() >= 5);
+    for c in cases {
+        let uri = s(&c["uri"]);
+        let got = state_flow::resolve_xray_config_checked(
+            default_adv,
+            &json!({}),
+            uri,
+            false,
+            None,
+            &ctx,
+            "en",
+        );
+        let exp = &c["expected"];
+        match got {
+            Ok(cfg) => {
+                assert_eq!(exp["ok"], true, "uri {uri:?}");
+                assert_eq!(cfg, s(&exp["config"]), "config uri {uri:?}");
+            }
+            Err(err) => {
+                assert_eq!(exp["ok"], false, "uri {uri:?}");
+                assert_eq!(err, s(&exp["error"]), "error uri {uri:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn state_populate_edit_matches_js() {
+    let f = state_fx();
+    let cases = arr(&f["populateEdit"]);
+    assert!(cases.len() >= 10);
+    for c in cases {
+        let protocol = s(&c["protocol"]);
+        let is_new = c["isNew"].as_bool().unwrap();
+        let details = node_modal::edit_modal_details(&c["node"], is_new);
+        let plan = node_modal::populate_fields(&details, protocol, &c["options"]);
+        let mut fields: Map<String, Value> = Map::new();
+        for id in c["expected"]["fields"].as_object().unwrap().keys() {
+            fields.insert(
+                id.clone(),
+                json!({"value": "", "checked": false, "display": ""}),
+            );
+        }
+        let set_val = |fields: &mut Map<String, Value>, id: &str, v: &str| {
+            if let Some(e) = fields.get_mut(id) {
+                e["value"] = json!(v);
+            }
+        };
+        let set_disp = |fields: &mut Map<String, Value>, id: &str, v: &str| {
+            if let Some(e) = fields.get_mut(id) {
+                e["display"] = json!(v);
+            }
+        };
+        for (id, v) in plan["values"].as_object().unwrap() {
+            if let Some(sv) = v.as_str() {
+                set_val(&mut fields, id, sv);
+            }
+        }
+        for (id, v) in plan["selects"].as_object().unwrap() {
+            if let Some(sv) = v.as_str() {
+                set_val(&mut fields, id, sv);
+            }
+        }
+        for (id, v) in plan["checks"].as_object().unwrap() {
+            if let Some(e) = fields.get_mut(id) {
+                e["checked"] = json!(v.as_bool().unwrap_or(false));
+            }
+        }
+        for (id, v) in plan["displays"].as_object().unwrap() {
+            if let Some(sv) = v.as_str() {
+                set_disp(&mut fields, id, sv);
+            }
+        }
+        let net = plan["values"]["edit-network"].as_str().unwrap_or("");
+        let sec = plan["values"]["edit-security"].as_str().unwrap_or("");
+        let tcp = plan["values"]["edit-header-type"].as_str().unwrap_or("");
+        let vis = node_modal::edit_visibility(net, sec, Some(protocol), tcp);
+        for (id, v) in vis.as_object().unwrap() {
+            if let Some(sv) = v.as_str() {
+                set_disp(&mut fields, id, sv);
+            }
+        }
+        let obfs = plan["values"]["edit-hy2-obfs-type"]
+            .as_str()
+            .unwrap_or("none");
+        let hy2 = node_modal::hy2_obfs_visibility(obfs);
+        for (id, v) in hy2.as_object().unwrap() {
+            if let Some(sv) = v.as_str() {
+                set_disp(&mut fields, id, sv);
+            }
+        }
+        for (id, exp_f) in c["expected"]["fields"].as_object().unwrap() {
+            let got_f = fields
+                .get(id)
+                .unwrap_or_else(|| panic!("missing field {id}"));
+            assert_eq!(got_f, exp_f, "populateEdit {} field {id}", c["id"]);
+        }
+        let title = if is_new {
+            Some("modal_edit_title")
+        } else {
+            None
+        };
+        assert_eq!(
+            c["expected"]["titleI18n"].as_str(),
+            title,
+            "populateEdit {} title",
+            c["id"]
+        );
+    }
+}
+
+#[test]
+fn node_modal_collect_edit_form_matches_js() {
+    let f = main_fx();
+    let cases = arr(&f["editCollect"]);
+    assert!(cases.len() >= 10);
+    for c in cases {
+        let d = node_modal::collect_edit_form_data(&c["inputs"], c["protocol"].as_str());
+        let exp = c["expected"].as_object().unwrap();
+        for (k, v) in exp {
+            assert_eq!(d.get(k), Some(v), "editCollect {} key {}", c["id"], k);
+        }
     }
 }

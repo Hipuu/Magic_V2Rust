@@ -244,7 +244,7 @@ pub fn clear_all_hosts_js() {
 }
 
 #[cfg(target_arch = "wasm32")]
-mod web {
+pub(crate) mod web {
     use super::*;
     use crate::dom;
     use crate::main_logic::{

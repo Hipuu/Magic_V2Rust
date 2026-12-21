@@ -15,6 +15,7 @@
 //! Non-wasm builds (`cargo test -p mv2r-webui` on the host) compile against
 //! inert JS shims so the pure conversion helpers can be unit-tested; the
 //! JS-bound entry points are only functional on `wasm32`.
+#![recursion_limit = "512"]
 
 use mv2r_core::context::ConvertContext;
 use mv2r_core::hosts::{
@@ -29,8 +30,12 @@ use mv2r_core::util::{
 use serde_json::{json, Map, Value};
 use wasm_bindgen::prelude::*;
 
+/// wasm32-only bridge to the page state owned by still-JS `vars.js`/`main.js`.
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod app_state;
 pub mod appsettings;
 pub mod backnav;
+pub mod dashboard;
 /// wasm32-only browser helpers used by the DOM glue of ported JS modules.
 #[cfg(target_arch = "wasm32")]
 mod dom;
@@ -46,12 +51,14 @@ pub mod logtab;
 pub mod main_logic;
 pub mod main_shell;
 pub mod native_shim;
+pub mod node_modal;
 pub mod paths;
 pub mod remote_login;
 pub mod remote_override;
 pub mod remote_shim;
 pub mod remotewebui;
 pub mod settingsio;
+pub mod state_flow;
 pub mod theme;
 pub mod updatecheck;
 
@@ -76,6 +83,7 @@ pub fn webui_init() {
         settingsio::init();
         appsettings::init();
         main_shell::init();
+        state_flow::init();
         geoassets::init();
         external::init();
         backnav::init_back_nav();

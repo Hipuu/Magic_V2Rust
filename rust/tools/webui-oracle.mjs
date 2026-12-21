@@ -3211,6 +3211,583 @@ function buildMainLogicFixtures() {
   writeFixture('main_logic.json', fx);
 }
 
+// ---------------------------------------------------------------------------
+// 15. state_flow / dashboard / node_modal (U9 batch 4) — full-page fake DOM
+// ---------------------------------------------------------------------------
+function makeRichEl(tag, doc) {
+  const el = {
+    tagName: String(tag || 'div').toUpperCase(),
+    _classes: new Set(),
+    _text: '',
+    _html: '',
+    children: [],
+    parentNode: null,
+    style: { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; } },
+    dataset: {},
+    attrs: {},
+    _listeners: {},
+    value: '',
+    checked: false,
+    disabled: false,
+    hidden: false,
+    title: '',
+    type: '',
+    src: '',
+    alt: '',
+    id: '',
+    focused: false,
+    selected: false,
+    scrollTop: 0,
+    clientHeight: 600,
+    scrollHeight: 600,
+    get className() { return [...this._classes].join(' '); },
+    set className(v) { this._classes = new Set(String(v || '').split(/\s+/).filter(Boolean)); },
+    classList: {
+      add(c) { el._classes.add(c); },
+      remove(c) { el._classes.delete(c); },
+      toggle(c, on) { if (on === undefined) { el._classes.has(c) ? el._classes.delete(c) : el._classes.add(c); } else if (on) el._classes.add(c); else el._classes.delete(c); },
+      contains(c) { return el._classes.has(c); },
+    },
+    get textContent() {
+      if (this.children.length) return this.children.map((c) => c.textContent).join('');
+      return this._text;
+    },
+    set textContent(v) {
+      this.children = [];
+      this._text = (v === null || v === undefined) ? '' : String(v);
+    },
+    get innerHTML() { return this._html; },
+    set innerHTML(v) { this.children = []; this._text = ''; this._html = String(v); },
+    get nextElementSibling() {
+      if (!this.parentNode) return null;
+      const i = this.parentNode.children.indexOf(this);
+      return this.parentNode.children[i + 1] || null;
+    },
+    get firstElementChild() { return this.children[0] || null; },
+    get options() { return this.children.filter((c) => c.tagName === 'OPTION'); },
+    appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+    append(...cs) { for (const c of cs) { c.parentNode = this; this.children.push(c); } },
+    removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) { this.children.splice(i, 1); c.parentNode = null; } return c; },
+    replaceChild(n, o) { const i = this.children.indexOf(o); if (i >= 0) { n.parentNode = this; this.children[i] = n; o.parentNode = null; } return o; },
+    insertBefore(n, ref) { const i = this.children.indexOf(ref); if (i < 0) return this.appendChild(n); n.parentNode = this; this.children.splice(i, 0, n); return n; },
+    addEventListener(ev, fn, opts) { (this._listeners[ev] = this._listeners[ev] || []).push({ fn, once: !!(opts && opts.once) }); },
+    removeEventListener(ev, fn) { this._listeners[ev] = (this._listeners[ev] || []).filter((l) => l.fn !== fn); },
+    setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'id') this.id = String(v); },
+    removeAttribute(k) { delete this.attrs[k]; },
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    focus() { this.focused = true; },
+    select() { this.selected = true; },
+    scrollIntoView() {},
+    click() {
+      const ls = (this._listeners.click || []).slice();
+      for (const l of ls) {
+        l.fn.call(this, { preventDefault() {}, stopPropagation() {}, currentTarget: this, target: this });
+        if (l.once) this.removeEventListener('click', l.fn);
+      }
+    },
+    matches(sel) {
+      if (sel.startsWith('.')) return this._classes.has(sel.slice(1));
+      if (sel.startsWith('#')) return this.id === sel.slice(1);
+      const m = sel.match(/^([a-z]+)?(?:\.([A-Za-z0-9_-]+))?(?:\[([a-z-]+)="([^"]*)"\])?$/i);
+      if (!m) return false;
+      if (m[1] && this.tagName !== m[1].toUpperCase()) return false;
+      if (m[2] && !this._classes.has(m[2])) return false;
+      if (m[3]) {
+        const val = m[3] === 'value' ? this.value : (m[3] in this.attrs ? this.attrs[m[3]] : this[m[3]]);
+        if (String(val) !== m[4]) return false;
+      }
+      return true;
+    },
+    closest(sel) { let p = this; while (p) { if (p.matches(sel)) return p; p = p.parentNode; } return null; },
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (node) => { for (const c of node.children) { if (c.matches(sel)) out.push(c); walk(c); } };
+      walk(this);
+      return out;
+    },
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+  };
+  return el;
+}
+
+function makeRichDom() {
+  const doc = {
+    readyState: 'complete',
+    hidden: false,
+    _els: {},
+    documentElement: null,
+    body: null,
+    addEventListener() {},
+    createElement(tag) { return makeRichEl(tag, doc); },
+    createTextNode(t) { return { textContent: String(t) }; },
+    getElementById(id) {
+      if (!doc._els[id]) { const e = makeRichEl('div', doc); e.id = id; doc._els[id] = e; }
+      return doc._els[id];
+    },
+    reset() { doc._els = {}; },
+    querySelector(sel) {
+      const m = String(sel).match(/^#([A-Za-z0-9_-]+)$/);
+      if (m) return doc.getElementById(m[1]);
+      return null;
+    },
+    querySelectorAll() { return []; },
+  };
+  doc.documentElement = makeRichEl('html', doc);
+  doc.body = makeRichEl('body', doc);
+  doc.documentElement.appendChild(doc.body);
+  return doc;
+}
+
+function makeFullPageCtx() {
+  const dom = makeRichDom();
+  const ctx = {
+    console: { ...console, warn() {}, error() {}, log() {} },
+    JSON, Math, RegExp, Object, Array, String, Number, Boolean, Error, TypeError, RangeError,
+    Map, Set, Promise, Symbol, WeakMap, WeakSet, Reflect, Proxy, Intl,
+    parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent, escape, unescape,
+    document: dom,
+    navigator: { userAgent: 'node-oracle', language: 'en', languages: ['en'] },
+    localStorage: { _d: {}, getItem(k) { return Object.prototype.hasOwnProperty.call(this._d, k) ? this._d[k] : null; }, setItem(k, v) { this._d[k] = String(v); }, removeItem(k) { delete this._d[k]; } },
+    setTimeout, clearTimeout, setInterval, clearInterval,
+    atob: (s) => browserAtob(s),
+    btoa: (s) => browserBtoa(s),
+    URL, URLSearchParams, TextEncoder, TextDecoder,
+    addEventListener() {}, removeEventListener() {},
+    ksu: { exec(_cmd, _o, cb) { const f = ctx[cb]; if (f) f(0, '', ''); }, mode: () => 'root', storeProviderNodes() {} },
+    __execs: [],
+  };
+  ctx.window = ctx; ctx.globalThis = ctx; ctx.self = ctx;
+  vm.createContext(ctx);
+  for (const f of ['helper.js', 'i18n.js', 'vars.js', 'main.js']) {
+    vm.runInContext(read(f), ctx, { filename: f });
+  }
+  ctx.__defaultAdv = JSON.parse(vm.runInContext('JSON.stringify(advSettings)', ctx));
+  // Replacements for page services / still-external modules:
+  ctx.__writes = []; ctx.__toasts = []; ctx.__applied = []; ctx.__cleaned = [];
+  ctx.__fetchCalls = []; ctx.__appendCalls = []; ctx.__confirmResult = true;
+  ctx.writeFileB64 = (p, c, cb) => { ctx.__writes.push({ path: p, text: String(c) }); if (cb) cb('', '', 0); };
+  ctx.execShell = (cmd, cb) => { ctx.__execs.push(cmd); if (cb) cb('', '', 0); };
+  ctx.execShellAsync = (cmd) => { ctx.__execs.push(cmd); return Promise.resolve(''); };
+  ctx.showToast = (m, k) => { ctx.__toasts.push([m, k]); };
+  ctx.showConfirm = () => Promise.resolve(ctx.__confirmResult);
+  ctx.markTabClean = (id) => { ctx.__cleaned.push(id); };
+  ctx.applyActiveConfig = (o) => { ctx.__applied.push(true); };
+  ctx.persistRoutingRules = () => {};
+  ctx.autoFetchFlags = (c) => { ctx.__autoFlags = (ctx.__autoFlags || []).concat([c]); };
+  ctx.extState = () => ctx.__ext || { active: false };
+  ctx.extRefreshBase = () => {};
+  ctx.fetchSubscription = (c, u, r) => { ctx.__fetchCalls.push([c, u, r]); };
+  ctx.parseAndAppendNodes = (c, u, url, r, s) => { ctx.__appendCalls.push({ category: c, uris: u, url: url === undefined ? null : url, isReload: !!r, silent: !!s }); return true; };
+  ctx.openProviderSite = () => {};
+  ctx.pinProviderShortcut = () => {};
+  ctx.runCategoryTest = () => {};
+  ctx.runNodeTest = () => {};
+  ctx.runCategoryFlags = () => {};
+  ctx.runNodeFlag = () => {};
+  ctx.openMoveNodeModal = () => {};
+  ctx.openPolicyGroupModal = () => {};
+  return { ctx, dom };
+}
+
+function setPageState(ctx, { profiles, adv, active, expanded, lang }) {
+  if (profiles !== undefined) { ctx.__profiles = JSON.stringify(profiles); vm.runInContext('profiles = JSON.parse(__profiles);', ctx); }
+  if (adv !== undefined) { ctx.__adv = JSON.stringify(adv); vm.runInContext('advSettings = JSON.parse(__adv);', ctx); }
+  if (active !== undefined) { ctx.__active = JSON.stringify(active); vm.runInContext('activeConfig = JSON.parse(__active);', ctx); }
+  if (expanded !== undefined) { ctx.__expanded = JSON.stringify(expanded); vm.runInContext('categoryExpandedState = JSON.parse(__expanded);', ctx); }
+  if (lang !== undefined) { ctx.__lang = lang; vm.runInContext('currentLang = __lang;', ctx); }
+}
+
+function snapText(el) { return el ? el.textContent : ''; }
+function snapButtons(dropdown) {
+  if (!dropdown) return [];
+  return dropdown.children.filter((c) => c.tagName === 'BUTTON').map((b) => ({ label: b.textContent, class: b.className }));
+}
+
+function snapshotProfilesDom(dom) {
+  const container = dom.getElementById('profiles-container');
+  const kids = container.children;
+  const isClass = (el, c) => el && el.classList && el.classList.contains(c);
+  const directEl = kids.find((c) => isClass(c, 'builtin-node')) || null;
+  const direct = directEl ? {
+    label: snapText(directEl.querySelector('.config-name')),
+    meta: snapText(directEl.querySelector('.config-meta')),
+    selected: isClass(directEl, 'selected'),
+    pinned: directEl.children.some((c) => isClass(c, 'node-actions-container') && c.children.some((s) => s.tagName === 'SPAN' && s.textContent === '📌')),
+  } : null;
+  const emptyP = kids.find((c) => c.tagName === 'P') || null;
+  const cats = kids.filter((c) => isClass(c, 'category-group')).map((g) => {
+    const header = g.children.find((c) => isClass(c, 'category-header')) || null;
+    const titleEl = header ? header.querySelector('strong') : null;
+    const menuWrap = header ? header.children.find((c) => isClass(c, 'category-menu-container')) || null : null;
+    const dropdown = menuWrap ? menuWrap.children.find((c) => isClass(c, 'category-dropdown-menu')) || null : null;
+    const loadingEl = g.children.find((c) => isClass(c, 'category-loading')) || null;
+    const usageEl = g.children.find((c) => isClass(c, 'sub-usage-row')) || null;
+    const img = header ? header.querySelector('img') : null;
+    const small = header ? header.querySelector('small') : null;
+    const hasWebsite = !!(header && header.children[0] && header.children[0].tagName === 'DIV');
+    const loadingOnly = !menuWrap;
+    const listNode = g.children.find((c) => isClass(c, 'nodes-list')) || null;
+    const nodes = listNode ? listNode.children.filter((c) => isClass(c, 'config-item')).map((item) => {
+      const flagImg = item.children.find((c) => c.tagName === 'IMG' && isClass(c, 'node-flag')) || null;
+      const info = item.children.find((c) => isClass(c, 'config-info')) || null;
+      const actions = item.children.find((c) => isClass(c, 'node-actions-container')) || null;
+      const menuC = actions ? actions.children.find((c) => isClass(c, 'node-menu-container')) || null : null;
+      const nDropdown = menuC ? menuC.children.find((c) => isClass(c, 'node-dropdown-menu')) || null : null;
+      const pingSpan = menuC ? menuC.children.find((c) => c.tagName === 'SPAN' && isClass(c, 'ping-info')) || null : null;
+      return {
+        name: snapText(info && info.querySelector('.config-name')),
+        meta: snapText(info && info.querySelector('.config-meta')),
+        selected: isClass(item, 'selected'),
+        pinned: !!actions && actions.children.slice(0, -1).some((s) => s.tagName === 'SPAN' && s.textContent === '📌'),
+        flag: flagImg ? flagImg.src : null,
+        flag_node_id: flagImg && flagImg.dataset && flagImg.dataset.nodeId !== undefined ? flagImg.dataset.nodeId : null,
+        has_ping: !!pingSpan,
+        ping_id: pingSpan ? (pingSpan.id || null) : null,
+        menu: snapButtons(nDropdown),
+      };
+    }) : [];
+    return {
+      category: g.dataset.category,
+      title: snapText(titleEl),
+      expanded: listNode ? (listNode.style.display === 'block') : null,
+      loading_row: !!loadingEl,
+      loading_only: loadingOnly,
+      website: hasWebsite ? { icon: img ? img.src : null, site_title: small ? small.textContent : null } : null,
+      usage: !!usageEl,
+      menu: snapButtons(dropdown),
+      nodes,
+    };
+  });
+  return { direct, empty: !!emptyP, categories: cats };
+}
+
+async function buildStateFlowFixtures() {
+  const fx = {};
+  {
+    const { ctx, dom } = makeFullPageCtx();
+
+    // ---- A. renderProfiles DOM snapshots ---------------------------------
+    const renderCases = [
+      { id: 'empty', profiles: {}, adv: {}, active: null, expanded: {}, fetching: [], lang: 'en' },
+      {
+        id: 'manual-basic', adv: {}, active: 'Manual:n1', expanded: { Manual: true }, fetching: [], lang: 'en',
+        profiles: {
+          Manual: { url: null, nodes: [
+            { id: 'n1', name: 'HK 1', protocol: 'vless', address: 'a.example.com', port: 443, uuid: 'u', security: 'tls', rawUri: 'vless://u@a.example.com:443?security=tls#HK', loc: 'hk' },
+            { id: 'n2', name: 'SG 2', protocol: 'trojan', address: '2001:db8::1', port: '8443', uuid: 'p', security: 'tls', rawUri: 'trojan://p@b:8443', loc: '' },
+          ] },
+          Unused: { url: null, nodes: [] },
+          CustomEmpty: { url: null, nodes: [], custom: true },
+        },
+      },
+      {
+        id: 'collapsed-vi', adv: {}, active: 'Sub:1', expanded: {}, fetching: [], lang: 'vi',
+        profiles: {
+          Sub: { url: 'https://sub.example.com/x', nodes: [
+            { id: '1', name: 'Node One', protocol: 'vmess', address: 'v.example.com', port: 443, rawUri: 'vmess://abc#One', loc: 'US' },
+          ] },
+          Manual: { url: null, nodes: [
+            { id: 'c1', name: 'Chain A → B', protocol: 'chain', address: 'exit.example.com', port: 443, rawUri: 'chain://localhost/?hopList=' + encodeURIComponent(JSON.stringify(['vless://u@a:443', 'trojan://p@b:443'])), loc: 'jp' },
+          ] },
+        },
+      },
+      {
+        id: 'provider-usage-routing', adv: {}, active: null, expanded: { Shop: true, Grouped: true }, fetching: [], lang: 'en',
+        profiles: {
+          Shop: {
+            url: 'https://provider.example.com/sub', custom: true, website: 'https://provider.example.com/',
+            siteTitle: 'Shop Site', icon: 'data:image/png;base64,iVBORw0KGgo=', usage: { up: 1024, down: 2048, total: 1000000, expire: 0 },
+            nodes: [
+              { id: 's1', name: 'Shop 1', protocol: 'vless', address: 's.example.com', port: 443, loc: 'de', rawUri: 'vless://u@s:443#S' },
+            ],
+          },
+          Grouped: { url: null, custom: true, icon: 'data:text/html;base64,AAAA', nodes: [
+            { id: 'g1', name: 'Auto Group', protocol: 'policygroup', address: '', port: '', rawUri: 'pgroup://g1', pg: { type: 'leastPing', source: 'Shop', filter: '^Shop' } },
+            { id: 'p1', name: 'Plain', protocol: 'trojan', address: 'p.example.com', port: 443, rawUri: 'trojan://p@p:443#P', loc: 'fr' },
+          ] },
+        },
+      },
+      {
+        id: 'fetching', adv: {}, active: 'Manual:n1', expanded: { Manual: true }, fetching: ['Manual', 'BrandNew'], lang: 'zh', 
+        profiles: {
+          Manual: { url: null, nodes: [
+            { id: 'n1', name: '保持', protocol: 'vless', address: 'a.example.com', port: 443, rawUri: 'vless://u@a:443#K', loc: 'hk' },
+          ] },
+        },
+      },
+      {
+        id: 'numeric-keys', adv: {}, active: 'Manual:x', expanded: { '2': true, Manual: true }, fetching: [], lang: 'en',
+        profiles: {
+          Manual: { url: null, nodes: [ { id: 'x', name: 'X', protocol: 'trojan', address: 'x.com', port: 443, security: 'tls', rawUri: 'trojan://p@x:443' } ] },
+          '10': { url: null, custom: true, nodes: [] },
+          '2': { url: null, nodes: [ { id: 'y', name: 'Y', protocol: 'trojan', address: 'y.com', port: 443, security: 'tls', rawUri: 'trojan://p@y:443' } ] },
+        },
+      },
+    ];
+    fx.renderProfiles = [];
+    for (const c of renderCases) {
+      dom.reset();
+      setPageState(ctx, c);
+      vm.runInContext('_subFetching.clear();', ctx);
+      for (const f of c.fetching) vm.runInContext(`_subFetching.add(${JSON.stringify(f)});`, ctx);
+      vm.runInContext('renderProfiles();', ctx);
+      fx.renderProfiles.push({ ...c, expected: snapshotProfilesDom(dom) });
+    }
+
+    // ---- B. getActiveNodeLabel -------------------------------------------
+    const labelCases = [
+      { adv: {}, active: null, profiles: {}, ext: { active: true, name: 'Ext Node' }, lang: 'en' },
+      { adv: {}, active: null, profiles: {}, ext: { active: true, name: '', callerLabel: 'Caller' }, lang: 'vi' },
+      { adv: {}, active: null, profiles: {}, ext: { active: true }, lang: 'zh' },
+      { adv: { proMode: true }, active: 'Manual:n1', profiles: { Manual: { nodes: [{ id: 'n1', name: 'N' }] } }, ext: { active: false }, lang: 'en' },
+      { adv: {}, active: null, profiles: {}, ext: { active: false }, lang: 'en' },
+      { adv: {}, active: 'Manual:n1', profiles: { Manual: { nodes: [{ id: 'n1', name: 'HK 1', address: 'a' }] } }, ext: { active: false }, lang: 'en' },
+      { adv: {}, active: 'Manual:n2', profiles: { Manual: { nodes: [{ id: 'n2', name: '', address: 'a.example.com' }] } }, ext: { active: false }, lang: 'en' },
+      { adv: {}, active: 'Manual:n3', profiles: { Manual: { nodes: [{ id: 'n3', name: '', address: '' }] } }, ext: { active: false }, lang: 'en' },
+      { adv: {}, active: 'Manual:n1:extra', profiles: { Manual: { nodes: [{ id: 'n1', name: 'SliceQuirk' }] } }, ext: { active: false }, lang: 'en' },
+      { adv: {}, active: 'NoColon', profiles: { Manual: { nodes: [{ id: 'NoColon', name: 'X' }] } }, ext: { active: false }, lang: 'en' },
+      { adv: {}, active: 'Manual:missing', profiles: {}, ext: { active: false }, lang: 'en' },
+    ];
+    fx.activeLabel = labelCases.map((c) => {
+      setPageState(ctx, c);
+      ctx.__ext = c.ext;
+      return { ...c, expected: vm.runInContext('getActiveNodeLabel()', ctx) };
+    });
+    ctx.__ext = { active: false };
+
+    // ---- C. _providerNodeList --------------------------------------------
+    fx.providerNodeList = [
+      { nodes: [] },
+      { nodes: [
+        { id: 'n1', name: 'HK 1', protocol: 'vless', address: 'a.com', port: 443 },
+        { id: 'n2', address: 'b.com', port: '', protocol: '' },
+        { id: 'n3', name: '', address: 'c.com', port: 8443, protocol: 'trojan' },
+        { id: 'g1', rawUri: 'pgroup://g1', pg: { type: 'random' }, name: 'Group', protocol: 'policygroup' },
+      ] },
+    ].map((cat) => ({ cat, expected: vm.runInContext('(c) => _providerNodeList(c)', ctx)(cat) }));
+
+    // ---- D. importFromText / processImport traces ------------------------
+    const importCases = [
+      '', '   \n ', 'https://sub.example.com/api?token=1', 'HTTPS://SUB.EXAMPLE.COM/x',
+      'https://[::1', 'not a node', 'plain text',
+      'vless://u@a.com:443#A\ntrojan://p@b.com:443#B',
+      'vmess://eyJ2IjoiMiJ9 extra text',
+    ];
+    fx.importText = importCases.map((raw) => {
+      ctx.__fetchCalls = []; ctx.__appendCalls = []; ctx.__toasts = [];
+      const ret = vm.runInContext('(r) => importFromText(r)', ctx)(raw);
+      return { raw, ret, fetch: cloneJson(ctx.__fetchCalls), append: cloneJson(ctx.__appendCalls), toasts: cloneJson(ctx.__toasts) };
+    });
+    const processCases = ['', '  ', 'https://sub.example.com/feed', 'ftp://x/y', 'https://[::1', 'vless://u@a.com:443#A', 'nothing here'];
+    fx.processImport = processCases.map((input) => {
+      dom.reset();
+      const el = dom.getElementById('import-input'); el.value = input;
+      ctx.__fetchCalls = []; ctx.__appendCalls = []; ctx.__toasts = [];
+      vm.runInContext('processImport();', ctx);
+      return {
+        input, fetch: cloneJson(ctx.__fetchCalls), append: cloneJson(ctx.__appendCalls),
+        toasts: cloneJson(ctx.__toasts), inputAfter: el.value,
+      };
+    });
+
+    // ---- E. saveAdvancedSettingsForm -------------------------------------
+    const CHECK_IDS = ['set-exposesocks', 'set-exposesocks-auth', 'set-sniffing', 'set-routeonly',
+      'set-dnsviaproxy', 'set-hijackdns', 'set-dns-disablecache', 'set-dns-servestale',
+      'set-dns-disablefallback', 'set-dns-disablefallbackifmatch', 'set-dns-parallel',
+      'set-dns-systemhosts', 'set-dns-sysresolve', 'set-localdns', 'set-fakedns-local',
+      'set-mux', 'set-fragment'];
+    const VALUE_IDS = ['set-exposesocks-port', 'set-exposesocks-user', 'set-exposesocks-pass',
+      'set-loglevel', 'set-query-strategy', 'set-dns-servettl', 'set-mux-connections',
+      'set-fragment-packets', 'set-fragment-length', 'set-fragment-interval', 'set-mtu'];
+    const advCases = [
+      { id: 'defaults', adv: cloneJson(ctx.__defaultAdv), isLangOnly: false, inputs: {} },
+      {
+        id: 'full', adv: { ...cloneJson(ctx.__defaultAdv), preferIpv6: true, vpnDns: '1.1.1.1' }, isLangOnly: false,
+        inputs: {
+          'set-loglevel': 'debug', 'set-sniffing': true, 'set-routeonly': true,
+          'set-query-strategy': 'UseIPv6', 'set-dnsviaproxy': false, 'set-hijackdns': true,
+          'set-dns-disablecache': true, 'set-dns-servestale': true, 'set-dns-servettl': '300',
+          'set-dns-disablefallback': true, 'set-dns-disablefallbackifmatch': true,
+          'set-dns-parallel': true, 'set-dns-systemhosts': true, 'set-dns-sysresolve': false,
+          'set-localdns': true, 'set-fakedns-local': true, 'set-mux': true, 'set-mux-connections': '12',
+          'set-fragment': true, 'set-fragment-packets': '1-3', 'set-fragment-length': '100-200',
+          'set-fragment-interval': '20-30', 'set-mtu': '1400',
+          'set-exposesocks': true, 'set-exposesocks-port': ' 10809 ', 'set-exposesocks-auth': true,
+          'set-exposesocks-user': ' user ', 'set-exposesocks-pass': 'pw',
+        },
+      },
+      {
+        id: 'numeric-edge', adv: { loglevel: 'warn' }, isLangOnly: false,
+        inputs: {
+          'set-query-strategy': 'Bogus', 'set-dns-servettl': '-5', 'set-mux-connections': '0x10',
+          'set-mtu': '1279', 'set-fragment-length': '', 'set-fragment-interval': '', 'set-fragment-packets': '',
+          'set-exposesocks': false, 'set-exposesocks-port': '1050abc',
+        },
+      },
+      {
+        id: 'bad-port', adv: cloneJson(ctx.__defaultAdv), isLangOnly: false,
+        inputs: { 'set-exposesocks': true, 'set-exposesocks-port': '80' },
+      },
+      {
+        id: 'bad-port-nan', adv: cloneJson(ctx.__defaultAdv), isLangOnly: false,
+        inputs: { 'set-exposesocks': true, 'set-exposesocks-port': '12x' },
+      },
+      {
+        id: 'auth-empty', adv: cloneJson(ctx.__defaultAdv), isLangOnly: false,
+        inputs: { 'set-exposesocks': true, 'set-exposesocks-port': '10808', 'set-exposesocks-auth': true, 'set-exposesocks-user': 'u', 'set-exposesocks-pass': '   ' },
+      },
+      {
+        id: 'lang-only', adv: { ...cloneJson(ctx.__defaultAdv), lang: 'vi', loglevel: 'warning' }, isLangOnly: true,
+        inputs: { 'set-loglevel': 'debug', 'set-exposesocks': true, 'set-exposesocks-port': 'bad' },
+      },
+      {
+        id: 'mtu-parse', adv: {}, isLangOnly: false,
+        inputs: { 'set-mtu': ' 2560 ', 'set-mux-connections': 'abc', 'set-dns-servettl': ' 42 ', 'set-query-strategy': 'UseSystem' },
+      },
+    ];
+    fx.advancedForm = [];
+    for (const c of advCases) {
+      dom.reset();
+      setPageState(ctx, { adv: c.adv, lang: 'en' });
+      // build the fake form
+      for (const id of CHECK_IDS) {
+        const el = dom.getElementById(id);
+        el.tagName = 'INPUT'; el.type = 'checkbox';
+        el.checked = !!c.inputs[id]; el.value = 'on';
+      }
+      for (const id of VALUE_IDS) {
+        const el = dom.getElementById(id);
+        el.value = Object.prototype.hasOwnProperty.call(c.inputs, id) ? String(c.inputs[id]) : '';
+      }
+      // snapshot the form the same way the Rust DOM collector does
+      const form = {};
+      for (const id of CHECK_IDS) { const el = dom.getElementById(id); form[id] = { value: String(el.value), checked: !!el.checked }; }
+      for (const id of VALUE_IDS) { const el = dom.getElementById(id); form[id] = { value: String(el.value), checked: !!el.checked }; }
+      ctx.__writes = []; ctx.__toasts = []; ctx.__applied = []; ctx.__cleaned = [];
+      const ret = vm.runInContext(`saveAdvancedSettingsForm(${c.isLangOnly ? 'true' : 'false'})`, ctx);
+      fx.advancedForm.push({
+        id: c.id, adv: c.adv, isLangOnly: c.isLangOnly, form,
+        expected: {
+          ret,
+          advJson: vm.runInContext('JSON.stringify(advSettings)', ctx),
+          writes: cloneJson(ctx.__writes),
+          toasts: cloneJson(ctx.__toasts),
+          applied: ctx.__applied.length,
+          cleaned: cloneJson(ctx.__cleaned),
+        },
+      });
+    }
+
+    // ---- F. resolveXrayConfigChecked (real config generation) ------------
+    const xrayUris = [
+      'vless://11111111-2222-3333-4444-555555555555@example.com:443?encryption=none&security=tls&type=tcp&sni=example.com#T',
+      'trojan://pass@t.example.com:443?security=tls&type=ws&host=cdn.example.com&path=%2Fws#W',
+      'freedom://direct',
+      'not-a-uri',
+      '',
+      'pgroup://missing',
+    ];
+    fx.resolveChecked = xrayUris.map((uri) => {
+      setPageState(ctx, { adv: cloneJson(ctx.__defaultAdv), profiles: {}, lang: 'en' });
+      const res = vm.runInContext('(u) => resolveXrayConfigChecked(u)', ctx)(uri);
+      return { uri, expected: cloneJson(res) };
+    });
+    fx.defaultAdv = cloneJson(ctx.__defaultAdv);
+
+    // ---- G. _populateEditModal field snapshots ---------------------------
+    const seedSelect = (id, values) => {
+      const sel = dom.getElementById(id);
+      sel.tagName = 'SELECT';
+      sel.children = [];
+      for (const v of values) {
+        const o = dom.createElement('option');
+        o.value = v; o.textContent = v;
+        sel.appendChild(o);
+      }
+    };
+    const ns = (b64) => Buffer.from(b64, 'base64').toString();
+    const vmessObj = { v: '2', ps: 'VM', add: '1.2.3.4', port: '80', id: '11111111-2222-3333-4444-555555555555', aid: '0', scy: 'auto', net: 'tcp', type: 'http', host: 'h.example.com', path: '/p', tls: '' };
+    const vmessUri = 'vmess://' + Buffer.from(JSON.stringify(vmessObj), 'utf8').toString('base64');
+    const editNodes = [
+      { id: 'e1', name: 'vless-reality', protocol: 'vless', rawUri: 'vless://11111111-2222-3333-4444-555555555555@example.com:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.example.com&fp=chrome&pbk=abc&sid=12&spx=%2F&type=grpc&serviceName=svc&mode=gun#R' },
+      { id: 'e2', name: 'vmess-tcp', protocol: 'vmess', rawUri: vmessUri },
+      { id: 'e3', name: 'trojan-ws', protocol: 'trojan', rawUri: 'trojan://pass@t.example.com:443?security=tls&type=ws&host=cdn.example.com&path=%2Fws&sni=t.example.com&alpn=h2,http%2F1.1#T' },
+      { id: 'e4', name: 'ss', protocol: 'shadowsocks', rawUri: 'ss://YWVzLTI1Ni1nY206cGFzcw==@s.example.com:8388#SS' },
+      { id: 'e5', name: 'hy2-gecko', protocol: 'hysteria2', rawUri: 'hysteria2://auth@hy.example.com:8443?obfs=gecko&obfs-password=op&minPacketSize=1200&maxPacketSize=1400&sni=hy.example.com&pcs=pcsval#HY2' },
+      { id: 'e6', name: 'wg', protocol: 'wireguard', rawUri: 'wg://cHJpdmF0ZStrZXkvPQ%3D%3D@wg.example.com:51820?publickey=pk&presharedkey=psk&reserved=1,2,3&address=10.0.0.2/32&mtu=1280#WG' },
+      { id: 'e7', name: 'masque', protocol: 'masque', rawUri: 'masque://private-key@mq.example.com:443?publickey=pubkey&address=172.16.0.2/32&host=mqhost&path=%2Fmq&headers=%7B%22a%22%3A%221%22%7D&dns=1.1.1.1&sni=mq.example.com&alpn=h3&fp=firefox&pcs=pcsval#MQ' },
+      { id: 'e8', name: 'socks', protocol: 'socks', rawUri: 'socks://dXNlcjpwYXNz@127.0.0.1:1080#S5' },
+      { id: 'e9', name: 'http-proxy', protocol: 'http', rawUri: 'http://dXNlcjpwYXNz@proxy.example.com:8080#HP' },
+    ];
+    const EDIT_VALUE_IDS = ['edit-remarks', 'edit-address', 'edit-port', 'edit-uuid', 'edit-encryption',
+      'edit-vless-encryption', 'edit-flow', 'edit-network', 'edit-header-type', 'edit-tcp-http-host',
+      'edit-tcp-http-path', 'edit-kcp-header', 'edit-kcp-host', 'edit-kcp-seed', 'edit-ws-path',
+      'edit-ws-host', 'edit-httpupgrade-host', 'edit-httpupgrade-path', 'edit-xhttp-mode', 'edit-xhttp-host',
+      'edit-xhttp-path', 'edit-xhttp-extra', 'edit-xdrive-service', 'edit-xdrive-folder', 'edit-xdrive-secrets',
+      'edit-xdrive-extra', 'edit-finalmask', 'edit-h2-host', 'edit-h2-path', 'edit-grpc-mode', 'edit-grpc-auth',
+      'edit-grpc-service', 'edit-security', 'edit-sni', 'edit-fingerprint', 'edit-alpn', 'edit-pcs', 'edit-ech',
+      'edit-vcn', 'edit-pbk', 'edit-sid', 'edit-spx', 'edit-pqv', 'edit-alterid', 'edit-wg-secret-key',
+      'edit-wg-public-key', 'edit-wg-preshared-key', 'edit-wg-reserved', 'edit-wg-local-address', 'edit-wg-mtu',
+      'edit-hy2-obfs-type', 'edit-hy2-obfs-password', 'edit-hy2-min-packet', 'edit-hy2-max-packet',
+      'edit-hy2-port-hopping', 'edit-hy2-hop-interval', 'edit-hy2-bandwidth-down', 'edit-hy2-bandwidth-up',
+      'edit-hy2-sni', 'edit-proxy-username', 'edit-proxy-password', 'edit-ss-method', 'edit-masque-host',
+      'edit-masque-path', 'edit-masque-headers', 'edit-masque-dns', 'edit-masque-wpk', 'edit-masque-wpub',
+      'edit-masque-address', 'edit-masque-sni', 'edit-masque-alpn', 'edit-masque-fp', 'edit-masque-pcs',
+      'edit-masque-vcn', 'edit-hy2-ech', 'edit-hy2-pcs'];
+    const EDIT_DISPLAY_IDS = ['field-group-uuid', 'field-group-encryption', 'field-group-flow',
+      'field-group-vless-encryption', 'field-group-alterid', 'field-group-ss-method',
+      'section-transport-wrapper', 'section-security-wrapper', 'section-finalmask-wrapper',
+      'subfields-wireguard', 'subfields-hysteria2', 'subfields-masque', 'subfields-proxy-auth',
+      'field-hy2-obfs-password', 'field-hy2-min-packet', 'field-hy2-max-packet',
+      'field-group-header-type', 'subfields-tcp-http', 'subfields-kcp', 'subfields-ws',
+      'subfields-httpupgrade', 'subfields-xhttp', 'subfields-xdrive', 'subfields-h2',
+      'subfields-grpc', 'subfields-tls', 'subfields-tls-only', 'subfields-reality'];
+    const EDIT_SELECT_OPTIONS = {
+      'edit-encryption': ['auto', 'none', 'zero', 'aes-128-gcm', 'chacha20-poly1305'],
+      'edit-masque-fp': ['', 'chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized'],
+      'edit-ss-method': ['aes-256-gcm', 'aes-128-gcm', 'chacha20-poly1305', 'xchacha20-poly1305',
+        '2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm', '2022-blake3-chacha20-poly1305', 'none', 'plain'],
+    };
+    const populateCases = editNodes.map((n) => ({ id: n.id, protocol: n.protocol, node: ctx.parseProxyUri ? null : null, rawUri: n.rawUri, isNew: false }));
+    // build nodes through the real parseProxyUri so stored fields match
+    for (const pc of populateCases) {
+      const parsed = vm.runInContext('(u) => parseProxyUri(u)', ctx)(pc.rawUri);
+      pc.node = cloneJson(parsed);
+      if (!pc.node) throw new Error('parseProxyUri failed for ' + pc.id);
+    }
+    populateCases.push({ id: 'new-hysteria2', protocol: 'hysteria2', isNew: true, node: { id: '__new__a', name: '', protocol: 'hysteria2', address: '', port: '443', uuid: '', security: 'tls', rawUri: 'hysteria2://@:' } });
+    populateCases.push({ id: 'new-vless', protocol: 'vless', isNew: true, node: { id: '__new__b', name: '', protocol: 'vless', address: '', port: '443', uuid: '', security: 'none', rawUri: 'vless://@:' } });
+    fx.populateEdit = [];
+    for (const pc of populateCases) {
+      dom.reset();
+      for (const [id, vals] of Object.entries(EDIT_SELECT_OPTIONS)) seedSelect(id, vals);
+      setPageState(ctx, { adv: cloneJson(ctx.__defaultAdv), lang: 'en' });
+      ctx.__node = cloneJson(pc.node);
+      ctx.__proto = pc.protocol;
+      ctx.__isNew = pc.isNew;
+      vm.runInContext('currentEditingProtocol = __proto; _populateEditModal(__node, __isNew);', ctx);
+      const fields = {};
+      const extraCheckIds = ['edit-allowinsecure', 'edit-hy2-allowinsecure'];
+      for (const id of EDIT_VALUE_IDS.concat(EDIT_DISPLAY_IDS).concat(extraCheckIds)) {
+        const el = dom.getElementById(id);
+        fields[id] = {
+          value: el.value === undefined ? '' : String(el.value),
+          checked: !!el.checked,
+          display: (el.style && el.style.display) || '',
+        };
+      }
+      const titleEl = dom.getElementById('modal-edit-title-text');
+      fx.populateEdit.push({
+        id: pc.id, protocol: pc.protocol, isNew: pc.isNew, node: cloneJson(pc.node),
+        options: cloneJson(EDIT_SELECT_OPTIONS),
+        expected: { fields, titleI18n: titleEl.attrs['data-i18n'] || null },
+      });
+    }
+
+    writeFixture('state_flow.json', fx);
+  }
+}
+
 buildI18nFixtures();
 buildUpdatecheckFixtures();
 buildExportlogsFixtures();
@@ -3225,4 +3802,5 @@ await buildRemoteOverrideFixtures();
 buildRemotewebuiFixtures();
 buildRemoteLoginFixtures();
 buildMainLogicFixtures();
+await buildStateFlowFixtures();
 console.log('webui-oracle: done');

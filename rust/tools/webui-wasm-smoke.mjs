@@ -277,6 +277,197 @@ assertEq(wasm.getCurrentLang(), 'vi', 'changeLanguage vi');
 wasm.changeLanguage('en');
 assertEq(wasm.getCurrentLang(), 'en', 'changeLanguage en');
 
+// ---- U9 batch 4: state/save/apply, dashboard, node modal exports ----
+const u9Batch4Fns = [
+  'loadState', 'saveProfiles', 'syncProviderNodesToNative', '_providerNodeList',
+  'saveActiveConfig', 'resolveXrayConfigChecked', '_resolveXrayConfig', '_forceRestart',
+  'applyActiveConfig', 'writeProConfigAndReload', 'bindProModeToFormView',
+  'updateProModeVisibility', 'toggleImportCard', 'validateCustomConfigUi',
+  'formatCustomConfig', 'loadCustomConfigTemplate', 'applyCustomConfig', 'toggleProMode',
+  'selectNode', 'selectDirectNode', 'removeCategory', 'deleteNode', 'deduplicateCategory',
+  '_refreshIfPolicyGroupsUsed', '_validCategoryName', 'openAddCategoryModal',
+  'closeAddCategoryModal', 'saveNewCategory', '_migrateNodeIds', 'syncAutocheckList',
+  'reloadCategory', 'fetchSubscription', 'processImport', 'importFromText',
+  'importFromClipboard', 'importFromFile', 'handleFileImport', 'parseAndAppendNodes',
+  'getActiveNodeLabel', '_setStatusBadge', 'updateStatusDisplay', '_markStatusPending',
+  'toggleService', 'bindSettingsToFormView', 'saveAdvancedSettingsForm',
+  'readExposeSocksForm', 'toggleSubSettingField', 'updateDnsGroupVisibility',
+  'updateDnsSummary', 'syncDnsEngineOptions', 'syncQueryStrategyHint',
+  'updateExposeSocksVisibility', '_bridgeHttp', 'httpRequest', 'httpDownload',
+  'renderProfiles', '_mkDirectNodeItem', '_mkCategoryLoadingRow', '_mkButton', '_mkDragHandle',
+  'toggleCategoryExpand', 'toggleCategoryMenu', 'toggleNodeMenu', 'copyNodePayloadUrl',
+  'copyNodeFullConfig', '_flagCode', '_flagSrc', '_mkFlagImg', '_refreshFlagImg',
+  'openEditNodeModal', '_populateEditCategory', 'openNewNodeModal', '_populateEditModal',
+  'updateEditFormVisibility', 'closeEditNodeModal', '_collectEditFormData',
+  '_updateHy2ObfsVisibility', 'saveEditedNode', 'openEditSubModal', 'closeEditSubModal',
+  'saveEditedSubscription', '_getAllNodeOptions', '_findNodeByKey', '_findKeyByRawUri',
+  '_renderChainHops', 'addChainHop', 'removeChainHop', 'openProxyChainModal',
+  'closeProxyChainModal', 'saveProxyChain', 'openProxyChainEditModal', '_setAlpnSelect',
+  '_parseXrayWgGenkey', '_warpReservedFromClientId',
+];
+for (const name of u9Batch4Fns) assert(typeof wasm[name] === 'function', `batch4 export ${name} present`);
+
+assertEq(wasm._flagSrc('VN'), 'flag/flags_w40/vn.png', '_flagSrc');
+assertEq(wasm._flagCode(' vn '), 'vn', '_flagCode');
+assertEq(wasm._flagSrc(''), 'flag/flags_w40/unknown.png', '_flagSrc unknown');
+assertEq(wasm._validCategoryName('Ok'), true, '_validCategoryName ok');
+assertEq(wasm._validCategoryName('a:b'), false, '_validCategoryName colon');
+assertEq(wasm._validCategoryName(''), false, '_validCategoryName empty');
+assertEq(
+  wasm._providerNodeList({ nodes: [{ id: 'n1', name: 'HK', protocol: 'vless', address: 'a.com', port: 443 }, { id: 'g', rawUri: 'pgroup://g', pg: { type: 'random' } }] }),
+  [{ n: 'HK', i: 'n1', p: 'vless', a: 'a.com:443' }],
+  '_providerNodeList'
+);
+assertEq(wasm._getAllNodeOptions(), [], '_getAllNodeOptions empty');
+assertEq(wasm._findNodeByKey(''), null, '_findNodeByKey empty');
+assertEq(wasm._findKeyByRawUri(''), '', '_findKeyByRawUri empty');
+assertEq(
+  wasm._parseXrayWgGenkey('x\nPrivateKey: abc\nPassword (PublicKey): def\n'),
+  { privateKey: 'abc', publicKey: 'def' },
+  '_parseXrayWgGenkey'
+);
+assertEq(wasm._warpReservedFromClientId('AQID'), '1,2,3', '_warpReservedFromClientId');
+assertEq(wasm._warpReservedFromClientId('!!!'), '', '_warpReservedFromClientId invalid');
+
+const checkedBad = wasm.resolveXrayConfigChecked('not-a-uri');
+assertEq(checkedBad.ok, false, 'resolveXrayConfigChecked invalid ok');
+assert(typeof checkedBad.error === 'string' && checkedBad.error.length > 0, 'resolveXrayConfigChecked invalid error');
+const checkedDirect = wasm.resolveXrayConfigChecked('freedom://direct');
+assertEq(checkedDirect.ok, true, 'resolveXrayConfigChecked direct ok');
+assert(JSON.parse(checkedDirect.config).outbounds.length > 0, 'resolveXrayConfigChecked direct config');
+const cfgDirect = JSON.parse(wasm._resolveXrayConfig('freedom://direct'));
+assert(cfgDirect.outbounds.length > 0, '_resolveXrayConfig direct outbounds');
+let pgThrew = false;
+try { wasm._resolveXrayConfig('pgroup://missing'); } catch (e) { pgThrew = true; assert(String(e).length > 0, '_resolveXrayConfig pgroup error message'); }
+assert(pgThrew, '_resolveXrayConfig pgroup empty throws');
+
+const failHttp = await wasm.httpRequest({});
+assertEq(
+  failHttp,
+  { ok: false, status: 0, body: '', path: '', finalUrl: '', ttfbMs: null, totalMs: null, size: 0, error: 'HTTP bridge not available' },
+  'httpRequest without bridge'
+);
+assertEq(await wasm.httpDownload({}), failHttp, 'httpDownload without bridge');
+assertEq(await wasm._bridgeHttp('httpRequest', null), failHttp, '_bridgeHttp without bridge');
+
+assertEq(wasm.getActiveNodeLabel(), 'Direct Routing', 'getActiveNodeLabel default');
+assertEq(wasm._collectEditFormData().name, 'Unnamed Node', '_collectEditFormData DOM-less name');
+assertEq(wasm._collectEditFormData().port, '443', '_collectEditFormData DOM-less port');
+assertEq(wasm.saveAdvancedSettingsForm(false), true, 'saveAdvancedSettingsForm DOM-less');
+assertEq(wasm.saveAdvancedSettingsForm(true), true, 'saveAdvancedSettingsForm lang-only DOM-less');
+assertEq(wasm.readExposeSocksForm(), true, 'readExposeSocksForm DOM-less');
+assert(wasm.importFromText('') === 0, 'importFromText empty');
+assert(wasm.importFromText('plain text') === 0, 'importFromText no configs');
+const importUri = 'vless://11111111-2222-3333-4444-555555555555@a.example.com:443?type=tcp#A';
+assert(wasm.importFromText(importUri) === 1, 'importFromText uri count');
+const optsAfter = wasm._getAllNodeOptions();
+assertEq(optsAfter.length, 1, '_getAllNodeOptions after import');
+assertEq(optsAfter[0].label, '[Manual] A — VLESS', '_getAllNodeOptions label');
+const keyAfter = wasm._findKeyByRawUri(importUri);
+assert(keyAfter.startsWith('Manual:'), '_findKeyByRawUri key');
+assertEq(wasm._findNodeByKey(keyAfter).name, 'A', '_findNodeByKey node');
+assertEq(await wasm.selectNode('Manual', keyAfter.slice('Manual:'.length)), true, 'selectNode');
+assertEq(wasm.getActiveNodeLabel(), 'A', 'getActiveNodeLabel after selectNode');
+await new Promise((r) => setTimeout(r, 20));
+await wasm.selectDirectNode();
+assertEq(wasm.getActiveNodeLabel(), 'Direct Routing', 'getActiveNodeLabel after selectDirectNode');
+assertEq(wasm.parseAndAppendNodes('Manual', [importUri], null, true, true), true, 'parseAndAppendNodes silent reload');
+
+// DOM-less no-op calls of every other exported flow
+wasm.renderProfiles();
+wasm._mkDirectNodeItem();
+wasm._mkCategoryLoadingRow();
+wasm._mkDragHandle();
+wasm._mkFlagImg({ id: 'n1', loc: 'vn' });
+wasm.toggleCategoryExpand({ stopPropagation() {} }, 'Manual');
+wasm.toggleCategoryMenu({ stopPropagation() {} }, {});
+wasm.toggleNodeMenu({ stopPropagation() {} }, {});
+wasm.copyNodePayloadUrl({ stopPropagation() {} }, 'Manual', 'missing');
+wasm.copyNodeFullConfig({ stopPropagation() {} }, 'Manual', 'missing');
+wasm._refreshFlagImg('Manual', { id: 'n1', loc: 'vn' });
+wasm.saveProfiles();
+wasm.syncProviderNodesToNative();
+wasm.saveActiveConfig();
+wasm._migrateNodeIds();
+wasm.syncAutocheckList();
+wasm.reloadCategory('Missing');
+wasm.processImport();
+wasm.importFromFile();
+wasm.handleFileImport({});
+wasm.importFromClipboard();
+wasm.openAddCategoryModal();
+wasm.closeAddCategoryModal();
+wasm.saveNewCategory();
+wasm.deleteNode({ stopPropagation() {} }, 'Manual', 'missing');
+wasm.removeCategory('Missing');
+wasm.deduplicateCategory('Missing');
+wasm.openEditNodeModal({ stopPropagation() {} }, 'Manual', 'missing');
+wasm._populateEditCategory('Manual');
+wasm.openNewNodeModal('vless');
+wasm._populateEditModal({ protocol: 'vless', rawUri: importUri }, false);
+wasm.updateEditFormVisibility();
+wasm._updateHy2ObfsVisibility();
+wasm.closeEditNodeModal();
+wasm.saveEditedNode();
+wasm.openEditSubModal('Missing');
+wasm.closeEditSubModal();
+wasm.saveEditedSubscription();
+wasm._renderChainHops();
+wasm.openProxyChainModal();
+wasm.addChainHop();
+wasm.removeChainHop(0);
+wasm.saveProxyChain();
+wasm.closeProxyChainModal();
+wasm.openProxyChainEditModal({ stopPropagation() {} }, 'Manual', 'missing');
+wasm._setAlpnSelect('missing', 'h2');
+wasm.bindProModeToFormView();
+wasm.updateProModeVisibility();
+wasm.toggleImportCard();
+wasm.toggleImportCard();
+wasm.validateCustomConfigUi();
+wasm.formatCustomConfig();
+wasm.applyCustomConfig();
+wasm.toggleProMode({ checked: true });
+wasm.toggleProMode({ checked: false });
+wasm.toggleSubSettingField('a', 'b');
+wasm.updateDnsGroupVisibility();
+wasm.updateDnsSummary();
+wasm.syncDnsEngineOptions();
+wasm.syncQueryStrategyHint();
+wasm.updateExposeSocksVisibility();
+wasm.bindSettingsToFormView();
+wasm._setStatusBadge('X', 'N', false);
+wasm.updateStatusDisplay();
+wasm._markStatusPending();
+assertEq(await wasm.toggleService('bogus'), undefined, 'toggleService unknown action');
+wasm.applyActiveConfig();
+wasm.applyActiveConfig({ force: true, onlyIfRunning: true });
+wasm.writeProConfigAndReload('', {});
+wasm._forceRestart({ onlyIfRunning: true }, () => {});
+await wasm.loadCustomConfigTemplate();
+await wasm.fetchSubscription('Manual', 'https://none.invalid/sub');
+assertEq(await wasm.removeCategory('Missing'), undefined, 'removeCategory no-op');
+await new Promise((r) => setTimeout(r, 20));
+
+// loadState with a fake execShell/writeFileB64 bridge
+const loadedProfiles = { Manual: { url: null, nodes: [{ id: 'n1', name: 'Loaded Node', protocol: 'vless', address: 'a.com', port: 443, uuid: 'u', security: 'tls', rawUri: importUri }] } };
+const b64Profiles = Buffer.from(JSON.stringify(loadedProfiles), 'utf8').toString('base64');
+const b64Settings = Buffer.from(JSON.stringify({ lang: 'vi', localDns: true }), 'utf8').toString('base64');
+globalThis.execShell = (cmd, cb) => {
+  if (cmd.includes('profiles.base64')) cb(b64Profiles, '', 0);
+  else if (cmd.includes('active_config.txt')) cb('Manual:n1', '', 0);
+  else if (cmd.includes('settings.base64')) cb(b64Settings, '', 0);
+  else if (cmd.includes('config.v3.json')) cb('V4\n{"inbounds":[],"outbounds":[]}', '', 0);
+  else cb('', '', 0);
+};
+globalThis.writeFileB64 = (_p, _c, cb) => { if (cb) cb('', '', 0); };
+await new Promise((resolve) => wasm.loadState(() => resolve()));
+assertEq(wasm.getCurrentLang(), 'vi', 'loadState applies settings lang');
+assertEq(wasm.getActiveNodeLabel(), 'Loaded Node', 'loadState loads profiles + active config');
+assertEq(wasm._getAllNodeOptions().length, 1, 'loadState node list');
+wasm.changeLanguage('en');
+assertEq(wasm.getCurrentLang(), 'en', 'changeLanguage back to en');
+
 // helper.js exports still present alongside the new ones.
 assertEq(wasm.isPlainVlessUri('vless://u@h:80'), true, 'helper.js isPlainVlessUri');
 assertEq(wasm.setSocksTestEndpoint('127.0.0.1:1080'), true, 'helper.js setSocksTestEndpoint');

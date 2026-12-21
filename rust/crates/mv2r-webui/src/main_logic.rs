@@ -1268,7 +1268,7 @@ pub fn get_outbound_resolver_servers_js() -> JsValue {
     crate::to_js(json!(outbound_resolver_servers(&settings, &system)))
 }
 
-fn page_validate_env() -> ValidateEnv {
+pub(crate) fn page_validate_env() -> ValidateEnv {
     let non_root = crate::paths::run_paths().non_root;
     #[cfg(target_arch = "wasm32")]
     let (addr, port) = {
@@ -1519,6 +1519,13 @@ mod web_usage {
         }
         JsValue::from(row)
     }
+}
+
+/// `_mkSubUsageRow(usage)` returning the DOM element (used by `renderProfiles`).
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn mk_sub_usage_row_value(usage: &Value) -> Option<web_sys::Element> {
+    let v = web_usage::mk_sub_usage_row(usage);
+    v.dyn_into::<web_sys::Element>().ok()
 }
 
 /// JS helper used by `main_shell`/tests: a JSON value -> plain map.

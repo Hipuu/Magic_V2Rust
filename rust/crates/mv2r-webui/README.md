@@ -107,6 +107,9 @@ page:
 | `main.js` bootstrap/plumbing | `src/main_shell.rs` | `applyI18n`, `changeLanguage`, `showLoading`/`asyncShowLoading`/`hideLoading`, `showToast`/`showConfirm`/`showChoice`, `execShell`/`execShellAsync`/`writeFileB64` (chunked base64 staging like the original), `switchTab`/`_switchTabNow` with unsaved-form guard (`markTabClean`, `isTabDirty`), menu open/close + keyboard nav (`closeAllMenus`, `toggleDashMenu`, `closeDashMenu`, `toggleTabMenu`, `closeTabMenu`, `toggleImportAddMenu`, `closeImportAddMenu`), About tab (`onAboutTabOpened`, `openExternalLink`), domain-strategy controls (`onDomainStrategyChange`, `syncDomainStrategyForm`, `_currentDomainStrategy`), `dropRoutingRule`, `dropCategory`, DOM-ready startup fallback when `main.js` is absent |
 | Xray Log tab | `src/logtab.rs` | exported `refreshLog`, `startLogAutoRefresh`, `stopLogAutoRefresh`, `toggleLogAutoRefresh`, `updateLogRefreshInterval`, `toggleLogTail`, `changeLogFontSize`, `toggleLogWrap`, `setLogFilter`, `clearLogView`, `copyLogToClipboard`, `_logClassifyLine`, `_logSlideOffset`, `_logRenderLines`; pure helpers `log_slide_offset`, `log_classify_line`, `log_tail_count`, `log_read_cmd`, `log_flush_cmd`, `log_font_size_clamp`, `log_count_text` |
 | Custom Hosts tab | `src/hoststab.rs` (pure data ops in `main_logic.rs`) | exported `initHostsFileIfNeeded`, `persistHostsEntries`, `reloadHostsFile`, `resetHostsList`, `onHostsTabOpened`, `onHostsSearchInput`, `loadHostsDomainList`, `onHostsListScroll`, `updateHostsEmptyState`, `loadHostsPage`, `renderHostsPage`, `buildHostRowEl`, `openAddHostModal`, `openEditHostModal`, `closeHostModal`, `saveHostEntry`, `deleteHostEntry`, `_mergeHostsText`, `importHostsFromFile`, `handleHostsFileImport`, `importHostsFromClipboard`, `exportHostsFile`, `clearAllHosts`; list DOM holds the paged rows (40 per page) and writes through the page's `writeFileB64` (overlay/remote wrappers preserved) |
+| State / save / apply / subscriptions (`main.js`) | `src/state_flow.rs` (+ wasm-only `src/app_state.rs` bridge) | exported `loadState`, `saveProfiles`, `syncProviderNodesToNative`, `_providerNodeList`, `saveActiveConfig`, `resolveXrayConfigChecked`, `_resolveXrayConfig`, `_forceRestart`, `applyActiveConfig`, `writeProConfigAndReload`, `bindProModeToFormView`, `updateProModeVisibility`, `toggleImportCard`, `validateCustomConfigUi`, `formatCustomConfig`, `loadCustomConfigTemplate`, `applyCustomConfig`, `toggleProMode`, `selectNode`, `selectDirectNode`, `removeCategory`, `deleteNode`, `deduplicateCategory`, `_refreshIfPolicyGroupsUsed`, `_validCategoryName`, `openAddCategoryModal`, `closeAddCategoryModal`, `saveNewCategory`, `_migrateNodeIds`, `syncAutocheckList`, `reloadCategory`, `fetchSubscription`, `processImport`, `importFromText`, `importFromClipboard`, `importFromFile`, `handleFileImport`, `parseAndAppendNodes`, `getActiveNodeLabel`, `_setStatusBadge`, `updateStatusDisplay`, `_markStatusPending`, `toggleService`, `bindSettingsToFormView`, `saveAdvancedSettingsForm`, `readExposeSocksForm`, `toggleSubSettingField`, `updateDnsGroupVisibility`, `updateDnsSummary`, `syncDnsEngineOptions`, `syncQueryStrategyHint`, `updateExposeSocksVisibility`, `_bridgeHttp`, `httpRequest`, `httpDownload`; pure state helpers (import plans, active-node label, provider node list, status badge, dedup/delete/category transitions, settings-form field mapping, `resolveXrayConfigChecked`) are host/oracle tested; `state_flow::init` registers the DOM-ready `loadState()` fallback + visibility/pagehide log hooks when the reference `main.js` is absent |
+| Dashboard & profiles pane (`main.js`) | `src/dashboard.rs` | exported `renderProfiles`, `_mkDirectNodeItem`, `_mkCategoryLoadingRow`, `_mkButton`, `_mkDragHandle`, `toggleCategoryExpand`, `toggleCategoryMenu`, `toggleNodeMenu`, `copyNodePayloadUrl`, `copyNodeFullConfig`, `_flagCode`, `_flagSrc`, `_mkFlagImg`, `_refreshFlagImg`; pure `profiles_view`/`direct_node_model`/`node_meta_line` mirror the category/node/menu DOM of the original and are compared against fake-DOM snapshots of the real JS `renderProfiles()`; category/node context menus call the ported actions (copy URI/full config via `_resolveXrayConfig`, edit/delete/dedup/reload/chain) and fall back to the still-JS probe/drag/move/provider hooks via globals |
+| Node add/edit, subscription edit & chain modals (`main.js`) | `src/node_modal.rs` | exported `openEditNodeModal`, `_populateEditCategory`, `openNewNodeModal`, `_populateEditModal`, `updateEditFormVisibility`, `closeEditNodeModal`, `_collectEditFormData`, `_updateHy2ObfsVisibility`, `saveEditedNode`, `openEditSubModal`, `closeEditSubModal`, `saveEditedSubscription`, `_getAllNodeOptions`, `_findNodeByKey`, `_findKeyByRawUri`, `_renderChainHops`, `addChainHop`, `removeChainHop`, `openProxyChainModal`, `closeProxyChainModal`, `saveProxyChain`, `openProxyChainEditModal`, `_setAlpnSelect`, `_parseXrayWgGenkey`, `_warpReservedFromClientId`; pure `collect_edit_form_data`, `edit_modal_details`/`populate_fields`, `edit_visibility`, `hy2_obfs_visibility`, `apply_node_edit`/`build_node_entry`, chain lookups; node details/serialization use `mv2r-core::node_config` |
 
 `webuiInit()` is the page bootstrap: it installs the remote shim (remote mode),
 remote overrides, native clipboard shim, loads/applies the theme, and
@@ -142,7 +145,7 @@ exactly like the original script's load-time replacement.
 
 ## Tests and oracle
 
-- `cargo test -p mv2r-webui` runs 105 host unit tests plus 31 integration tests
+- `cargo test -p mv2r-webui` runs 122 host unit tests plus 38 integration tests
   in `tests/oracle_fixtures.rs` that replay the golden fixtures under
   `tests/fixtures/` (generated by `node rust/tools/webui-oracle.mjs` from the
   reference JS in Node; `TZ=UTC` is pinned in the oracle for geo `fmtDate`).
@@ -180,6 +183,31 @@ exactly like the original script's load-time replacement.
     bodies/validation and toggle apply bodies captured from the JS DOM flow.
   - `remote_login.json`: labels (en/vi detection), validation, login
     success/failure/HTTP/network outcomes, CSRF storage and redirect.
+  - `state_flow.json` (new batch): the oracle loads the full reference page
+    (`helper.js` + `i18n.js` + `vars.js` + `main.js`) in a vm with a rich fake
+    DOM and captures:
+    - `renderProfiles`: fake-DOM snapshots (direct node, category groups,
+      provider icon/site title, usage row, loading rows, policy-group and chain
+      meta labels, flags, pin, ping span, category/node menus, integer-like
+      category key order, en/vi/zh) compared to `dashboard::profiles_view`.
+    - `activeLabel` / `providerNodeList`: `getActiveNodeLabel` and
+      `_providerNodeList` outputs.
+    - `importText` / `processImport`: real `importFromText` / `processImport`
+      traces with stubbed `fetchSubscription`/`parseAndAppendNodes`/`showToast`
+      (URIs, subscription URLs, base64 blobs, invalid URLs, empty input, input
+      clearing) compared to `state_flow::import_text_plan` /
+      `process_import_plan`.
+    - `advancedForm`: real `saveAdvancedSettingsForm` runs (writes, toasts,
+      `applyActiveConfig`, `markTabClean`, resulting `advSettings` JSON text)
+      compared to `state_flow::apply_advanced_settings_form`.
+    - `resolveChecked`: real `resolveXrayConfigChecked` over the generated
+      Xray config (vless/trojan/freedom/invalid/empty/pgroup-without-members)
+      compared textually to `routing_ui::resolve_xray_config` +
+      `check_resolved_config` with the vars.js default settings.
+    - `populateEdit`: real `_populateEditModal` DOM value/checked/display
+      snapshots for vless/vmess/trojan/ss/hy2/wg/masque/socks/http + new-node
+      drafts, compared to `edit_modal_details` + `populate_fields` +
+      `edit_visibility` + `hy2_obfs_visibility`.
   - `main_logic.json`: reference `main.js` extracted functions — `_hostOf`,
     `_isReservedLocalName`, outbound/DNS domain collection, system DNS
     parsing, `_getOutboundResolverServers` table, `validateCustomConfig`
@@ -210,19 +238,47 @@ exactly like the original script's load-time replacement.
 
 ## Known gaps / not done in this pass
 
-- Still in reference JS: remaining `main.js` DOM/UI flows — Dashboard/profile
-  list rendering, node add/edit modal, subscription import/fetch/reload and
-  provider-site flows, settings/network/routing/latency/traffic tabs and DNS
-  modals, routing rule modal/process picker/presets, chain modal, node edit and
-  copy menus, probe pipelines (TCPing/real delay/IP check/flags), traffic
-  monitor pollers/charts/device control, latency monitor pollers/chart,
-  proxy-info panel, Shizuku share card, deep links, drag-sort pointer helper,
-  `loadState`/`saveProfiles`/`applyActiveConfig` shell orchestration and the
-  remaining `window.*` helpers. `vars.js`, `helper.js` (logic already in
-  `mv2r-core`), `i18n.js` and `index.html` wiring stay in JS until cut-over;
-  `index.html` and `login.html` still load the reference scripts.
-  `demo/loader.js` can load the WASM bundle and run `webuiInit` next to them,
-  but this was not smoke-tested in a WebView/device.
+- Still in reference JS: remaining `main.js` DOM/UI flows — provider-site
+  flows (`refreshProviderInfo`, `checkProvider*`, `openProviderSite`,
+  `pinProviderShortcut`), add-category/provider/move/policy-group modals,
+  settings/network/routing/latency/traffic tabs and DNS modals (only the
+  settings-form bind/save and DNS group visibility/summary helpers are in
+  Rust), routing rule modal/process picker/presets, probe pipelines
+  (TCPing/real delay/IP check/flags) and `autoFetchFlags`/`_restorePingResult`
+  hooks, traffic monitor pollers/charts/device control, latency monitor
+  pollers/chart, proxy-info panel, Shizuku share card, deep links,
+  `importPendingSublist`, `applyRunModeUi`, `generateWarpAccount`, the drag-sort
+  pointer helper (`_startDragSort`, called as a JS global from the rendered
+  drag handle), and the remaining `window.*` helpers. `vars.js`, `helper.js`
+  (logic already in `mv2r-core`), `i18n.js` and `index.html` wiring stay in JS
+  until cut-over; `index.html` and `login.html` still load the reference
+  scripts. `demo/loader.js` can load the WASM bundle and run `webuiInit` next
+  to them, but this was not smoke-tested in a WebView/device.
+- The new `state_flow`/`dashboard`/`node_modal` DOM glue compiles for wasm32
+  and mirrors the reference DOM/flow, but is only covered by host/oracle tests
+  on the pure state/view-model half and by DOM-less WASM smoke calls (including
+  a stubbed `loadState` round-trip). A real WebView pass is still needed for
+  modal layout, context-menu toggling, drag-sort pointer events, clipboard and
+  `ksu.exec`/`saveTextFile` callbacks on-device. While the reference `main.js`
+  is still on the page, `state_flow::init` leaves the DOM-ready
+  `loadState()` sequence to `main.js`'s own listener (which calls the exported
+  `loadState`) and registers it itself only when `main.js` is absent.
+- `url_hostname` uses the Rust `url` crate for `new URL(...).hostname`:
+  malformed inputs rejected by one parser may be accepted by the other
+  (e.g. some percent-encoded hosts); the fixture corpus pins the common
+  invalid/valid forms (`https://[::1`, `https://:80`, IPv6 brackets, ports).
+- `resolveXrayConfigChecked` / `_resolveXrayConfig` build the `ConvertContext`
+  from the current settings/hosts/ksu bridge for the ported generator;
+  `extGroup` is read from the JS global `window._extGroup` while
+  external-session code still lives in JS.
+- `saveEditedSubscription` keeps the original's settings write on rename and
+  updates policy-group `pg.source` references; it does not call
+  `syncProviderNodesToNative` beyond what `saveProfiles` already does.
+- `_populateEditModal`'s UUID-label hide for http/socks and xdrive option
+  disabling rely on real DOM `closest()/querySelector()` (the fake-DOM oracle
+  harness returns `null` for those two selectors, so they are not pinned by
+  the snapshot fixture; the pure display model and `updateEditFormVisibility`
+  xdrive reset are implemented in the wasm glue).
 - The new `main_shell`/`logtab`/`hoststab` DOM glue mirrors the reference DOM
   operations and compiles for wasm32, but only the pure state/logic parts are
   covered by host/oracle tests and the WASM smoke test (DOM-less). A real
