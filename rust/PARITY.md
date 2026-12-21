@@ -152,11 +152,19 @@ decision because the original relies on a non-Rust third-party binary.
 - [x] Latency monitor (SOCKS5 probe, heartbeat), subscription auto-update worker (downloads
       currently via the stubbed `curl` applet), DNS refresh, remote WebUI supervisor, sysdns
       socket (`MV_DNS_SYSTEM_FD` framing + bridge), log daemon.
-- [~] `bpf2socks` root engine: all Rust-side glue is ported (token/config JSON, token-prefix
-      routes, bridge probe/spawn/stop/track, tether selectors/reply rules/routes/forward guard,
-      TC clsact attach/detach, fake-ICMP rules). The pinned eBPF programs themselves are still
-      the C upstream: forked to `https://github.com/Hipuu/bpf2socks` (ADR-010); the Rust eBPF
-      rewrite is queued and must be validated on a rooted device.
+- [~] `bpf2socks` root engine: all Rust-side glue in `mv2r-helper` is ported (token/config
+      JSON, token-prefix routes, bridge probe/spawn/stop/track, tether selectors/reply rules/
+      routes/forward guard, TC clsact attach/detach, fake-ICMP rules). Upstream forked to
+      `https://github.com/Hipuu/bpf2socks` and rewritten in Rust on its default branch
+      `rust-rewrite` (commit `01905f6`, C kept under `reference/`): `bpf2socks-core` (config/
+      ABI/SOCKS/PROXY-v2/policy/stats + 55 tests), `bpf2socks-bpfgen` (raw eBPF emitter port
+      of `cgroup_prog.c`), `bpf2socks-ebpf` (Aya TC/sk_reuseport/UDP6-recovery programs, ELF
+      linked with bpf-linker, committed at `resources/bpf2socks-ebpf.o`), `bpf2socks` binary
+      (CLI `--probe/--start/--stop/--stats`, bpf(2) layer, ELF loader, SOCKS bridge, PID/lock/
+      stats), `xtask ebpf/android`; 74 host tests pass, aarch64/x86_64-linux-android check
+      clean. Still open: kernel verifier/cgroup/TC on a rooted device, simplified UDP/TCP
+      bridge vs C, unported interface-policy/network-selection watchers, NDK build of the
+      binary, and bundling the built `bpf2socks` into the Magic V2Rust module payload.
 - [ ] Stub/module scripts: `module/{customize,service,action,uninstall}.sh` + `module.prop`
       (or Rust replacements), `stub/` installer, `build.sh`/`build-stub.sh` → `cargo xtask`.
 

@@ -136,11 +136,20 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   smoke OK.
 - Workspace gate at 2026-12-21 04:05: clippy clean, **930 tests pass**, wasm32 +
   aarch64-linux-android checks clean, `cargo run -p xtask -- webui` + wasm smoke OK.
-- In flight: bpf2socks Rust rewrite on `Hipuu/bpf2socks` (separate directory C:\bpf2socks).
+- **bpf2socks Rust rewrite: done (code) 2026-12-21 04:15** on fork
+  `https://github.com/Hipuu/bpf2socks`, default branch `rust-rewrite` @ `01905f6`, working
+  copy `C:\bpf2socks` (C upstream preserved under `reference/`): `bpf2socks-core` (55 tests),
+  `bpf2socks-bpfgen` (raw eBPF emitter, 8 tests), `bpf2socks-ebpf` (Aya TC/sk_reuseport/
+  UDP6-recovery; ELF linked via bpf-linker + nightly 1.103, committed object 27,536 B),
+  `bpf2socks` engine (11 portable tests, bpf(2) layer, ELF loader, SOCKS bridge, CLI), xtask
+  ebpf/android. 74 host tests pass; aarch64/x86_64-linux-android cargo check clean. NOT yet
+  validated on a rooted device (verifier/cgroup/TC), UDP/TCP bridge simplified vs C,
+  interface/network watchers unported, Android NDK build of the fork not yet run. Wiring
+  the Rust-built `bpf2socks` binary into the APK/module payload remains.
 - Next: remaining `main.js` DOM flows (dashboard/profiles, node modal, subscriptions,
   settings/routing forms, probes, monitors) + index.html cut-over; shim lifecycle ↔ JNI
-  wiring + bundling payload binaries/3rd-party libs into the APK; emulator run; release
-  signing; then delete reference trees.
+  wiring + bundling payload binaries (`xray-rust`, `mv2r-helper`, Rust `bpf2socks`) &
+  third-party libs into the APK; emulator run; release signing; then delete reference trees.
 - Next: `main.js` DOM/UI port + index.html cut-over, generated Android shim + APK build
   (`xtask android`), bpf2socks eBPF rewrite (fork ready).
 

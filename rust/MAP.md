@@ -36,6 +36,17 @@ State values: `open`, `claimed by <session> <date>`, `done` (gate + parity passe
 | U15 `android-support` | `DnsRefresh*`, `GetRealInterface`, `LogExporter`, `UpdateChecker`, `UpdateJobService`, `ApkInstaller`, `GeoAssets`, `NetInfo`, `BatteryOpt`, `Terms`, `SystemUi`, `HiddenApi`, `RunMode`, `LatencyProbe`, `LocalProxy` | `rust/crates/mv2r-android` | **partial 2026-12-21 02:00** — `dns_refresh`, `get_real_interface`, `log_export`, `update_check`, `net_info`, `latency_probe`, `geo_assets` logic + `app_prefs` (Terms/RunMode) ported; installer/job/update glue + app_process mains open |
 | U16 `build-module` | `build.sh`, `module/*.sh`, `stub/*`, `gradle/*`, `AndroidManifest.xml` | `rust/xtask` (`cargo xtask`) | **core done 2026-12-21 03:45** — `xtask webui` (wasm32 + wasm-bindgen) and `xtask android` (NDK r27d installed; Rust-generated 20-class logic-free shim + manifest in `rust/android/shim`; javac/aidl/d8/aapt2/zipalign/apksigner pipeline; cargo cdylib for arm64-v8a/x86_64; debug keystore; `--module-zip`, `--skip-native`, `--no-sign`, `--debug`; real signed APKs produced in `rust/dist`, verified with apksigner/aapt2; 29 xtask tests). Remaining: bundle engine/helper/module payload binaries & third-party Android libs, wire shim lifecycle→JNI, desktop installer, release signing, device test, replace `build.sh`/module scripts wholesale |
 
+## Forked Rust dependency: bpf2socks
+
+- `https://github.com/Hipuu/bpf2socks` — default branch `rust-rewrite` (commit `01905f6`,
+  2026-12-21): pure-Rust rewrite of the experimental root engine (`bpf2socks-core`,
+  `bpf2socks-bpfgen`, `bpf2socks-ebpf` Aya programs + linked ELF, `bpf2socks` userspace
+  binary, `xtask ebpf/android`, C upstream kept under `reference/`). 74 host tests pass;
+  host + linux-android compile-checks clean; kernel loading still needs a rooted-device test.
+  Unit U17 `bpf2socks-rs`: **code done, device validation open**.
+- Magic V2Rust's `mv2r-helper::service::bpf` spawns the `bpf2socks` binary; bundling the
+  Rust-built Android binary into the APK/module payload is part of the remaining packaging work.
+
 ## Engine submodule
 
 - `core/xray-rs` is registered as a git submodule → `https://github.com/vincentng295/xray-rust.git`, branch

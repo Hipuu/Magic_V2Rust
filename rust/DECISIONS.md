@@ -132,3 +132,9 @@ Consequences: The fork is the reference and, if needed, the place for upstreamab
 the Rust eBPF port lands, the engine builds on the C bridge and `PARITY.md` marks the item
 partially done rather than retired.
 
+Status update (2026-12-21 04:15): the Rust rewrite is implemented on the fork's default branch
+`rust-rewrite` (commit `01905f6`; C upstream moved to `reference/`): host-tested core and
+eBPF emitter, Aya TC/UDP6 programs with a linked ELF, userspace loader/bridge/CLI, xtask
+builders. Remaining before calling it done: rooted-device validation, bridge parity gaps
+listed in `PARITY.md`, and bundling the Android-built binary into Magic V2Rust's payload.
+
