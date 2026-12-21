@@ -1141,6 +1141,18 @@ pub fn dispatch_json(host: &mut dyn BridgeHost, method: &str, args: &Value) -> O
         }
         "listPackages" => list_packages(host, s("type")),
         "getPackagesInfo" => get_packages_info(host, s("names")),
+        "importGeoFile" => {
+            import_geo_file(host, s("target"), s("callback"));
+            String::new()
+        }
+        "saveTextFile" => {
+            save_text_file(host, s("name"), s("text"), s("callback"));
+            String::new()
+        }
+        "exportLogs" => {
+            export_logs(host, s("filesJson"), s("callback"));
+            String::new()
+        }
         "assetsdir" => assetsdir(host),
         "takePendingLink" => take_pending_link(host),
         "takeExternalRequest" => take_external_request(host),

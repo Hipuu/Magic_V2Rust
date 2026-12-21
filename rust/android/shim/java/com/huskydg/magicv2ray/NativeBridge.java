@@ -2,11 +2,73 @@
 // Logic-free Android framework shim for Magic V2Rust (ADR-007). Do not edit by hand.
 package com.huskydg.magicv2ray;
 
+import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
+import android.content.pm.Signature;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.RouteInfo;
+import android.net.TrafficStats;
+import android.net.Uri;
+import android.net.VpnService;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
+import android.provider.Settings;
+import android.util.Base64;
+import android.util.Log;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
 /**
- * JNI declarations matching the exported symbols in
- * mv2r-android/src/jni_bridge.rs. Loading the library is the only code here.
+ * JNI declarations and framework glue for the generated shim (ADR-007).
+ * Every native method matches an exported symbol in
+ * mv2r-android/src/jni_bridge.rs; the per-component handlers live in Rust.
  */
-final class NativeBridge {
+public final class NativeBridge {
     static {
         System.loadLibrary("mv2r_android");
     }
@@ -14,13 +76,1270 @@ final class NativeBridge {
     private NativeBridge() {
     }
 
+    // ---- core diagnostics
     static native String nativeBridgeInfo();
-
     static native String nativeMaskLogText(String text);
-
     static native String nativeRedactConfig(String raw);
-
     static native String nativeUpdateNoCacheUrl(String address, long nowMs);
-
     static native String nativeUidLookupReply(String line, int sdk, boolean peerIsOwner, long ownerUid);
+    static native String nativeAttach(Context context, String envJson);
+
+    // ---- MainActivity
+    static native String activityOnCreate(boolean restored, String intentJson);
+    static native String activityOnResume();
+    static native String activityOnPause();
+    static native String activityOnNewIntent(String intentJson);
+    static native String activityOnDestroy();
+
+    // ---- KsuBridge
+    static native String ksuCall(String method, String argsJson);
+    static native String ksuExec(String command, String options, String callback);
+    static native String ksuListPackages(String type);
+    static native String ksuGetPackagesInfo(String namesJson);
+    static native String ksuReadClipboard();
+    static native String ksuWriteClipboard(String text);
+    static native String ksuStorageDir(String which);
+    static native String ksuSetMode(String mode);
+
+    // ---- MagicVpnService
+    static native String vpnOnCreate();
+    static native String vpnOnStartCommand(String action, boolean intentPresent, boolean tunPresent, boolean starting, boolean canAutoStart);
+    static native String vpnOnRevoke();
+    static native String vpnOnDestroy();
+    static native String vpnSetServiceState(boolean present, String state, String detail);
+    static native String vpnBuildTunPlan(String settingsJson, boolean routed, int sdk, String packageName, String excludedAppsJson);
+    static native String vpnProxyControl(String verb);
+    static native String vpnOnNetworkKind(int kind);
+    static native String vpnApplyNetwork();
+
+    // ---- CoreTileService
+    static native String tileRefresh();
+    static native String tileClick(int tileState);
+
+    // ---- External API
+    static native String externalProviderCall(String method, String arg, String extrasJson, String callerPackage);
+    static native String externalProviderQuery(String path);
+    static native String externalControlOnReceive(String action, String intentJson, String sentFromPackage, boolean ordered);
+    static native String externalHeadlessOnStart();
+    static native String externalHeadlessOnDestroy();
+    static native String externalPromptOnCreate(String intentJson, String callerPackage);
+    static native String externalNodeAccessOnCreate(String intentJson, String callerPackage);
+    static native String providerBrowserOnCreate(String intentJson);
+
+    // ---- RemoteWebService
+    static native String remoteWebOnStart();
+    static native String remoteWebOnDestroy();
+
+    // ---- UpdateJobService
+    static native String updateJobOnStart();
+    static native String updateJobRun();
+    static native String updateJobOnStop();
+
+    // ---- HotspotService (AIDL)
+    static native int hotspotContractVersion();
+    static native String hotspotCheckCompatibility();
+    static native String hotspotPrepare(String options);
+    static native String hotspotActivate();
+    static native String hotspotStop();
+    static native String hotspotGetStatus();
+    static native String hotspotDestroy();
+
+    // ---- ADB pairing
+    static native String adbPairingOnStart(String action, String code);
+    static native String adbPairReplyOnReceive(int port, String code);
+    static native String adbPairActivityOnCreate(String intentJson);
+
+    // ---- receivers
+    static native String stopProxyOnReceive(String action);
+    static native String apkInstallOnReceive(String action, int status, String message, boolean hasConfirm);
+    static native String hotspotBinderOnReceive(String intentJson);
+    static native String hotspotBinderOnCall(String method, String arg);
+
+    // ---- state shared with components
+    static volatile boolean vpnGranted;
+    static volatile Intent pendingConfirmIntent;
+    static volatile String notifNode = "";
+    static final Map<String, String> providerNodes = new HashMap<String, String>();
+    static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    // ---------------------------------------------------------------- JSON helpers
+    static JSONObject jo(Object... kv) {
+        JSONObject o = new JSONObject();
+        try {
+            for (int i = 0; i + 1 < kv.length; i += 2) {
+                Object v = kv[i + 1];
+                if (v == null) o.put(String.valueOf(kv[i]), JSONObject.NULL);
+                else o.put(String.valueOf(kv[i]), v);
+            }
+        } catch (Exception ignored) {
+        }
+        return o;
+    }
+
+    static JSONArray ja(Object... items) {
+        JSONArray a = new JSONArray();
+        try {
+            for (Object v : items) a.put(v == null ? JSONObject.NULL : v);
+        } catch (Exception ignored) {
+        }
+        return a;
+    }
+
+    static JSONObject parse(String s) {
+        if (s == null || s.isEmpty()) return null;
+        try {
+            return new JSONObject(s);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static JSONObject obj(String s) {
+        JSONObject o = parse(s);
+        return o == null ? new JSONObject() : o;
+    }
+
+    static void attach(Context c) {
+        if (c == null) return;
+        try {
+            Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
+            nativeAttach(app, env(app));
+        } catch (Throwable t) {
+            Log.e("mv2r", "attach failed", t);
+        }
+    }
+
+    /** Facts about the app/device passed to Rust (`android_host::AppEnv`). */
+    static String env(Context c) {
+        Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
+        JSONObject o = new JSONObject();
+        try {
+            o.put("packageName", app.getPackageName());
+            o.put("filesDir", app.getFilesDir().getAbsolutePath());
+            o.put("cacheDir", app.getCacheDir().getAbsolutePath());
+            String lib = app.getApplicationInfo().nativeLibraryDir;
+            o.put("nativeLibraryDir", lib == null ? "" : lib);
+            o.put("sdk", Build.VERSION.SDK_INT);
+            SharedPreferences sp = app.getSharedPreferences("run_mode", Context.MODE_PRIVATE);
+            o.put("nonRoot", "nonroot".equals(sp.getString("mode", null)));
+            PackageInfo pi = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+            o.put("versionName", pi.versionName == null ? "" : pi.versionName);
+            long vc = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            o.put("versionCode", vc);
+        } catch (Exception e) {
+            Log.w("mv2r", "env: " + e);
+        }
+        return o.toString();
+    }
+
+    /** JSON description of an Intent for the Rust handlers (action, data, flags, extras, referrer). */
+    static String intentJson(Intent i, Context ctx) {
+        if (i == null) return "null";
+        JSONObject o = new JSONObject();
+        try {
+            if (i.getAction() != null) o.put("action", i.getAction());
+            if (i.getDataString() != null) o.put("data", i.getDataString());
+            o.put("flags", i.getFlags());
+            JSONObject ex = new JSONObject();
+            Bundle b = i.getExtras();
+            if (b != null) {
+                for (String k : b.keySet()) {
+                    Object v = b.get(k);
+                    if (v instanceof String) {
+                        ex.put(k, v);
+                    } else if (v instanceof CharSequence) {
+                        ex.put(k, v.toString());
+                    } else if (v instanceof String[]) {
+                        JSONArray a = new JSONArray();
+                        for (String s : (String[]) v) a.put(s);
+                        ex.put(k, a);
+                    } else if (v instanceof Uri) {
+                        ex.put(k, v.toString());
+                    } else if (v instanceof Boolean || v instanceof Integer || v instanceof Long) {
+                        ex.put(k, v);
+                    } else {
+                        ex.put(k, JSONObject.NULL);
+                    }
+                }
+            }
+            o.put("extras", ex);
+            if (ctx instanceof Activity) {
+                Uri r = ((Activity) ctx).getReferrer();
+                if (r != null) o.put("referrer", r.toString());
+            }
+        } catch (Exception ignored) {
+        }
+        return o.toString();
+    }
+
+    static Bundle bundleFromJson(JSONObject b) {
+        Bundle out = new Bundle();
+        if (b == null) return out;
+        Iterator<String> it = b.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            JSONObject t = b.optJSONObject(k);
+            if (t == null) continue;
+            String ty = t.optString("t");
+            if ("s".equals(ty)) out.putString(k, t.isNull("v") ? null : t.optString("v"));
+            else if ("i".equals(ty)) out.putInt(k, t.optInt("v"));
+            else if ("l".equals(ty)) out.putLong(k, t.optLong("v"));
+            else if ("z".equals(ty)) out.putBoolean(k, t.optBoolean("v"));
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- plan execution
+    static JSONObject executePlan(Context ctx, WebView web, String planJson) {
+        JSONObject p = parse(planJson);
+        if (p == null) return null;
+        JSONArray acts = p.optJSONArray("actions");
+        if (acts != null) runActions(ctx, web, acts);
+        return p;
+    }
+
+    static void runActions(Context ctx, WebView web, JSONArray acts) {
+        for (int i = 0; i < acts.length(); i++) {
+            JSONObject a = acts.optJSONObject(i);
+            if (a == null) continue;
+            String op = a.optString("op");
+            try {
+                runAction(ctx, web, op, a);
+            } catch (Throwable t) {
+                Log.w("mv2r", "action " + op + " failed: " + t);
+            }
+        }
+    }
+
+    static void runAction(final Context ctx, WebView web, String op, JSONObject a) {
+        switch (op) {
+            case "evalJs": {
+                final String js = a.optString("js");
+                if (web != null) {
+                    web.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            web.evaluateJavascript(js, null);
+                        }
+                    });
+                } else {
+                    MainActivity.pokeWeb(js);
+                }
+                break;
+            }
+            case "toast":
+                toast(ctx, a.optString("text"));
+                break;
+            case "openApp": {
+                Intent i = new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (ctx instanceof android.service.quicksettings.TileService) {
+                    android.service.quicksettings.TileService ts = (android.service.quicksettings.TileService) ctx;
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        ts.startActivityAndCollapse(PendingIntent.getActivity(ctx, 0, i, PendingIntent.FLAG_IMMUTABLE));
+                    } else {
+                        ts.startActivityAndCollapse(i);
+                    }
+                } else if (!(ctx instanceof Activity)) {
+                    ctx.startActivity(i);
+                }
+                break;
+            }
+            case "finish":
+                if (ctx instanceof Activity) ((Activity) ctx).finish();
+                break;
+            case "moveToBack":
+                if (ctx instanceof Activity) ((Activity) ctx).moveTaskToBack(true);
+                break;
+            case "recreate":
+                if (ctx instanceof Activity) ((Activity) ctx).recreate();
+                break;
+            case "requestVpnPermission":
+                vpnGranted = false;
+                try {
+                    Intent p = VpnService.prepare(ctx);
+                    if (p == null) vpnGranted = true;
+                    else if (ctx instanceof Activity) ((Activity) ctx).startActivityForResult(p, 2);
+                } catch (Throwable t) {
+                    Log.w("mv2r", "vpn permission: " + t);
+                }
+                break;
+            case "pickGeoFile":
+            case "saveTextFile":
+            case "exportLogs":
+                Log.i("mv2r", op + " is not wired in the generated shim UI");
+                break;
+            case "openProvider": {
+                Intent i = new Intent(ctx, ProviderBrowserActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra("url", a.optString("url"))
+                        .putExtra("category", a.optString("category"))
+                        .putExtra("nodesJson", a.optString("nodesJson"));
+                ctx.startActivity(i);
+                break;
+            }
+            case "storeProviderNodes":
+                synchronized (providerNodes) {
+                    providerNodes.put(a.optString("category"), a.optString("nodesJson"));
+                }
+                break;
+            case "startForeground":
+                foreground(ctx, "mv_proxy", 1, "Magic V2Ray", "Proxy running");
+                break;
+            case "startForegroundHeadless":
+                foreground(ctx, "mv_ext", 3, "Magic V2Ray", "Handling external request");
+                break;
+            case "startForegroundRemote":
+                foreground(ctx, "mv_remote_webui", 7312, "Magic V2Ray", "Remote WebUI is running");
+                break;
+            case "startForegroundAdbPairing":
+                foreground(ctx, "adb_pairing", 7411, "Magic V2Ray", "ADB pairing");
+                break;
+            case "stopSelf":
+                if (ctx instanceof Service) ((Service) ctx).stopSelf();
+                break;
+            case "stopAdbPairing":
+                if (ctx instanceof AdbPairingService) ((AdbPairingService) ctx).stopSelf();
+                break;
+            case "notifyRoot":
+                postNotification(ctx, "mv_proxy", 1, "Magic V2Ray",
+                        a.optBoolean("running", false) ? "Proxy running" : "Proxy stopped", null, false);
+                break;
+            case "notifyReview": {
+                Intent open = new Intent(ctx, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                postNotification(ctx, "mv_ext", 2, "Connection request",
+                        a.optString("who") + (a.optString("name").isEmpty() ? "" : ": " + a.optString("name")),
+                        open, false);
+                break;
+            }
+            case "cancelReview":
+                cancelNotification(ctx, 2);
+                break;
+            case "notifyUpdate": {
+                String v = a.optString("version");
+                postNotification(ctx, "mv_update", 4, "Update available",
+                        v.isEmpty() ? "A new version is available" : v, null, false);
+                break;
+            }
+            case "apkEvent":
+                MainActivity.apkEvent(a.optString("json"));
+                break;
+            case "startConfirmInstall":
+                if (pendingConfirmIntent != null) {
+                    Intent confirm = new Intent(pendingConfirmIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        ctx.startActivity(confirm);
+                    } catch (Throwable t) {
+                        MainActivity.apkEvent("{\"state\":\"error\",\"percent\":0,\"done\":0,\"total\":0,\"code\":\"failed\",\"error\":\"cannot show the install screen\"}");
+                    }
+                }
+                break;
+            case "applyChrome":
+                if (ctx instanceof Activity) {
+                    try {
+                        String hex = a.optString("bgHex", "#000000");
+                        int color = Color.BLACK;
+                        if (hex.startsWith("#") && hex.length() == 7) {
+                            color = 0xFF000000 | Integer.parseInt(hex.substring(1), 16);
+                        }
+                        android.view.Window w = ((Activity) ctx).getWindow();
+                        w.setStatusBarColor(color);
+                        if (Build.VERSION.SDK_INT >= 28) w.setNavigationBarColor(color);
+                        android.view.View decor = w.getDecorView();
+                        decor.setSystemUiVisibility(a.optBoolean("lightBars", false) ? 0x2000 : 0);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                break;
+            case "vpnShutdown":
+                MagicVpnService.stopNow(ctx);
+                break;
+            case "vpnBringUp":
+                if (ctx instanceof MagicVpnService) ((MagicVpnService) ctx).doBringUp();
+                else if (MagicVpnService.instance != null) MagicVpnService.instance.doBringUp();
+                break;
+            case "vpnResume":
+                if (MagicVpnService.instance != null) MagicVpnService.instance.resumeNetwork();
+                break;
+            case "vpnSuspend":
+                if (MagicVpnService.instance != null) MagicVpnService.instance.suspendNetwork();
+                break;
+            case "closeTun":
+                if (MagicVpnService.instance != null) MagicVpnService.instance.closeTun();
+                break;
+            case "openShizuku": {
+                Intent i = ctx.getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+                if (i != null) {
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        ctx.startActivity(i);
+                    } catch (Throwable ignored) {
+                    }
+                } else {
+                    toast(ctx, "Shizuku is not installed");
+                }
+                break;
+            }
+            case "openAdbPairing":
+                ctx.startActivity(new Intent(ctx, AdbPairActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                break;
+            case "hotspot.start":
+                toast(ctx, "Hotspot requires Shizuku or ADB pairing (not bundled in this shim)");
+                break;
+            case "hotspot.stop":
+            case "adbPair":
+                Log.i("mv2r", op + " transport is not bundled in the shim");
+                break;
+            case "remoteWebStart":
+            case "remoteWebStop":
+                Log.i("mv2r", op + " server is not wired in the shim yet");
+                break;
+            case "headlessIdle":
+                Log.i("mv2r", "headless idle");
+                break;
+            case "external.engine":
+                MainActivity.pokeWeb("window.onExternalState&&window.onExternalState()");
+                break;
+            default:
+                Log.i("mv2r", "action " + op);
+        }
+    }
+
+    static void evalJs(WebView web, String js) {
+        if (web != null) {
+            final WebView w = web;
+            final String code = js;
+            w.post(new Runnable() {
+                @Override
+                public void run() {
+                    w.evaluateJavascript(code, null);
+                }
+            });
+        } else {
+            MainActivity.pokeWeb(js);
+        }
+    }
+
+    static void toast(Context ctx, final String text) {
+        if (ctx == null || text == null) return;
+        final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                Toast.makeText(app, text, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    static void ensureChannel(Context ctx, String id, String name) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null && nm.getNotificationChannel(id) == null) {
+                nm.createNotificationChannel(new NotificationChannel(id, name, NotificationManager.IMPORTANCE_LOW));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static void foreground(Context ctx, String channel, int id, String title, String text) {
+        if (!(ctx instanceof Service)) return;
+        Service s = (Service) ctx;
+        ensureChannel(s, channel, title);
+        Notification.Builder nb = new Notification.Builder(s, channel)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setOngoing(true);
+        Notification n = nb.build();
+        if (Build.VERSION.SDK_INT >= 34) {
+            s.startForeground(id, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            s.startForeground(id, n);
+        }
+    }
+
+    static void postNotification(Context ctx, String channel, int id, String title, String text, Intent launch, boolean ongoing) {
+        if (ctx == null) return;
+        try {
+            ensureChannel(ctx, channel, title);
+            Notification.Builder nb = new Notification.Builder(ctx, channel)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setOngoing(ongoing);
+            if (launch != null) {
+                nb.setContentIntent(PendingIntent.getActivity(ctx, id, launch,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+            }
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.notify(id, nb.build());
+        } catch (Throwable t) {
+            Log.w("mv2r", "notify: " + t);
+        }
+    }
+
+    static void cancelNotification(Context ctx, int id) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(id);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static byte[] readAll(InputStream in, long max) {
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            long total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > max) throw new IllegalStateException("too large");
+                bo.write(buf, 0, n);
+            }
+            return bo.toByteArray();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            try {
+                in.close();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    static String readTextFile(File f, long max) {
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] b = readAll(in, max);
+            return b == null ? null : new String(b, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ---------------------------------------------------------------- platform callback
+    /**
+     * Synchronous platform operations called from Rust (`android_host::PlatformOps::call`).
+     * Every return value is JSON text (quoted string, number, boolean, object) or null.
+     */
+    static String platform(Context ctx, String op, String argsJson) {
+        if (ctx == null || op == null) return null;
+        JSONObject a = obj(argsJson);
+        Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        try {
+            switch (op) {
+                case "prefs.get": {
+                    SharedPreferences sp = app.getSharedPreferences(a.optString("name"), Context.MODE_PRIVATE);
+                    String v = sp.getString(a.optString("key"), null);
+                    return v == null ? null : JSONObject.quote(v);
+                }
+                case "prefs.put": {
+                    app.getSharedPreferences(a.optString("name"), Context.MODE_PRIVATE).edit()
+                            .putString(a.optString("key"), a.optString("value")).apply();
+                    return null;
+                }
+                case "prefs.remove": {
+                    app.getSharedPreferences(a.optString("name"), Context.MODE_PRIVATE).edit()
+                            .remove(a.optString("key")).apply();
+                    return null;
+                }
+                case "prefs.all": {
+                    SharedPreferences sp = app.getSharedPreferences(a.optString("name"), Context.MODE_PRIVATE);
+                    JSONObject o = new JSONObject();
+                    for (Map.Entry<String, ?> e : sp.getAll().entrySet()) {
+                        o.put(e.getKey(), String.valueOf(e.getValue()));
+                    }
+                    return o.toString();
+                }
+                case "settings.global": {
+                    String v = Settings.Global.getString(app.getContentResolver(), a.optString("key"));
+                    return v == null ? null : JSONObject.quote(v);
+                }
+                case "settings.secure": {
+                    String v = Settings.Secure.getString(app.getContentResolver(), a.optString("key"));
+                    return v == null ? null : JSONObject.quote(v);
+                }
+                case "settings.always_on": {
+                    try {
+                        String pkg = Settings.Secure.getString(app.getContentResolver(), "always_on_vpn_app");
+                        int lock = Settings.Secure.getInt(app.getContentResolver(), "always_on_vpn_lockdown", 0);
+                        return jo("pkg", pkg, "lockdown", lock).toString();
+                    } catch (Throwable t) {
+                        return null;
+                    }
+                }
+                case "activity.present":
+                case "activity.main":
+                    return MainActivity.current != null ? "true" : "false";
+                case "activity.resumed":
+                    return MainActivity.resumed ? "true" : "false";
+                case "activity.vpn_settings": {
+                    Intent i = new Intent(Settings.ACTION_VPN_SETTINGS);
+                    if (!(ctx instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        ctx.startActivity(i);
+                        return "true";
+                    } catch (Throwable t) {
+                        return "false";
+                    }
+                }
+                case "activity.wireless_settings": {
+                    Intent i = new Intent(Settings.ACTION_WIRELESS_SETTINGS);
+                    if (!(ctx instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        ctx.startActivity(i);
+                        return "true";
+                    } catch (Throwable t) {
+                        return "false";
+                    }
+                }
+                case "clipboard.read": {
+                    ClipboardManager cm = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm == null || !cm.hasPrimaryClip()) return JSONObject.quote("");
+                    ClipData d = cm.getPrimaryClip();
+                    if (d == null || d.getItemCount() == 0) return JSONObject.quote("");
+                    CharSequence cs = d.getItemAt(0).coerceToText(app);
+                    return JSONObject.quote(cs == null ? "" : cs.toString());
+                }
+                case "clipboard.write": {
+                    ClipboardManager cm = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Magic V2Ray", a.optString("text")));
+                    return null;
+                }
+                case "toast":
+                    toast(app, a.optString("text"));
+                    return null;
+                case "open_url": {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(a.optString("url")))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        app.startActivity(i);
+                    } catch (Throwable ignored) {
+                    }
+                    return null;
+                }
+                case "packages.installed": {
+                    PackageManager pm = app.getPackageManager();
+                    JSONArray arr = new JSONArray();
+                    for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+                        arr.put(jo("packageName", ai.packageName,
+                                "isSystem", (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0));
+                    }
+                    return arr.toString();
+                }
+                case "packages.info": {
+                    try {
+                        PackageManager pm = app.getPackageManager();
+                        String pkg = a.optString("pkg");
+                        PackageInfo pi = pm.getPackageInfo(pkg, 0);
+                        ApplicationInfo ai = pi.applicationInfo;
+                        String label = ai != null ? pm.getApplicationLabel(ai).toString() : pkg;
+                        long vc = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+                        return jo("packageName", pkg, "appLabel", label,
+                                "versionName", pi.versionName == null ? "" : pi.versionName,
+                                "versionCode", vc,
+                                "isSystem", ai != null && (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0,
+                                "uid", ai != null ? ai.uid : 0).toString();
+                    } catch (Throwable t) {
+                        return null;
+                    }
+                }
+                case "packages.all": {
+                    PackageManager pm = app.getPackageManager();
+                    JSONArray arr = new JSONArray();
+                    for (PackageInfo pi : pm.getInstalledPackages(0)) {
+                        ApplicationInfo ai = pi.applicationInfo;
+                        String label = null;
+                        if (ai != null) {
+                            try {
+                                label = pm.getApplicationLabel(ai).toString();
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        long vc = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+                        arr.put(jo("packageName", pi.packageName, "hasApplicationInfo", ai != null,
+                                "appLabel", label, "versionName", pi.versionName == null ? "" : pi.versionName,
+                                "versionCode", vc,
+                                "isSystem", ai != null && (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0,
+                                "uid", ai != null ? ai.uid : 0));
+                    }
+                    return arr.toString();
+                }
+                case "app.label": {
+                    try {
+                        PackageManager pm = app.getPackageManager();
+                        ApplicationInfo ai = pm.getApplicationInfo(a.optString("pkg"), 0);
+                        return JSONObject.quote(pm.getApplicationLabel(ai).toString());
+                    } catch (Throwable t) {
+                        return null;
+                    }
+                }
+                case "app.installed": {
+                    try {
+                        app.getPackageManager().getPackageInfo(a.optString("pkg"), 0);
+                        return "true";
+                    } catch (Throwable t) {
+                        return "false";
+                    }
+                }
+                case "app.is_browser": {
+                    try {
+                        PackageManager pm = app.getPackageManager();
+                        Intent q = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"));
+                        q.addCategory(Intent.CATEGORY_BROWSABLE);
+                        for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
+                            if (ri.activityInfo != null && a.optString("pkg").equals(ri.activityInfo.packageName)) {
+                                return "true";
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return "false";
+                }
+                case "sig.certs": {
+                    try {
+                        PackageManager pm = app.getPackageManager();
+                        String pkg = a.optString("pkg");
+                        JSONArray arr = new JSONArray();
+                        PackageInfo pi;
+                        if (Build.VERSION.SDK_INT >= 28) {
+                            pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
+                            if (pi.signingInfo != null) {
+                                Signature[] sigs = pi.signingInfo.hasMultipleSigners()
+                                        ? pi.signingInfo.getApkContentsSigners()
+                                        : pi.signingInfo.getSigningCertificateHistory();
+                                if (sigs != null) {
+                                    for (Signature s : sigs) {
+                                        arr.put(Base64.encodeToString(s.toByteArray(), Base64.NO_WRAP));
+                                    }
+                                }
+                            }
+                        } else {
+                            pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+                            if (pi.signatures != null) {
+                                for (Signature s : pi.signatures) {
+                                    arr.put(Base64.encodeToString(s.toByteArray(), Base64.NO_WRAP));
+                                }
+                            }
+                        }
+                        return arr.toString();
+                    } catch (Throwable t) {
+                        return null;
+                    }
+                }
+                case "vpn.config_ready": {
+                    File f = new File(new File(app.getFilesDir(), "data"), "config.v3.json");
+                    return f.isFile() ? "true" : "false";
+                }
+                case "vpn.prepare_required": {
+                    try {
+                        return VpnService.prepare(ctx) != null ? "true" : "false";
+                    } catch (Throwable t) {
+                        return "false";
+                    }
+                }
+                case "vpn.await_permission":
+                    return vpnGranted ? "true" : "false";
+                case "vpn.start_service": {
+                    try {
+                        MagicVpnService.lastUpdate = null;
+                        Intent i = new Intent(ctx, MagicVpnService.class).setAction(MagicVpnService.ACTION_START);
+                        if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
+                        else ctx.startService(i);
+                        return jo("ok", true).toString();
+                    } catch (Throwable t) {
+                        return jo("ok", false, "error", String.valueOf(t.getMessage())).toString();
+                    }
+                }
+                case "vpn.stop": {
+                    MagicVpnService.stopNow(app);
+                    return null;
+                }
+                case "vpn.poll_update": {
+                    try {
+                        Thread.sleep(100);
+                    } catch (InterruptedException ignored) {
+                    }
+                    String u = MagicVpnService.lastUpdate;
+                    if (u == null) return null;
+                    if ("running".equals(u)) return jo("state", "running").toString();
+                    if ("stopped".equals(u)) return jo("state", "stopped").toString();
+                    if (u.startsWith("failed:")) {
+                        return jo("state", "failed", "detail", u.substring(7)).toString();
+                    }
+                    return null;
+                }
+                case "vpn.reload": {
+                    String err = MagicVpnService.reloadNow();
+                    return jo("ok", err == null, "error", err == null ? "" : err).toString();
+                }
+                case "vpn.has_service":
+                    return MagicVpnService.instance != null ? "true" : "false";
+                case "vpn.engine_up":
+                    return MagicVpnService.instance != null && MagicVpnService.instance.engineUpApprox() ? "true" : "false";
+                case "vpn.service_always_on": {
+                    MagicVpnService s = MagicVpnService.instance;
+                    if (s == null || Build.VERSION.SDK_INT < 29) return null;
+                    try {
+                        return "[" + s.isAlwaysOn() + "," + s.isLockdownEnabled() + "]";
+                    } catch (Throwable t) {
+                        return null;
+                    }
+                }
+                case "vpn.interface": {
+                    try {
+                        Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
+                        if (en != null) {
+                            for (NetworkInterface ni : Collections.list(en)) {
+                                if (ni.getName() != null && ni.getName().startsWith("tun")) {
+                                    return JSONObject.quote(ni.getName());
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return null;
+                }
+                case "traffic.iface": {
+                    String iface = a.optString("iface").replaceAll("[^A-Za-z0-9_.:-]", "");
+                    String file = a.optBoolean("tx") ? "tx_bytes" : "rx_bytes";
+                    return readLongText(new File("/sys/class/net/" + iface + "/statistics/" + file));
+                }
+                case "traffic.sysfs": {
+                    String iface = a.optString("iface").replaceAll("[^A-Za-z0-9_.:-]", "");
+                    String name = a.optString("name").replaceAll("[^A-Za-z0-9_]", "");
+                    return readLongText(new File("/sys/class/net/" + iface + "/statistics/" + name));
+                }
+                case "traffic.uid_tx":
+                    return String.valueOf(TrafficStats.getUidTxBytes(Process.myUid()));
+                case "traffic.uid_rx":
+                    return String.valueOf(TrafficStats.getUidRxBytes(Process.myUid()));
+                case "net.info": {
+                    StringBuilder sb = new StringBuilder();
+                    try {
+                        Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
+                        if (en != null) {
+                            for (NetworkInterface ni : Collections.list(en)) {
+                                if (!ni.isUp()) continue;
+                                sb.append(ni.getName()).append(": flags=up\n");
+                                for (InetAddress addr : Collections.list(ni.getInetAddresses())) {
+                                    sb.append("    inet ").append(addr.getHostAddress()).append("\n");
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return JSONObject.quote(sb.toString());
+                }
+                case "net.addresses": {
+                    JSONArray arr = new JSONArray();
+                    try {
+                        Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
+                        if (en != null) {
+                            for (NetworkInterface ni : Collections.list(en)) {
+                                if (!ni.isUp()) continue;
+                                for (InetAddress addr : Collections.list(ni.getInetAddresses())) {
+                                    if (addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                                            || addr.isAnyLocalAddress() || addr.isMulticastAddress()) continue;
+                                    String host = addr.getHostAddress();
+                                    int pct = host == null ? -1 : host.indexOf('%');
+                                    if (pct >= 0) host = host.substring(0, pct);
+                                    arr.put(jo("iface", ni.getName(), "addr", host));
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return arr.toString();
+                }
+                case "net.dns_servers": {
+                    JSONArray arr = new JSONArray();
+                    try {
+                        ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+                        Network n = cm == null ? null : cm.getActiveNetwork();
+                        LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
+                        if (lp != null) {
+                            for (InetAddress d : lp.getDnsServers()) arr.put(d.getHostAddress());
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return arr.toString();
+                }
+                case "net.gateways": {
+                    JSONArray arr = new JSONArray();
+                    try {
+                        ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+                        Network n = cm == null ? null : cm.getActiveNetwork();
+                        LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
+                        if (lp != null) {
+                            for (RouteInfo r : lp.getRoutes()) {
+                                if (r.isDefaultRoute() && r.getGateway() != null) {
+                                    arr.put(r.getGateway().getHostAddress());
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return arr.toString();
+                }
+                case "remote.config": {
+                    File f = new File(new File(app.getFilesDir(), "data"), "webui_remote.json");
+                    if (!f.isFile()) return JSONObject.quote("");
+                    String t = readTextFile(f, 1024 * 1024);
+                    return JSONObject.quote(t == null ? "" : t);
+                }
+                case "remote.ensure": {
+                    SharedPreferences sp = app.getSharedPreferences("run_mode", Context.MODE_PRIVATE);
+                    Intent i = new Intent(app, RemoteWebService.class);
+                    if ("nonroot".equals(sp.getString("mode", null))) {
+                        try {
+                            ctx.startForegroundService(i);
+                        } catch (Throwable t) {
+                            RemoteWebService.lastError = "cannot start the service: " + t.getMessage();
+                        }
+                    } else {
+                        app.stopService(i);
+                    }
+                    return null;
+                }
+                case "remote.web_get":
+                    return JSONObject.quote("{}");
+                case "remote.web_apply":
+                    return JSONObject.quote("");
+                case "root.has":
+                    return (new File("/system/bin/su").exists() || new File("/system/xbin/su").exists()
+                            || new File("/sbin/su").exists()) ? "true" : "false";
+                case "helper.available": {
+                    File mod = new File("/data/adb/modules/magic_v2ray/bin/xhuskydg_helper");
+                    File nr = new File(new File(app.getFilesDir(), "module/bin"), "xhuskydg_helper");
+                    return (mod.canExecute() || nr.canExecute()) ? "true" : "false";
+                }
+                case "apk.entry": {
+                    try (ZipFile zf = new ZipFile(app.getApplicationInfo().sourceDir)) {
+                        ZipEntry e = zf.getEntry(a.optString("name"));
+                        if (e == null) return null;
+                        byte[] b = readAll(zf.getInputStream(e), 8 * 1024 * 1024);
+                        return b == null ? null : JSONObject.quote(new String(b, StandardCharsets.UTF_8));
+                    } catch (Throwable t) {
+                        return null;
+                    }
+                }
+                case "apk.hashes":
+                    return jo("error", "module payload hashes are not bundled in the shim").toString();
+                case "update.check":
+                    return jo("ok", false, "error", "the update fetch backend is not wired in the shim").toString();
+                case "update.sync_job": {
+                    JobScheduler js = (JobScheduler) app.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+                    if (js == null) return null;
+                    int jobId = 0x4d56;
+                    if (!a.optBoolean("auto", true)) {
+                        js.cancel(jobId);
+                    } else if (js.getPendingJob(jobId) == null) {
+                        JobInfo ji = new JobInfo.Builder(jobId, new ComponentName(app, UpdateJobService.class))
+                                .setPeriodic(24 * 3600 * 1000L)
+                                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                                .build();
+                        js.schedule(ji);
+                    }
+                    return null;
+                }
+                case "run_mode.set":
+                    app.getSharedPreferences("run_mode", Context.MODE_PRIVATE).edit()
+                            .putString("mode", a.optString("mode")).apply();
+                    return null;
+                case "provider.pinShortcut":
+                    return "false";
+                case "notif.trafficEnabled":
+                    return "false";
+                case "notif.setTraffic":
+                    app.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit()
+                            .putBoolean("notif_traffic", a.optBoolean("on", false)).apply();
+                    return null;
+                case "notif.setNode":
+                    notifNode = a.optString("name");
+                    return null;
+                case "notif.updateVpnNode":
+                    return null;
+                case "ui.is_night": {
+                    int ui = app.getResources().getConfiguration().uiMode;
+                    return (ui & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES ? "true" : "false";
+                }
+                case "ui.palette":
+                    return JSONObject.quote("");
+                case "engine.running":
+                    return null;
+                case "engine.refresh":
+                    return null;
+                case "engine.stop": {
+                    SharedPreferences sp = app.getSharedPreferences("run_mode", Context.MODE_PRIVATE);
+                    if ("nonroot".equals(sp.getString("mode", null))) {
+                        MagicVpnService.stopNow(app);
+                    } else {
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    Runtime.getRuntime().exec(new String[]{"su", "-c",
+                                            "/data/adb/modules/magic_v2ray/bin/xhuskydg_helper proxy_control stop"}).waitFor();
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                        }, "mv-root-stop").start();
+                    }
+                    return null;
+                }
+                case "vpn.restart": {
+                    MagicVpnService.stopNow(app);
+                    try {
+                        Intent i = new Intent(ctx, MagicVpnService.class).setAction(MagicVpnService.ACTION_START);
+                        ctx.startForegroundService(i);
+                    } catch (Throwable ignored) {
+                    }
+                    return null;
+                }
+                case "res.string": {
+                    String key = a.optString("key");
+                    if ("ext_review_title".equals(key)) return JSONObject.quote("Connection request");
+                    if ("ext_review_text".equals(key)) return JSONObject.quote("An app wants to connect through Magic V2Ray");
+                    if ("ext_unknown_app".equals(key)) return JSONObject.quote("Unknown app");
+                    if ("ext_unnamed".equals(key)) return JSONObject.quote("Unnamed");
+                    return JSONObject.quote("Magic V2Ray");
+                }
+                case "external.read_file": {
+                    try {
+                        Uri u = Uri.parse(a.optString("uri"));
+                        InputStream in;
+                        if ("content".equals(u.getScheme())) in = app.getContentResolver().openInputStream(u);
+                        else in = new FileInputStream(new File(u.getPath()));
+                        if (in == null) return jo("error", "cannot open file").toString();
+                        byte[] b = readAll(in, 64L * 1024 * 1024);
+                        if (b == null) return jo("error", "cannot read file").toString();
+                        return JSONObject.quote(new String(b, StandardCharsets.UTF_8));
+                    } catch (Throwable t) {
+                        return jo("error", String.valueOf(t.getMessage())).toString();
+                    }
+                }
+                case "external.stage_assets":
+                case "external.install_assets":
+                    return jo("error", "external assets are not staged by the generated shim").toString();
+                case "external.discard_asset":
+                case "external.sweep_assets":
+                    return null;
+                case "external.delete_override_dir": {
+                    deleteTree(new File(app.getCacheDir(), "override"));
+                    return null;
+                }
+                case "external.session_ended":
+                    return null;
+                case "nodes.list":
+                case "nodes.active":
+                case "nodes.active_id":
+                    return null;
+                case "nodes.revoke": {
+                    app.getSharedPreferences("ext_nodes", Context.MODE_PRIVATE).edit()
+                            .remove(a.optString("pkg")).apply();
+                    return null;
+                }
+                case "nodes.permanent": {
+                    SharedPreferences sp = app.getSharedPreferences("ext_nodes", Context.MODE_PRIVATE);
+                    JSONArray arr = new JSONArray();
+                    for (Map.Entry<String, ?> e : sp.getAll().entrySet()) {
+                        JSONObject rec = parse(String.valueOf(e.getValue()));
+                        if (rec == null) continue;
+                        arr.put(jo("pkg", e.getKey(), "level", rec.optString("level"),
+                                "since", rec.optLong("since", 0)));
+                    }
+                    return arr.toString();
+                }
+                case "applog.get":
+                    return JSONObject.quote("[]");
+                case "applog.packages":
+                    return "[]";
+                case "applog.add":
+                case "applog.clear":
+                    return null;
+                case "hotspot.info":
+                    return JSONObject.quote("{}");
+                case "hotspot.request_permission":
+                    return JSONObject.quote("unavailable");
+                case "hotspot.contract_version":
+                    return "1";
+                case "hotspot.check_compatibility":
+                case "hotspot.prepare":
+                case "hotspot.activate":
+                case "hotspot.status":
+                    return null;
+                case "hotspot.engine_up":
+                case "adb.paired":
+                    return "false";
+                case "shizuku.state":
+                    return JSONObject.quote("unavailable");
+                case "nonroot.ensure":
+                    return jo("ok", true).toString();
+                case "hotspot.bind":
+                    return jo("ok", false, "code", "failed",
+                            "error", "Shizuku/ADB hotspot transport is not bundled in the shim").toString();
+                case "hotspot.start_bridge":
+                    return jo("ok", false, "error", "hotspot bridge is not bundled in the shim").toString();
+                case "hotspot.teardown":
+                case "hotspot.destroy":
+                case "hotspot.start_poller":
+                case "hotspot.binder_received":
+                case "hotspot.binder_call":
+                    return null;
+                case "root.init":
+                case "module.progress":
+                case "log.warn":
+                case "log.info":
+                    Log.i("mv2r", op + ": " + a);
+                    return null;
+                case "module.install_payload":
+                    return jo("ok", false, "error", "module payload is not bundled in the shim").toString();
+                case "busybox.install":
+                    return null;
+                default:
+                    Log.w("mv2r", "platform op not implemented: " + op);
+                    return null;
+            }
+        } catch (Throwable t) {
+            Log.w("mv2r", "platform " + op + " failed: " + t);
+            return null;
+        }
+    }
+
+    private static String readLongText(File f) {
+        String t = readTextFile(f, 4096);
+        if (t == null) return "-1";
+        t = t.trim();
+        try {
+            return String.valueOf(Long.parseLong(t));
+        } catch (Throwable e) {
+            return "-1";
+        }
+    }
+
+    private static void deleteTree(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids != null) {
+                for (File k : kids) deleteTree(k);
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
+    // ---------------------------------------------------------------- window.ksu JS bridge
+    static String callKsu(Context ctx, WebView web, String method, JSONObject args) {
+        String plan = ksuCall(method, args == null ? "{}" : args.toString());
+        JSONObject p = executePlan(ctx, web, plan);
+        if (p == null) return "";
+        return p.optString("result", "");
+    }
+
+    /** `@JavascriptInterface` object exposed as `window.ksu`; every method forwards to Rust. */
+    public static final class KsuJs {
+        final Context ctx;
+        final WebView web;
+
+        KsuJs(Context c, WebView w) {
+            ctx = c;
+            web = w;
+        }
+
+        @Override
+        public String toString() {
+            return "MagicV2RayKsuBridge";
+        }
+
+        String call(String method, JSONObject args) {
+            return callKsu(ctx, web, method, args == null ? new JSONObject() : args);
+        }
+
+        @JavascriptInterface public String exec(String command, String options, String callback) { return call("exec", jo("command", command, "options", options, "callback", callback)); }
+        @JavascriptInterface public String httpRequest(String options, String callback) { return call("httpRequest", jo("options", options, "callback", callback)); }
+        @JavascriptInterface public String httpDownload(String options, String callback) { return call("httpDownload", jo("options", options, "callback", callback)); }
+        @JavascriptInterface public String latencyProbe(String host, int port, String callback) { return call("latencyProbe", jo("host", host, "port", port, "callback", callback)); }
+        @JavascriptInterface public String latencyProbeReset() { return call("latencyProbeReset", new JSONObject()); }
+        @JavascriptInterface public String listPackages(String type) { return call("listPackages", jo("type", type)); }
+        @JavascriptInterface public String getPackagesInfo(String names) { return call("getPackagesInfo", jo("names", names)); }
+        @JavascriptInterface public String importGeoFile(String target, String callback) { return call("importGeoFile", jo("target", target, "callback", callback)); }
+        @JavascriptInterface public String saveTextFile(String name, String text, String callback) { return call("saveTextFile", jo("name", name, "text", text, "callback", callback)); }
+        @JavascriptInterface public String exportLogs(String filesJson, String callback) { return call("exportLogs", jo("filesJson", filesJson, "callback", callback)); }
+        @JavascriptInterface public String assetsdir() { return call("assetsdir", new JSONObject()); }
+        @JavascriptInterface public String takePendingLink() { return call("takePendingLink", new JSONObject()); }
+        @JavascriptInterface public String takeExternalRequest() { return call("takeExternalRequest", new JSONObject()); }
+        @JavascriptInterface public String extState() { return call("extState", new JSONObject()); }
+        @JavascriptInterface public boolean extBegin(String json) { return "true".equals(call("extBegin", jo("json", json))); }
+        @JavascriptInterface public String extEnd(String callback) { return call("extEnd", jo("callback", callback)); }
+        @JavascriptInterface public String extAbandon(String callback) { return call("extAbandon", jo("callback", callback)); }
+        @JavascriptInterface public String extInstallAssets(String stageId, String callback) { return call("extInstallAssets", jo("stageId", stageId, "callback", callback)); }
+        @JavascriptInterface public String extDiscardStage(String stageId) { return call("extDiscardStage", jo("stageId", stageId)); }
+        @JavascriptInterface public String overrideDir() { return call("overrideDir", new JSONObject()); }
+        @JavascriptInterface public String trustList() { return call("trustList", new JSONObject()); }
+        @JavascriptInterface public boolean trustAdd(String pkg) { return "true".equals(call("trustAdd", jo("pkg", pkg))); }
+        @JavascriptInterface public String trustRemove(String pkg) { return call("trustRemove", jo("pkg", pkg)); }
+        @JavascriptInterface public String nodeAccessLevel(String pkg) { return call("nodeAccessLevel", jo("pkg", pkg)); }
+        @JavascriptInterface public String appLog(String pkg) { return call("appLog", jo("pkg", pkg)); }
+        @JavascriptInterface public String appLogAdd(String pkg, String kind, String detail) { return call("appLogAdd", jo("pkg", pkg, "kind", kind, "detail", detail)); }
+        @JavascriptInterface public String appLogClear(String pkg) { return call("appLogClear", jo("pkg", pkg)); }
+        @JavascriptInterface public String headlessIdle() { return call("headlessIdle", new JSONObject()); }
+        @JavascriptInterface public String moveToBack() { return call("moveToBack", new JSONObject()); }
+        @JavascriptInterface public String openProvider(String url, String category, String nodesJson) { return call("openProvider", jo("url", url, "category", category, "nodesJson", nodesJson)); }
+        @JavascriptInterface public String storeProviderNodes(String category, String nodesJson) { return call("storeProviderNodes", jo("category", category, "nodesJson", nodesJson)); }
+        @JavascriptInterface public boolean pinProviderShortcut(String url, String category, String iconDataUri) { return "true".equals(call("pinProviderShortcut", jo("url", url, "category", category, "iconDataUri", iconDataUri))); }
+        @JavascriptInterface public String takeProviderConnect() { return call("takeProviderConnect", new JSONObject()); }
+        @JavascriptInterface public String takeProviderInfo() { return call("takeProviderInfo", new JSONObject()); }
+        @JavascriptInterface public String takeProviderAdd() { return call("takeProviderAdd", new JSONObject()); }
+        @JavascriptInterface public String takeProviderSync() { return call("takeProviderSync", new JSONObject()); }
+        @JavascriptInterface public String trafficStats() { return call("trafficStats", new JSONObject()); }
+        @JavascriptInterface public boolean getNotifTraffic() { return "true".equals(call("getNotifTraffic", new JSONObject())); }
+        @JavascriptInterface public String setNotifTraffic(boolean on) { return call("setNotifTraffic", jo("on", on)); }
+        @JavascriptInterface public String mode() { return call("mode", new JSONObject()); }
+        @JavascriptInterface public String socksLoopback() { return call("socksLoopback", new JSONObject()); }
+        @JavascriptInterface public String rerollSocksLoopback() { return call("rerollSocksLoopback", new JSONObject()); }
+        @JavascriptInterface public String moddir() { return call("moddir", new JSONObject()); }
+        @JavascriptInterface public String datadir() { return call("datadir", new JSONObject()); }
+        @JavascriptInterface public String stubdir() { return call("stubdir", new JSONObject()); }
+        @JavascriptInterface public String networkInfo() { return call("networkInfo", new JSONObject()); }
+        @JavascriptInterface public String localAddresses() { return call("localAddresses", new JSONObject()); }
+        @JavascriptInterface public String getSystemDnsServers() { return call("getSystemDnsServers", new JSONObject()); }
+        @JavascriptInterface public int sdk() {
+            try {
+                return Integer.parseInt(call("sdk", new JSONObject()));
+            } catch (Throwable t) {
+                return 0;
+            }
+        }
+        @JavascriptInterface public String tetherOffloadDisabled() { return call("tetherOffloadDisabled", new JSONObject()); }
+        @JavascriptInterface public String setMode(String mode) { return call("setMode", jo("mode", mode)); }
+        @JavascriptInterface public String toast(String msg) { return call("toast", jo("msg", msg)); }
+        @JavascriptInterface public String readClipboard() { return call("readClipboard", new JSONObject()); }
+        @JavascriptInterface public String writeClipboard(String text) { return call("writeClipboard", jo("text", text)); }
+        @JavascriptInterface public String getAlwaysOnState() { return call("getAlwaysOnState", new JSONObject()); }
+        @JavascriptInterface public String openVpnSettings() { return call("openVpnSettings", new JSONObject()); }
+        @JavascriptInterface public boolean getAutoUpdateCheck() { return "true".equals(call("getAutoUpdateCheck", new JSONObject())); }
+        @JavascriptInterface public String setAutoUpdateCheck(boolean on) { return call("setAutoUpdateCheck", jo("on", on)); }
+        @JavascriptInterface public String getUpdateInfo() { return call("getUpdateInfo", new JSONObject()); }
+        @JavascriptInterface public String checkUpdate(String callback) { return call("checkUpdate", jo("callback", callback)); }
+        @JavascriptInterface public String installUpdate() { return call("installUpdate", new JSONObject()); }
+        @JavascriptInterface public String cancelUpdateInstall() { return call("cancelUpdateInstall", new JSONObject()); }
+        @JavascriptInterface public String openUrl(String url) { return call("openUrl", jo("url", url)); }
+        @JavascriptInterface public String syncStatus(boolean running, String nodeName) { return call("syncStatus", jo("running", running, "nodeName", nodeName)); }
+        @JavascriptInterface public String hotspotInfo() { return call("hotspotInfo", new JSONObject()); }
+        @JavascriptInterface public String hotspotRequestPermission() { return call("hotspotRequestPermission", new JSONObject()); }
+        @JavascriptInterface public String hotspotOpenShizuku() { return call("hotspotOpenShizuku", new JSONObject()); }
+        @JavascriptInterface public String hotspotOpenAdbPairing() { return call("hotspotOpenAdbPairing", new JSONObject()); }
+        @JavascriptInterface public String hotspotStart(String options, String callback) { return call("hotspotStart", jo("options", options, "callback", callback)); }
+        @JavascriptInterface public String hotspotStop(String callback) { return call("hotspotStop", jo("callback", callback)); }
+        @JavascriptInterface public String remoteWebGet(String callback) { return call("remoteWebGet", jo("callback", callback)); }
+        @JavascriptInterface public String remoteWebApply(String json, String callback) { return call("remoteWebApply", jo("json", json, "callback", callback)); }
+        @JavascriptInterface public String getAppSettings() { return call("getAppSettings", new JSONObject()); }
+        @JavascriptInterface public String setAppSettings(String json) { return call("setAppSettings", jo("json", json)); }
+        @JavascriptInterface public String applyUiScale() { return call("applyUiScale", new JSONObject()); }
+        @JavascriptInterface public boolean isSystemNight() { return "true".equals(call("isSystemNight", new JSONObject())); }
+        @JavascriptInterface public String getSystemPalette() { return call("getSystemPalette", new JSONObject()); }
+        @JavascriptInterface public String setChrome(String bgHex, boolean lightBars) { return call("setChrome", jo("bgHex", bgHex, "lightBars", lightBars)); }
+    }
 }

@@ -1,38 +1,44 @@
-//! Host-facing view of the Android JNI boundary (ADR-007).
+//! Android JNI boundary and component handler engine (ADR-007, U10–U15).
 //!
 //! ADR-007 keeps only framework entry points (`Activity`, `Service`,
-//! `VpnService`, `TileService`, `ContentProvider`, receivers) as generated,
-//! logic-free Java shim code. Everything else crosses the boundary through
-//! JNI functions exported by this crate for the Android target:
+//! `VpnService`, `TileService`, `ContentProvider`, receivers, `JobService`) as
+//! generated, logic-free Java shim code. Everything else crosses the boundary
+//! through JNI functions exported by this crate for the Android target:
 //!
-//! * [`handlers`] holds the pure Rust functions behind representative JNI
-//!   entry points; it compiles and is tested on every host.
-//! * On Android, `crate::jni_bridge` (compiled only for
-//!   `target_os = "android"`) exports the
-//!   `Java_com_huskydg_magicv2ray_NativeBridge_*` symbols and forwards JNI
-//!   values to [`handlers`].
-//! * On other targets, [`platform`] is a minimal stub with the same entry
-//!   points as plain Rust functions over `&str`/`i64`, so host tests exercise
-//!   the same forwarding path without a JVM.
+//! * [`Engine`] holds the Rust-side logic for every component. Each handler
+//!   method takes a [`PlatformOps`] implementation, runs the ported pure
+//!   modules / host adapters ([`crate::android_host`]) and returns a JSON
+//!   *plan*: `{"ok":true, ..., "actions":[{"op":...}, ...]}`. The generated
+//!   Java shim executes the actions with framework calls and forwards the
+//!   result to the framework.
+//! * On Android, `crate::jni_bridge` exports the
+//!   `Java_com_huskydg_magicv2ray_NativeBridge_*` symbols, guards every call
+//!   with `catch_unwind`, and uses `JniOps` as [`PlatformOps`] (Java
+//!   `NativeBridge.platform` callbacks + `NativeBridge.runActions`).
+//! * On other targets, [`stub`] exposes the same entry points as plain Rust
+//!   functions over a global [`Engine`] with [`StubOps`], so host tests
+//!   exercise the same dispatch path without a JVM. Tests also drive
+//!   [`Engine`] directly with a fake [`PlatformOps`].
 //!
-//! The generated Java shim declares (logic-free; produced by the build tool
-//! in the U16 work):
-//!
-//! ```java
-//! package com.huskydg.magicv2ray;
-//! final class NativeBridge {
-//!     static { System.loadLibrary("mv2r_android"); }
-//!     static native String nativeBridgeInfo();
-//!     static native String nativeMaskLogText(String text);
-//!     static native String nativeRedactConfig(String raw);
-//!     static native String nativeUpdateNoCacheUrl(String address, long nowMs);
-//!     static native String nativeUidLookupReply(String line, int sdk, boolean peerIsOwner, long ownerUid);
-//! }
-//! ```
-//!
-//! These five entry points are a skeleton proving the build and the calling
-//! convention; the full bridge surface (KsuBridge `window.ksu`, MainActivity
-//! lifecycle, VpnService callbacks) is added unit by unit.
+//! The generated Java shim (`rust/android/shim/java`) declares the matching
+//! `NativeBridge` methods; the `xtask` test `native_bridge_matches_jni_exports`
+//! cross-checks the declarations against the exported symbols.
+
+use crate::android_host::{
+    apk_receiver_event, external_api_info, intent_from_json, AndroidBridgeHost, AndroidHotspotHost,
+    AndroidSessionHost, AndroidVpnHost, AppEnv, HostState, PlatformOps, ROOT_MODDIR, ROOT_STUB_DIR,
+};
+use crate::external_nodes;
+use crate::external_session::{self, SessionHost};
+use crate::ksu_bridge;
+use crate::org_json;
+use crate::remote_config::RemoteConfig;
+use crate::shizuku_hotspot::{self, HotspotStartHost};
+use crate::update_check;
+use crate::vpn_plan::{self, ApplyAction, NetChange, ServiceUpdate, VpnResult};
+use regex::Regex;
+use serde_json::{json, Map, Value};
+use std::sync::OnceLock;
 
 /// Pure handlers behind the representative JNI entry points.
 pub mod handlers {
@@ -42,11 +48,11 @@ pub mod handlers {
     use serde_json::json;
 
     /// Protocol version of the JNI handler set (bump on breaking changes).
-    pub const BRIDGE_VERSION: i64 = 1;
+    pub const BRIDGE_VERSION: i64 = 2;
 
-    /// Modules already ported and reachable through this crate (informational
-    /// for the shim / diagnostics).
-    pub const PORTED_MODULES: [&str; 14] = [
+    /// Modules ported and reachable through this crate (informational for the
+    /// shim / diagnostics).
+    pub const PORTED_MODULES: [&str; 38] = [
         "remote_auth",
         "remote_config",
         "remote_json",
@@ -61,15 +67,39 @@ pub mod handlers {
         "get_real_interface",
         "net_info",
         "latency_probe",
+        "external_nodes",
+        "external_session",
+        "ksu_bridge",
+        "http_bridge",
+        "vpn_plan",
+        "nonroot_env",
+        "traffic_meter",
+        "module_installer",
+        "always_on",
+        "oom_guard",
+        "adb_cert",
+        "adb_ports",
+        "shizuku_hotspot",
+        "apk_installer",
+        "system_dns",
+        "remote_packages",
+        "users_main",
+        "external_app_log",
+        "app_prefs",
+        "geo_assets",
+        "local_proxy",
+        "shell_quote",
+        "org_json",
+        "android_host",
     ];
 
-    /// `NativeBridge.nativeBridgeInfo`: `{"ok":true,"bridge":1,"library":"mv2r_android",...}`.
+    /// `NativeBridge.nativeBridgeInfo`: `{"ok":true,"bridge":2,"library":"mv2r_android",...}`.
     pub fn bridge_info() -> String {
         let v = json!({
             "ok": true,
             "bridge": BRIDGE_VERSION,
             "library": "mv2r_android",
-            "modules": PORTED_MODULES,
+            "modules": PORTED_MODULES.as_slice(),
         });
         crate::org_json::to_string(&v)
     }
@@ -103,32 +133,1577 @@ pub mod handlers {
     }
 }
 
+// ------------------------------------------------------------------ helpers
+
+fn parse_json_opt(text: Option<&str>) -> Value {
+    match text {
+        Some(t) if !t.trim().is_empty() => crate::remote_json::parse(t).unwrap_or(Value::Null),
+        _ => Value::Null,
+    }
+}
+
+/// Encodes the handler result plus the actions queued on `ops`.
+fn plan_with(fields: Map<String, Value>, ops: &mut dyn PlatformOps) -> String {
+    let mut o = Map::new();
+    o.insert("ok".into(), Value::Bool(true));
+    for (k, v) in fields {
+        o.insert(k, v);
+    }
+    o.insert("actions".into(), Value::Array(ops.take_actions()));
+    org_json::to_string(&Value::Object(o))
+}
+
+fn plan(ops: &mut dyn PlatformOps, fields: Value) -> String {
+    let m = match fields {
+        Value::Object(m) => m,
+        other => {
+            let mut m = Map::new();
+            m.insert("result".into(), other);
+            m
+        }
+    };
+    plan_with(m, ops)
+}
+
+fn error_plan(error: &str, ops: &mut dyn PlatformOps) -> String {
+    let mut o = Map::new();
+    o.insert("ok".into(), Value::Bool(false));
+    o.insert("error".into(), Value::String(error.to_string()));
+    o.insert("actions".into(), Value::Array(ops.take_actions()));
+    org_json::to_string(&Value::Object(o))
+}
+
+fn link_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(ksu_bridge::OPEN_URL_RE).expect("valid url regex"))
+}
+
+/// `MainActivity.linkUrl`: an http(s) subscription URL from a
+/// `v2rayng://` / `magicv2ray://` VIEW intent.
+pub fn link_url(intent: &Value) -> Option<String> {
+    if intent.get("action").and_then(Value::as_str) != Some(external_session::INTENT_ACTION_VIEW) {
+        return None;
+    }
+    let data = intent.get("data").and_then(Value::as_str)?;
+    let scheme = external_session::uri_scheme(data)?;
+    if scheme != "v2rayng" && scheme != "magicv2ray" {
+        return None;
+    }
+    let url = external_nodes::query_param(data, "url")?;
+    let url = external_nodes::java_trim(&url).to_string();
+    if link_re().is_match(&url) {
+        Some(url)
+    } else {
+        None
+    }
+}
+
+/// `MainActivity.providerAdd`: `magicv2ray://add-provider?url=..&remark=..`
+/// (and the common misspelling `add-privider`) as `{"url","remark"}` JSON.
+pub fn provider_add(intent: &Value) -> Option<String> {
+    if intent.get("action").and_then(Value::as_str) != Some(external_session::INTENT_ACTION_VIEW) {
+        return None;
+    }
+    let data = intent.get("data").and_then(Value::as_str)?;
+    if external_session::uri_scheme(data) != Some("magicv2ray") {
+        return None;
+    }
+    let host = external_nodes::uri_host(data)?;
+    if host != "add-provider" && host != "add-privider" {
+        return None;
+    }
+    let url = external_nodes::query_param(data, "url")?;
+    let url = external_nodes::java_trim(&url).to_string();
+    if url.is_empty() || url.encode_utf16().count() > 2048 {
+        return None;
+    }
+    let remark = external_nodes::query_param(data, "remark")
+        .or_else(|| external_nodes::query_param(data, "name"))
+        .unwrap_or_default();
+    let remark = external_nodes::java_trim(&remark).to_string();
+    Some(org_json::to_string(&json!({"url": url, "remark": remark})))
+}
+
+/// Whether `intent` is an external-control intent (connect/disconnect deep
+/// link or the CONNECT/DISCONNECT actions).
+pub fn is_external_intent(intent: &Value) -> bool {
+    let action = intent.get("action").and_then(Value::as_str).unwrap_or("");
+    if action == external_session::ACTION_CONNECT || action == external_session::ACTION_DISCONNECT {
+        return true;
+    }
+    if action == external_session::INTENT_ACTION_VIEW {
+        if let Some(data) = intent.get("data").and_then(Value::as_str) {
+            if external_session::uri_scheme(data) == Some("magicv2ray") {
+                if let Some(host) = external_nodes::uri_host(data) {
+                    if host == "connect" || host == "disconnect" {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+const FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY: i64 = 0x0010_0000;
+
+fn launched_from_history(intent: &Value) -> bool {
+    org_json::opt_long(intent, "flags", 0) & FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+}
+
+fn string_list(v: Option<&Value>) -> Vec<String> {
+    match v {
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect(),
+        Some(Value::String(s)) => {
+            let parsed = crate::remote_json::parse(s).unwrap_or(Value::Null);
+            string_list(Some(&parsed))
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// `android.content.pm.PackageInstaller` status constants used by
+/// `ApkInstallReceiver`.
+pub const STATUS_PENDING_USER_ACTION: i32 = -1;
+pub const STATUS_SUCCESS: i32 = 0;
+pub const STATUS_FAILURE_ABORTED: i32 = -3;
+
+fn json_opt(text: Option<&str>) -> Value {
+    parse_json_opt(text)
+}
+
+fn opt_str<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).and_then(Value::as_str)
+}
+
+fn typed_string(s: impl Into<String>) -> Value {
+    json!({"t": "s", "v": s.into()})
+}
+fn typed_int(i: i32) -> Value {
+    json!({"t": "i", "v": i})
+}
+fn typed_long(l: i64) -> Value {
+    json!({"t": "l", "v": l})
+}
+fn typed_bool(b: bool) -> Value {
+    json!({"t": "z", "v": b})
+}
+
+/// Parses a polled service state (`{"state":"running|failed|stopped","detail"}`).
+pub fn parse_service_update(text: &str) -> Option<ServiceUpdate> {
+    let v = crate::remote_json::parse(text).ok()?;
+    match org_json::opt_str(&v, "state").as_str() {
+        "running" => Some(ServiceUpdate::Running),
+        "stopped" => Some(ServiceUpdate::Stopped),
+        "failed" => Some(ServiceUpdate::Failed(org_json::opt_string(
+            &v, "detail", "",
+        ))),
+        _ => None,
+    }
+}
+
+fn bundle_map(pairs: Vec<(&str, Value)>) -> Value {
+    let mut m = Map::new();
+    for (k, v) in pairs {
+        m.insert(k.to_string(), v);
+    }
+    Value::Object(m)
+}
+
+// ------------------------------------------------------------------ Engine
+
+/// Persistent Rust-side state of the generated Android shim.
+pub struct Engine {
+    pub env: AppEnv,
+    pub state: HostState,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Engine {
+    pub fn new() -> Self {
+        Self {
+            env: AppEnv::default(),
+            state: HostState::default(),
+        }
+    }
+
+    pub fn attach(&mut self, env_json: Option<&str>) -> String {
+        let env = AppEnv::from_json(env_json);
+        self.state.vpn.service_present = self.state.vpn.service_present && env.non_root;
+        self.env = env;
+        org_json::to_string(&json!({
+            "ok": true,
+            "bridge": handlers::BRIDGE_VERSION,
+            "package": self.env.package_name,
+        }))
+    }
+
+    fn bridge_dispatch(&mut self, ops: &mut dyn PlatformOps, method: &str, args: Value) -> String {
+        let dispatched = {
+            let mut host = AndroidBridgeHost::new(ops, &mut self.state);
+            ksu_bridge::dispatch_json(&mut host, method, &args)
+        };
+        match dispatched {
+            Some(r) => {
+                let (result, _delivered) = if r.starts_with("window[") {
+                    ops.action(json!({"op": "evalJs", "js": r}));
+                    (String::new(), true)
+                } else {
+                    (r, false)
+                };
+                plan(ops, json!({"method": method, "result": result}))
+            }
+            None => error_plan("unknown method", ops),
+        }
+    }
+
+    // ---------------------------------------------------------- MainActivity
+
+    fn process_external(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        intent_v: &Value,
+        caller_override: Option<&str>,
+        broadcast: bool,
+    ) -> Option<Value> {
+        let intent = intent_from_json(intent_v)?;
+        let caller = match caller_override {
+            Some(c) if !c.is_empty() && c != self.env.package_name => Some(c.to_string()),
+            _ => external_session::caller_of(
+                Some(&intent),
+                intent_v.get("referrer").and_then(Value::as_str),
+                &self.env.package_name,
+            ),
+        };
+        let req = {
+            let mut sh = AndroidSessionHost { ops: &mut *ops };
+            self.state
+                .external
+                .request(&mut sh, Some(&intent), caller.as_deref(), broadcast)?
+        };
+        if req.get("action").and_then(Value::as_str) == Some("disconnect") {
+            let had = {
+                let mut sh = AndroidSessionHost { ops: &mut *ops };
+                self.state.external.is_active(&mut sh)
+            };
+            {
+                let mut sh = AndroidSessionHost { ops: &mut *ops };
+                self.state.external.end(&mut sh);
+            }
+            return Some(json!({"action": "disconnect", "had": had}));
+        }
+        {
+            let mut sh = AndroidSessionHost { ops: &mut *ops };
+            self.state.external.queue(&mut sh, &req);
+        }
+        if self.state.activity_alive && self.state.activity_resumed {
+            ops.action(
+                json!({"op": "evalJs", "js": "window.checkExternalRequest&&window.checkExternalRequest()"}),
+            );
+        } else {
+            let mut sh = AndroidSessionHost { ops: &mut *ops };
+            self.state.external.notify_pending(&mut sh, &req);
+        }
+        Some(req)
+    }
+
+    fn handle_intent_for_activity(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        intent: &Value,
+        restored: bool,
+    ) -> Map<String, Value> {
+        let mut out = Map::new();
+        if !intent.is_object() {
+            return out;
+        }
+        if !restored && !launched_from_history(intent) {
+            if opt_str(intent, "action") == Some(external_session::ACTION_REVIEW) {
+                ops.action(
+                    json!({"op": "evalJs", "js": "window.checkExternalRequest&&window.checkExternalRequest()"}),
+                );
+                out.insert("external".into(), Value::String("review".into()));
+                return out;
+            }
+            if is_external_intent(intent) {
+                if let Some(res) = self.process_external(ops, intent, None, false) {
+                    out.insert("external".into(), res);
+                    return out;
+                }
+            }
+        }
+        if let Some(url) = link_url(intent) {
+            self.state.pending_link = url.clone();
+            self.state.pending.insert("link".to_string(), url.clone());
+            out.insert("link".into(), Value::String(url));
+            if self.state.activity_alive && self.state.activity_resumed {
+                ops.action(
+                    json!({"op": "evalJs", "js": "window.checkDeepLink&&window.checkDeepLink()"}),
+                );
+            }
+        }
+        if let Some(add) = provider_add(intent) {
+            self.state.pending_provider_add = add.clone();
+            self.state
+                .pending
+                .insert("provider_add".to_string(), add.clone());
+            out.insert("providerAdd".into(), Value::String(add));
+            if self.state.activity_alive && self.state.activity_resumed {
+                ops.action(json!({"op": "evalJs", "js": "window.checkProviderAdd&&window.checkProviderAdd()"}));
+            }
+        }
+        out
+    }
+
+    /// `MainActivity.onCreate`: sweep stale sessions, apply the launching
+    /// intent (external control / deep links), ask the platform to sync the
+    /// remote WebUI service. Returns `{"link","providerAdd","external",...}`
+    /// plus actions.
+    pub fn activity_on_create(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        restored: bool,
+        intent_json: Option<&str>,
+    ) -> String {
+        self.state.activity_alive = true;
+        self.state.activity_resumed = true;
+        // best-effort stale session sweep
+        {
+            let mut sh = AndroidSessionHost { ops: &mut *ops };
+            self.state.external.sweep_stale(&mut sh);
+        }
+        self.state.pending.remove("link");
+        self.state.pending.remove("provider_add");
+        let intent = json_opt(intent_json);
+        let mut result = Map::new();
+        result.insert("restored".into(), Value::Bool(restored));
+        for (k, v) in self.handle_intent_for_activity(ops, &intent, restored) {
+            result.insert(k, v);
+        }
+        let _ = ops.call("remote.ensure", &json!({}));
+        plan_with(result, ops)
+    }
+
+    pub fn activity_on_resume(&mut self, ops: &mut dyn PlatformOps) -> String {
+        self.state.activity_resumed = true;
+        plan(ops, json!({"resumed": true}))
+    }
+
+    pub fn activity_on_pause(&mut self, ops: &mut dyn PlatformOps) -> String {
+        self.state.activity_resumed = false;
+        plan(ops, json!({"resumed": false}))
+    }
+
+    pub fn activity_on_new_intent(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        intent_json: Option<&str>,
+    ) -> String {
+        self.state.activity_alive = true;
+        self.state.activity_resumed = true;
+        let intent = json_opt(intent_json);
+        let result = self.handle_intent_for_activity(ops, &intent, false);
+        plan(ops, Value::Object(result))
+    }
+
+    pub fn activity_on_destroy(&mut self, ops: &mut dyn PlatformOps) -> String {
+        self.state.activity_alive = false;
+        self.state.activity_resumed = false;
+        plan(ops, json!({"alive": false}))
+    }
+
+    // ---------------------------------------------------------- KsuBridge
+
+    pub fn ksu_call(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        method: &str,
+        args_json: Option<&str>,
+    ) -> String {
+        let args = json_opt(args_json);
+        let args = if args.is_object() {
+            args
+        } else {
+            Value::Object(Map::new())
+        };
+        self.bridge_dispatch(ops, method, args)
+    }
+
+    pub fn ksu_exec(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        command: Option<&str>,
+        options: Option<&str>,
+        callback: Option<&str>,
+    ) -> String {
+        self.bridge_dispatch(
+            ops,
+            "exec",
+            json!({
+                "command": command.unwrap_or(""),
+                "options": options.unwrap_or(""),
+                "callback": callback.unwrap_or("")
+            }),
+        )
+    }
+
+    pub fn ksu_list_packages(&mut self, ops: &mut dyn PlatformOps, ptype: Option<&str>) -> String {
+        self.bridge_dispatch(ops, "listPackages", json!({"type": ptype.unwrap_or("")}))
+    }
+
+    pub fn ksu_get_packages_info(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        names_json: Option<&str>,
+    ) -> String {
+        self.bridge_dispatch(
+            ops,
+            "getPackagesInfo",
+            json!({"names": names_json.unwrap_or("[]")}),
+        )
+    }
+
+    pub fn ksu_read_clipboard(&mut self, ops: &mut dyn PlatformOps) -> String {
+        self.bridge_dispatch(ops, "readClipboard", json!({}))
+    }
+
+    pub fn ksu_write_clipboard(&mut self, ops: &mut dyn PlatformOps, text: Option<&str>) -> String {
+        self.bridge_dispatch(ops, "writeClipboard", json!({"text": text.unwrap_or("")}))
+    }
+
+    pub fn ksu_storage_dir(&mut self, ops: &mut dyn PlatformOps, which: Option<&str>) -> String {
+        let method = match which.unwrap_or("") {
+            "assets" | "assetsdir" => "assetsdir",
+            "moddir" | "module" => "moddir",
+            "datadir" | "data" => "datadir",
+            "stubdir" | "stubs" => "stubdir",
+            "override" | "overrideDir" => "overrideDir",
+            other => return error_plan(&format!("unknown storage dir: {other}"), ops),
+        };
+        self.bridge_dispatch(ops, method, json!({}))
+    }
+
+    pub fn ksu_set_mode(&mut self, ops: &mut dyn PlatformOps, mode: Option<&str>) -> String {
+        self.bridge_dispatch(ops, "setMode", json!({"mode": mode.unwrap_or("")}))
+    }
+
+    // ---------------------------------------------------------- MagicVpnService
+
+    pub fn vpn_on_create(&mut self, ops: &mut dyn PlatformOps) -> String {
+        self.state.vpn.service_present = true;
+        self.state.vpn.engine_up = false;
+        self.state.vpn.starting = false;
+        self.state.vpn.tun_present = false;
+        self.state.vpn.standby = false;
+        plan(ops, json!({"present": true}))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn vpn_on_start_command(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        action: Option<&str>,
+        intent_present: bool,
+        tun_present: bool,
+        starting: bool,
+        can_auto_start: bool,
+    ) -> String {
+        self.state.vpn.tun_present = tun_present;
+        if action == Some(vpn_plan::ACTION_START) {
+            self.state.vpn.starting = starting;
+        }
+        let decision = vpn_plan::start_command_plan(
+            intent_present,
+            action,
+            tun_present,
+            starting,
+            can_auto_start,
+        );
+        // android.app.Service.START_NOT_STICKY
+        const START_NOT_STICKY: i32 = 2;
+        let mut result = Map::new();
+        result.insert("ret".into(), Value::from(START_NOT_STICKY));
+        match decision {
+            vpn_plan::StartCommandPlan::BringUp => {
+                result.insert("plan".into(), Value::String("bringUp".into()));
+                ops.action(json!({"op": "startForeground"}));
+                ops.action(json!({"op": "vpnBringUp"}));
+            }
+            vpn_plan::StartCommandPlan::Ignore => {
+                result.insert("plan".into(), Value::String("ignore".into()));
+            }
+            vpn_plan::StartCommandPlan::AutoStart => {
+                result.insert("plan".into(), Value::String("autoStart".into()));
+                self.state.vpn_ctl.mark_starting();
+                self.state.vpn.starting = true;
+                ops.action(json!({"op": "startForeground"}));
+                ops.action(json!({"op": "vpnBringUp"}));
+            }
+            vpn_plan::StartCommandPlan::FailAlwaysOn => {
+                result.insert("plan".into(), Value::String("failAlwaysOn".into()));
+                result.insert(
+                    "error".into(),
+                    Value::String(vpn_plan::ALWAYS_ON_NO_CONFIG_ERROR.into()),
+                );
+                {
+                    let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+                    self.state
+                        .vpn_ctl
+                        .set_failed(&mut host, Some(vpn_plan::ALWAYS_ON_NO_CONFIG_ERROR));
+                }
+                ops.action(json!({"op": "stopSelf"}));
+            }
+            vpn_plan::StartCommandPlan::StopSelf => {
+                result.insert("plan".into(), Value::String("stopSelf".into()));
+                ops.action(json!({"op": "stopSelf"}));
+            }
+            vpn_plan::StartCommandPlan::Keep => {
+                result.insert("plan".into(), Value::String("keep".into()));
+            }
+        }
+        plan_with(result, ops)
+    }
+
+    pub fn vpn_on_revoke(&mut self, ops: &mut dyn PlatformOps) -> String {
+        {
+            let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+            self.state
+                .vpn_ctl
+                .set_failed(&mut host, Some(vpn_plan::VPN_PERMISSION_REVOKED_ERROR));
+        }
+        self.state.vpn.tun_present = false;
+        self.state.vpn.engine_up = false;
+        self.state.vpn.starting = false;
+        self.state.vpn.standby = false;
+        self.state.vpn.service_present = false;
+        ops.action(json!({"op": "closeTun"}));
+        plan(
+            ops,
+            json!({"error": vpn_plan::VPN_PERMISSION_REVOKED_ERROR}),
+        )
+    }
+
+    pub fn vpn_on_destroy(&mut self, ops: &mut dyn PlatformOps) -> String {
+        {
+            let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+            self.state.vpn_ctl.set_stopped(&mut host);
+        }
+        self.state.vpn.service_present = false;
+        self.state.vpn.engine_up = false;
+        self.state.vpn.starting = false;
+        self.state.vpn.tun_present = false;
+        self.state.vpn.standby = false;
+        ops.action(json!({"op": "closeTun"}));
+        plan(ops, json!({"present": false}))
+    }
+
+    pub fn vpn_set_service_state(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        present: bool,
+        state_name: Option<&str>,
+        detail: Option<&str>,
+    ) -> String {
+        self.state.vpn.service_present = present;
+        let state_name = state_name.unwrap_or("");
+        let detail = detail.unwrap_or("");
+        match state_name {
+            "running" => {
+                self.state.vpn.engine_up = true;
+                self.state.vpn.starting = false;
+                self.state.vpn.pending_update = Some(ServiceUpdate::Running);
+                let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+                self.state.vpn_ctl.set_running(&mut host);
+            }
+            "failed" => {
+                self.state.vpn.engine_up = false;
+                self.state.vpn.starting = false;
+                self.state.vpn.pending_update = Some(ServiceUpdate::Failed(detail.to_string()));
+                {
+                    let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+                    self.state.vpn_ctl.set_failed(&mut host, Some(detail));
+                }
+            }
+            "stopped" => {
+                self.state.vpn.engine_up = false;
+                self.state.vpn.starting = false;
+                self.state.vpn.pending_update = Some(ServiceUpdate::Stopped);
+                {
+                    let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+                    self.state.vpn_ctl.set_stopped(&mut host);
+                }
+            }
+            _ => {}
+        }
+        plan(ops, json!({"state": state_name, "detail": detail}))
+    }
+
+    /// `MagicVpnService.openTun` plan: everything to feed into
+    /// `VpnService.Builder`, computed by [`vpn_plan::build_tun_plan`].
+    pub fn vpn_build_tun_plan(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        settings_json: Option<&str>,
+        routed: bool,
+        sdk: i32,
+        package_name: &str,
+        excluded_apps_json: Option<&str>,
+    ) -> String {
+        let settings = {
+            let v = json_opt(settings_json);
+            if v.is_object() {
+                v
+            } else {
+                Value::Object(Map::new())
+            }
+        };
+        let excluded_val = json_opt(excluded_apps_json);
+        let excluded = string_list(Some(&excluded_val));
+        let tun = vpn_plan::build_tun_plan(&settings, routed, sdk, package_name, &excluded);
+        let addresses: Vec<Value> = tun.addresses.iter().map(|(a, p)| json!([a, p])).collect();
+        let routes: Vec<Value> = tun.routes.iter().map(|(a, p)| json!([a, p])).collect();
+        let exclude_routes: Vec<Value> = tun
+            .exclude_routes
+            .iter()
+            .map(|(ip, p)| json!([ip.to_string(), p]))
+            .collect();
+        plan(
+            ops,
+            json!({
+                "session": tun.session,
+                "mtu": tun.mtu,
+                "addresses": addresses,
+                "routes": routes,
+                "dnsServers": tun.dns_servers,
+                "metered": tun.metered,
+                "excludeRoutes": exclude_routes,
+                "disallowed": tun.disallowed,
+                "establishError": tun.establish_error(),
+            }),
+        )
+    }
+
+    pub fn vpn_proxy_control(&mut self, ops: &mut dyn PlatformOps, verb: &str) -> String {
+        let r = {
+            let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+            self.state.vpn_ctl.handle(&mut host, verb)
+        };
+        plan(ops, json!({"code": r.code, "out": r.out, "err": r.err}))
+    }
+
+    /// `VpnController.start` phase 1 for the JNI bridge: returns
+    /// `{"done":false}` when the caller must poll the Java service, or a
+    /// final `{"done":true,"code","out","err"}` plan.
+    pub fn vpn_start_begin(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let res = {
+            let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+            self.state.vpn_ctl.begin_start(&mut host)
+        };
+        match res {
+            Err(r) => plan(
+                ops,
+                json!({"done": true, "code": r.code, "out": r.out, "err": r.err}),
+            ),
+            Ok(()) => plan(ops, json!({"done": false})),
+        }
+    }
+
+    /// `VpnController.start` phase 2: `update_json` is the last polled
+    /// `{"state":"running|failed|stopped","detail":...}` or `None` on timeout.
+    pub fn vpn_start_finish(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        update_json: Option<&str>,
+    ) -> String {
+        let update = update_json.and_then(parse_service_update);
+        let r = {
+            let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+            self.state.vpn_ctl.finish_start(&mut host, update)
+        };
+        plan(
+            ops,
+            json!({"done": true, "code": r.code, "out": r.out, "err": r.err}),
+        )
+    }
+
+    pub fn vpn_on_network_kind(&mut self, ops: &mut dyn PlatformOps, kind: i32) -> String {
+        if self.state.vpn.switch.is_none() {
+            self.state.vpn.switch = Some(vpn_plan::NetworkSwitch::from_settings(
+                &self.state.vpn.settings,
+                kind,
+            ));
+        }
+        let change = self
+            .state
+            .vpn
+            .switch
+            .as_mut()
+            .map(|s| s.on_net_kind(kind))
+            .unwrap_or(NetChange::Ignore);
+        let (name, delay) = match change {
+            NetChange::Ignore => ("ignore", 0),
+            NetChange::NoChange => ("none", 0),
+            NetChange::ApplyNow => ("applyNow", 0),
+            NetChange::ApplyAfterDebounce(ms) => ("applyAfterDebounce", ms as i64),
+        };
+        plan(ops, json!({"change": name, "delayMs": delay}))
+    }
+
+    pub fn vpn_apply_network(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let action = self
+            .state
+            .vpn
+            .switch
+            .as_mut()
+            .map(|s| s.apply_network())
+            .unwrap_or(ApplyAction::None);
+        let name = match action {
+            ApplyAction::None => "none",
+            ApplyAction::Resume => {
+                self.state.vpn.standby = false;
+                ops.action(json!({"op": "vpnResume"}));
+                "resume"
+            }
+            ApplyAction::Suspend => {
+                self.state.vpn.standby = true;
+                ops.action(json!({"op": "vpnSuspend"}));
+                "suspend"
+            }
+        };
+        plan(ops, json!({"action": name}))
+    }
+
+    // ---------------------------------------------------------- CoreTileService
+
+    fn tile_query(&mut self, ops: &mut dyn PlatformOps) -> (i32, &'static str, String) {
+        let non_root = self.ops_env_non_root(ops);
+        if non_root {
+            let running = {
+                let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+                self.state.vpn_ctl.is_running(&mut host)
+            };
+            if running {
+                return (2, "active", self.tile_subtitle(ops, true));
+            }
+            let ready = ops
+                .call("vpn.config_ready", &json!({}))
+                .as_bool()
+                .unwrap_or(false);
+            if ready {
+                (1, "inactive", "Off".to_string())
+            } else {
+                (0, "unavailable", "Unavailable".to_string())
+            }
+        } else {
+            let helper = format!("{ROOT_MODDIR}/bin/xhuskydg_helper");
+            let script = format!(
+                "[ -p {ROOT_STUB_DIR}/run/control.pipe ] || {{ echo none; exit 0; }}\n{} proxy_control status 2>/dev/null; exit 0",
+                crate::shell_quote::sq(&helper),
+            );
+            let r = ops.run_script(&script, 15_000);
+            let out = r.out.trim();
+            if out.ends_with("running") {
+                (2, "active", self.tile_subtitle(ops, true))
+            } else if out.ends_with("stopped") || out.ends_with("crashed") {
+                (1, "inactive", "Off".to_string())
+            } else {
+                (0, "unavailable", "Unavailable".to_string())
+            }
+        }
+    }
+
+    fn ops_env_non_root(&self, ops: &mut dyn PlatformOps) -> bool {
+        ops.env().non_root
+    }
+
+    fn tile_subtitle(&mut self, ops: &mut dyn PlatformOps, active: bool) -> String {
+        if !active {
+            return "Off".to_string();
+        }
+        // active external session shows "RUNNING - <name>"
+        let active_session = {
+            let mut sh = AndroidSessionHost { ops: &mut *ops };
+            self.state.external.is_active(&mut sh)
+        };
+        if active_session {
+            let mut sh = AndroidSessionHost { ops: &mut *ops };
+            let name = self.state.external.name(&mut sh);
+            return format!("RUNNING - {name}");
+        }
+        "On".to_string()
+    }
+
+    pub fn tile_refresh(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let (tile_state, state, subtitle) = self.tile_query(ops);
+        let non_root = self.ops_env_non_root(ops);
+        if !non_root && state != "unavailable" {
+            ops.action(json!({"op": "notifyRoot", "running": state == "active"}));
+        }
+        plan(
+            ops,
+            json!({"tileState": tile_state, "state": state, "subtitle": subtitle}),
+        )
+    }
+
+    pub fn tile_click(&mut self, ops: &mut dyn PlatformOps, tile_state: i32) -> String {
+        if tile_state == 0 {
+            ops.action(json!({"op": "openApp"}));
+            return plan(
+                ops,
+                json!({"action": "openApp", "tileState": 0, "state": "unavailable"}),
+            );
+        }
+        if self.state.tile_busy {
+            return plan(ops, json!({"action": "busy"}));
+        }
+        self.state.tile_busy = true;
+        let turn_off = tile_state == 2;
+        let non_root = self.ops_env_non_root(ops);
+        let external_active = {
+            let mut sh = AndroidSessionHost { ops: &mut *ops };
+            self.state.external.is_active(&mut sh)
+        };
+        let mut code = 0;
+        let mut out = String::new();
+        let mut err = String::new();
+        if turn_off && external_active {
+            let mut sh = AndroidSessionHost { ops: &mut *ops };
+            self.state.external.end(&mut sh);
+        } else if non_root {
+            let verb = if turn_off { "stop" } else { "start" };
+            let r: VpnResult = {
+                let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+                self.state.vpn_ctl.handle(&mut host, verb)
+            };
+            code = r.code;
+            out = r.out;
+            err = r.err;
+        } else {
+            let helper = format!("{ROOT_MODDIR}/bin/xhuskydg_helper");
+            let script = format!(
+                "{} proxy_control {} 2>&1",
+                crate::shell_quote::sq(&helper),
+                if turn_off { "stop" } else { "start" }
+            );
+            let r = ops.run_script(&script, 60_000);
+            code = r.code;
+            out = r.out;
+            err = r.err;
+        }
+        let (new_state, name, subtitle) = self.tile_query(ops);
+        if !non_root && name != "unavailable" {
+            ops.action(json!({"op": "notifyRoot", "running": name == "active"}));
+        }
+        let need_app = !turn_off && code != 0;
+        if need_app && name != "active" {
+            ops.action(json!({"op": "openApp"}));
+        }
+        ops.action(json!({
+            "op": "evalJs",
+            "js": "window.onEngineStatus&&window.onEngineStatus()"
+        }));
+        self.state.tile_busy = false;
+        plan(
+            ops,
+            json!({
+                "code": code,
+                "out": out,
+                "err": err,
+                "tileState": new_state,
+                "state": name,
+                "subtitle": subtitle,
+                "needApp": need_app,
+            }),
+        )
+    }
+
+    // ---------------------------------------------------------- External API
+
+    fn node_access(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        pkg: Option<&str>,
+    ) -> (String, String, bool) {
+        let Some(pkg) = pkg.filter(|p| !p.is_empty()) else {
+            return (String::new(), String::new(), false);
+        };
+        let mut sh = AndroidSessionHost { ops: &mut *ops };
+        let sig = external_session::ExternalSession::signature(&mut sh, pkg);
+        let stored: std::collections::HashMap<String, String> =
+            sh.pref_all(external_nodes::PREFS).into_iter().collect();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let level = external_nodes::access_level(
+            Some(pkg),
+            &sig,
+            now,
+            &mut self.state.once_grants,
+            &stored,
+        );
+        let persistent = external_nodes::is_permanent(pkg, &sig, &stored);
+        (level.to_string(), sig, persistent)
+    }
+
+    /// `ExternalApiProvider.call`: returns `{"bundle": {...typed...}|null}`.
+    pub fn external_provider_call(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        method: Option<&str>,
+        _arg: Option<&str>,
+        _extras_json: Option<&str>,
+        caller_package: Option<&str>,
+    ) -> String {
+        const API_LEVEL: i32 = 4;
+        let Some(method) = method.filter(|m| !m.is_empty()) else {
+            return plan(ops, json!({"bundle": Value::Null}));
+        };
+        let caller = caller_package.unwrap_or("");
+        if matches!(method, "getNodes" | "getActiveNode" | "getNodeAccess") {
+            let mut fields = vec![("apiLevel", typed_int(API_LEVEL))];
+            if caller.is_empty() || caller == self.env.package_name {
+                fields.push(("status", typed_string("unknown_caller")));
+                return plan(ops, json!({"bundle": bundle_map(fields)}));
+            }
+            let (level, _sig, persistent) = self.node_access(ops, Some(caller));
+            fields.push(("level", typed_string(level.clone())));
+            if method == "getNodeAccess" {
+                fields.push(("status", typed_string("ok")));
+                fields.push(("granted", typed_bool(!level.is_empty())));
+                fields.push(("persistent", typed_bool(persistent)));
+                fields.push((
+                    "requestAction",
+                    typed_string(external_nodes::ACTION_REQUEST_ACCESS),
+                ));
+                return plan(ops, json!({"bundle": bundle_map(fields)}));
+            }
+            if level.is_empty() {
+                fields.push(("status", typed_string("permission_required")));
+                fields.push((
+                    "requestAction",
+                    typed_string(external_nodes::ACTION_REQUEST_ACCESS),
+                ));
+                return plan(ops, json!({"bundle": bundle_map(fields)}));
+            }
+            if method == "getNodes" {
+                let list = ops.call("nodes.list", &json!({"level": level}));
+                let active = ops
+                    .call("nodes.active_id", &json!({"level": level}))
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                let nodes = if list.is_array() {
+                    list
+                } else if let Some(s) = list.as_str() {
+                    crate::remote_json::parse(s)
+                        .ok()
+                        .filter(Value::is_array)
+                        .unwrap_or_else(|| json!([]))
+                } else {
+                    json!([])
+                };
+                let count = nodes.as_array().map(|a| a.len()).unwrap_or(0) as i32;
+                let j = org_json::to_string(&json!({"nodes": nodes, "activeId": active}));
+                fields.push(("status", typed_string("ok")));
+                fields.push(("json", typed_string(j)));
+                fields.push(("count", typed_int(count)));
+                fields.push(("activeId", typed_string(active)));
+                return plan(ops, json!({"bundle": bundle_map(fields)}));
+            }
+            let active = ops.call("nodes.active", &json!({"level": level}));
+            if !active.is_object() {
+                fields.push(("status", typed_string("unavailable")));
+                return plan(ops, json!({"bundle": bundle_map(fields)}));
+            }
+            let connected = org_json::opt_bool(&active, "connected", false);
+            let source = org_json::opt_string(&active, "source", "");
+            let j = org_json::to_string(&active);
+            fields.push(("status", typed_string("ok")));
+            fields.push(("json", typed_string(j)));
+            fields.push(("connected", typed_bool(connected)));
+            fields.push(("source", typed_string(source)));
+            return plan(ops, json!({"bundle": bundle_map(fields)}));
+        }
+        match method {
+            "getInfo" => {
+                let info = external_api_info(ops, &mut self.state);
+                let st = info.get("state").cloned().unwrap_or(Value::Null);
+                let b = bundle_map(vec![
+                    ("json", typed_string(org_json::to_string(&info))),
+                    (
+                        "versionName",
+                        typed_string(org_json::opt_string(&info, "versionName", "")),
+                    ),
+                    (
+                        "versionCode",
+                        typed_long(org_json::opt_long(&info, "versionCode", 0)),
+                    ),
+                    ("apiLevel", typed_int(API_LEVEL)),
+                    (
+                        "mode",
+                        typed_string(org_json::opt_string(&info, "mode", "")),
+                    ),
+                    (
+                        "connected",
+                        typed_bool(org_json::opt_bool(&st, "connected", false)),
+                    ),
+                    ("known", typed_bool(org_json::opt_bool(&st, "known", false))),
+                ]);
+                plan(ops, json!({"bundle": b}))
+            }
+            "getState" => {
+                let info = external_api_info(ops, &mut self.state);
+                let st = info.get("state").cloned().unwrap_or_else(|| json!({}));
+                let b = bundle_map(vec![
+                    ("json", typed_string(org_json::to_string(&st))),
+                    (
+                        "connected",
+                        typed_bool(org_json::opt_bool(&st, "connected", false)),
+                    ),
+                    ("known", typed_bool(org_json::opt_bool(&st, "known", false))),
+                    ("mode", typed_string(org_json::opt_string(&st, "mode", ""))),
+                ]);
+                plan(ops, json!({"bundle": b}))
+            }
+            _ => plan(ops, json!({"bundle": Value::Null})),
+        }
+    }
+
+    /// `ExternalApiProvider.query`: one-row cursor for `.../info` or
+    /// `.../state`; `{"cursor": null}` for other paths.
+    pub fn external_provider_query(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        path: Option<&str>,
+    ) -> String {
+        let path = path.unwrap_or("");
+        let last = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        if last != "info" && last != "state" {
+            return plan(ops, json!({"cursor": Value::Null}));
+        }
+        let info = external_api_info(ops, &mut self.state);
+        let st = info.get("state").cloned().unwrap_or_else(|| json!({}));
+        let json_field = if last == "state" {
+            org_json::to_string(&st)
+        } else {
+            org_json::to_string(&info)
+        };
+        let columns = [
+            "json",
+            "versionName",
+            "versionCode",
+            "apiLevel",
+            "connected",
+            "mode",
+        ];
+        let row = vec![
+            typed_string(json_field),
+            typed_string(org_json::opt_string(&info, "versionName", "")),
+            typed_long(org_json::opt_long(&info, "versionCode", 0)),
+            typed_int(4),
+            typed_int(if org_json::opt_bool(&st, "connected", false) {
+                1
+            } else {
+                0
+            }),
+            typed_string(org_json::opt_string(&info, "mode", "")),
+        ];
+        plan(
+            ops,
+            json!({"columns": columns, "row": row, "stateUri": "content://com.huskydg.magicv2ray.api/state"}),
+        )
+    }
+
+    /// `ExternalControlReceiver.onReceive`.
+    pub fn external_control_on_receive(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        action: Option<&str>,
+        intent_json: Option<&str>,
+        sent_from_package: Option<&str>,
+        ordered: bool,
+    ) -> String {
+        let action = action.unwrap_or("");
+        const ACTION_GET_INFO: &str = "com.huskydg.magicv2ray.action.GET_INFO";
+        const ACTION_ENGINE_CHANGED: &str = "com.huskydg.magicv2ray.action.ENGINE_CHANGED";
+        if action == ACTION_GET_INFO {
+            if !ordered {
+                return plan(ops, json!({"handled": false}));
+            }
+            let info = external_api_info(ops, &mut self.state);
+            let json_text = org_json::to_string(&info);
+            let extras = bundle_map(vec![
+                ("json", typed_string(json_text.clone())),
+                ("versionName", typed_string(self.env.version_name.clone())),
+                ("apiLevel", typed_int(4)),
+            ]);
+            return plan(
+                ops,
+                json!({
+                    "handled": true,
+                    "resultCode": -1,
+                    "resultData": json_text,
+                    "resultExtras": extras,
+                }),
+            );
+        }
+        if action == ACTION_ENGINE_CHANGED {
+            let _ = ops.call("engine.refresh", &json!({}));
+            return plan(ops, json!({"handled": true}));
+        }
+        if action == external_session::ACTION_DISCONNECT
+            || action == external_session::ACTION_CONNECT
+        {
+            let mut intent = json_opt(intent_json);
+            if !intent.is_object() {
+                intent = json!({"action": action});
+            }
+            if intent.get("action").and_then(Value::as_str).is_none() {
+                intent["action"] = Value::String(action.to_string());
+            }
+            let caller = sent_from_package.filter(|p| *p != self.env.package_name && !p.is_empty());
+            let res = self.process_external(ops, &intent, caller, true);
+            return plan(
+                ops,
+                json!({"handled": true, "request": res.unwrap_or(Value::Null)}),
+            );
+        }
+        plan(ops, json!({"handled": false}))
+    }
+
+    pub fn external_headless_on_start(&mut self, ops: &mut dyn PlatformOps) -> String {
+        ops.action(json!({"op": "startForegroundHeadless"}));
+        plan(ops, json!({"attached": true}))
+    }
+
+    pub fn external_headless_on_destroy(&mut self, ops: &mut dyn PlatformOps) -> String {
+        plan(ops, json!({"attached": false}))
+    }
+
+    pub fn external_prompt_on_create(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        intent_json: Option<&str>,
+        caller_package: Option<&str>,
+    ) -> String {
+        let intent = json_opt(intent_json);
+        let req = self.process_external(ops, &intent, caller_package, true);
+        plan(
+            ops,
+            json!({
+                "request": req.unwrap_or(Value::Null),
+                "title": "Connection request",
+            }),
+        )
+    }
+
+    pub fn external_node_access_on_create(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        intent_json: Option<&str>,
+        caller_package: Option<&str>,
+    ) -> String {
+        let intent = json_opt(intent_json);
+        let caller = caller_package
+            .map(str::to_string)
+            .or_else(|| opt_str(&intent, "caller").map(str::to_string))
+            .unwrap_or_default();
+        let label = {
+            let mut sh = AndroidSessionHost { ops: &mut *ops };
+            if caller.is_empty() {
+                String::new()
+            } else {
+                sh.label_of(&caller)
+            }
+        };
+        let level = opt_str(&intent, "level").unwrap_or(external_nodes::LEVEL_ANONYMOUS);
+        plan(
+            ops,
+            json!({
+                "caller": caller,
+                "label": label,
+                "requestedLevel": external_nodes::clean_level(level),
+                "levels": [external_nodes::LEVEL_ANONYMOUS, external_nodes::LEVEL_FULL],
+                "requestAction": external_nodes::ACTION_REQUEST_ACCESS,
+            }),
+        )
+    }
+
+    pub fn provider_browser_on_create(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        intent_json: Option<&str>,
+    ) -> String {
+        let intent = json_opt(intent_json);
+        let data = opt_str(&intent, "data").unwrap_or("");
+        let url = external_nodes::query_param(data, "url").unwrap_or_else(|| data.to_string());
+        let category = external_nodes::query_param(data, "category").unwrap_or_default();
+        plan(ops, json!({"url": url, "category": category}))
+    }
+
+    // ---------------------------------------------------------- RemoteWebService
+
+    pub fn remote_web_on_start(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let text = match ops.call("remote.config", &json!({})) {
+            Value::String(s) => s,
+            _ => String::new(),
+        };
+        let cfg = RemoteConfig::from_json(&text);
+        if !cfg.is_usable() {
+            self.state.remote_listening = false;
+            ops.action(json!({"op": "stopSelf"}));
+            return plan(ops, json!({"usable": false, "ret": 2, "error": ""}));
+        }
+        self.state.remote_listening = true;
+        ops.action(json!({"op": "startForegroundRemote"}));
+        ops.action(json!({
+            "op": "remoteWebStart",
+            "port": cfg.port,
+            "bind": cfg.bind,
+            "enabled": cfg.enabled,
+        }));
+        plan(
+            ops,
+            json!({"usable": true, "ret": 1, "port": cfg.port, "bind": cfg.bind}),
+        )
+    }
+
+    pub fn remote_web_on_destroy(&mut self, ops: &mut dyn PlatformOps) -> String {
+        self.state.remote_listening = false;
+        ops.action(json!({"op": "remoteWebStop"}));
+        plan(ops, json!({"listening": false}))
+    }
+
+    // ---------------------------------------------------------- UpdateJobService
+
+    fn auto_update_enabled(&mut self, ops: &mut dyn PlatformOps) -> bool {
+        match ops.call(
+            "prefs.get",
+            &json!({"name": update_check::PREFS, "key": update_check::K_AUTO}),
+        ) {
+            Value::Null => update_check::DEFAULT_AUTO,
+            Value::String(s) => s != "0" && !s.eq_ignore_ascii_case("false"),
+            Value::Bool(b) => b,
+            other => other
+                .as_i64()
+                .map(|n| n != 0)
+                .unwrap_or(update_check::DEFAULT_AUTO),
+        }
+    }
+
+    pub fn update_job_on_start(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let auto = self.auto_update_enabled(ops);
+        let _ = ops.call("update.sync_job", &json!({"auto": auto}));
+        if !auto {
+            return plan(ops, json!({"work": false}));
+        }
+        let env = ops.env();
+        let cur = update_check::CurrentVersion::new(env.version_name, env.version_code);
+        let _ = cur;
+        plan(ops, json!({"work": true}))
+    }
+
+    pub fn update_job_run(&mut self, ops: &mut dyn PlatformOps) -> String {
+        // `update.check` (platform) returns the UpdateChecker.check result JSON.
+        let result = ops.call("update.check", &json!({}));
+        let json_text = if result.is_string() {
+            result.as_str().unwrap_or("{}").to_string()
+        } else if result.is_object() {
+            org_json::to_string(&result)
+        } else {
+            "{}".to_string()
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let _ = ops.call(
+            "prefs.put",
+            &json!({"name": update_check::PREFS, "key": update_check::K_LAST_CHECK, "value": now.to_string()}),
+        );
+        let _ = ops.call(
+            "prefs.put",
+            &json!({"name": update_check::PREFS, "key": update_check::K_LAST_RESULT, "value": json_text}),
+        );
+        let v = crate::remote_json::parse(&json_text).unwrap_or(Value::Null);
+        let seen_code = ops
+            .call(
+                "prefs.get",
+                &json!({"name": update_check::PREFS, "key": update_check::K_NOTIFIED}),
+            )
+            .as_str()
+            .and_then(|s| s.trim().parse::<i64>().ok())
+            .unwrap_or(0);
+        let seen_ver = ops
+            .call(
+                "prefs.get",
+                &json!({"name": update_check::PREFS, "key": update_check::K_NOTIFIED_VER}),
+            )
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        let has_update =
+            org_json::opt_bool(&v, "ok", false) && org_json::opt_bool(&v, "hasUpdate", false);
+        let code = org_json::opt_long(&v, "code", 0);
+        let version = org_json::opt_string(&v, "version", "");
+        let notify = has_update
+            && update_check::should_notify(
+                seen_code,
+                &seen_ver,
+                code,
+                &version,
+                self.state.activity_resumed,
+            );
+        if notify {
+            ops.action(json!({"op": "notifyUpdate", "version": version, "code": code}));
+        }
+        ops.action(json!({"op": "evalJs", "js": "window.onUpdateInfo&&window.onUpdateInfo()"}));
+        plan(ops, json!({"result": v, "notified": notify}))
+    }
+
+    pub fn update_job_on_stop(&mut self, ops: &mut dyn PlatformOps) -> String {
+        plan(ops, json!({"retry": false}))
+    }
+
+    // ---------------------------------------------------------- HotspotService
+
+    pub fn hotspot_contract_version(&mut self) -> i32 {
+        shizuku_hotspot::CONTRACT_VERSION
+    }
+
+    pub fn hotspot_check_compatibility(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let s = {
+            let mut host = AndroidHotspotHost { ops: &mut *ops };
+            host.check_compatibility()
+        };
+        if s.is_empty() {
+            let env = ops.env();
+            shizuku_hotspot::compat_json(env.sdk, 2000, true, None, true, true)
+        } else {
+            s
+        }
+    }
+
+    pub fn hotspot_prepare(&mut self, ops: &mut dyn PlatformOps, options: Option<&str>) -> String {
+        let mut host = AndroidHotspotHost { ops };
+        host.prepare(options.unwrap_or(""))
+    }
+
+    pub fn hotspot_activate(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let mut host = AndroidHotspotHost { ops };
+        host.activate()
+    }
+
+    pub fn hotspot_stop(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let reply = {
+            let mut host = AndroidHotspotHost { ops: &mut *ops };
+            self.state.hotspot_session.stop(&mut host)
+        };
+        plan(
+            ops,
+            json!({"code": reply.code, "out": reply.out, "err": reply.err}),
+        )
+    }
+
+    pub fn hotspot_get_status(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let s = match ops.call("hotspot.status", &json!({})) {
+            Value::String(s) if !s.is_empty() => s,
+            Value::Object(_) => {
+                let v = ops.call("hotspot.status", &json!({}));
+                org_json::to_string(&v)
+            }
+            _ => {
+                let (want_wifi, want_usb) = (true, false);
+                shizuku_hotspot::status_json(
+                    &self.state.hotspot_session.state,
+                    &self.state.hotspot_session.detail,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    want_wifi,
+                    want_usb,
+                    &[],
+                )
+            }
+        };
+        plan(ops, json!({"status": s}))
+    }
+
+    pub fn hotspot_destroy(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let _ = ops.call("hotspot.destroy", &json!({}));
+        self.state.hotspot_session = shizuku_hotspot::HotspotSession::new();
+        plan(ops, json!({"destroyed": true}))
+    }
+
+    // ---------------------------------------------------------- ADB pairing
+
+    pub fn adb_pairing_on_start(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        action: Option<&str>,
+        code: Option<&str>,
+    ) -> String {
+        let action = action.unwrap_or("");
+        if action == crate::adb_ports::ACTION_PAIR_STOP {
+            ops.action(json!({"op": "stopAdbPairing"}));
+            return plan(ops, json!({"action": "stop"}));
+        }
+        let code = crate::adb_ports::parse_pairing_code(code);
+        ops.action(json!({"op": "startForegroundAdbPairing", "code": code}));
+        plan(ops, json!({"action": "start", "code": code}))
+    }
+
+    pub fn adb_pair_reply_on_receive(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        port: i32,
+        code: Option<&str>,
+    ) -> String {
+        use crate::adb_ports::PairReplyPlan;
+        match crate::adb_ports::pair_reply_plan(port, code) {
+            PairReplyPlan::Closed => plan(ops, json!({"action": "closed"})),
+            PairReplyPlan::NoCode => plan(ops, json!({"action": "noCode"})),
+            PairReplyPlan::Pair { port, code } => {
+                ops.action(json!({"op": "adbPair", "port": port, "code": code}));
+                plan(ops, json!({"action": "pair", "port": port}))
+            }
+        }
+    }
+
+    pub fn adb_pair_activity_on_create(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        intent_json: Option<&str>,
+    ) -> String {
+        let intent = json_opt(intent_json);
+        let extras = intent.get("extras").cloned().unwrap_or(Value::Null);
+        let service = opt_str(&extras, "service_name")
+            .or_else(|| opt_str(&extras, "serviceName"))
+            .unwrap_or("")
+            .to_string();
+        let password = opt_str(&extras, "password").unwrap_or("").to_string();
+        plan(
+            ops,
+            json!({"serviceName": service, "hasPassword": !password.is_empty()}),
+        )
+    }
+
+    // ---------------------------------------------------------- receivers
+
+    pub fn stop_proxy_on_receive(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        action: Option<&str>,
+    ) -> String {
+        const ACTION_STOP: &str = "com.huskydg.magicv2ray.STOP_PROXY";
+        if action != Some(ACTION_STOP) {
+            return plan(ops, json!({"handled": false}));
+        }
+        let _ = ops.call("engine.stop", &json!({}));
+        ops.action(json!({
+            "op": "evalJs",
+            "js": "window.onEngineStatus&&window.onEngineStatus()"
+        }));
+        plan(ops, json!({"handled": true, "stopped": true}))
+    }
+
+    pub fn apk_install_on_receive(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        action: Option<&str>,
+        status: i32,
+        message: Option<&str>,
+        has_confirm: bool,
+    ) -> String {
+        if action != Some(crate::apk_installer::ACTION_RESULT) {
+            return plan(ops, json!({"handled": false}));
+        }
+        let msg = message.filter(|m| !m.is_empty());
+        let (mut kind, mut event) = apk_receiver_event(status, msg);
+        if kind == "confirm" {
+            if has_confirm {
+                ops.action(json!({"op": "startConfirmInstall"}));
+            } else {
+                kind = "failed";
+                event = crate::apk_installer::error_event(
+                    "failed",
+                    "the system gave no confirmation screen",
+                );
+            }
+        }
+        ops.action(json!({"op": "apkEvent", "json": event}));
+        plan(ops, json!({"handled": true, "kind": kind, "event": event}))
+    }
+
+    pub fn hotspot_binder_on_receive(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        intent_json: Option<&str>,
+    ) -> String {
+        let intent = json_opt(intent_json);
+        let reply = ops.call("hotspot.binder_received", &json!({"intent": intent}));
+        plan(ops, json!({"handled": true, "reply": reply}))
+    }
+
+    pub fn hotspot_binder_on_call(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        method: Option<&str>,
+        arg: Option<&str>,
+    ) -> String {
+        let reply = ops.call(
+            "hotspot.binder_call",
+            &json!({"method": method.unwrap_or(""), "arg": arg.unwrap_or("")}),
+        );
+        plan(ops, json!({"reply": reply}))
+    }
+}
+
+// ------------------------------------------------------------------ non-Android stub
+
 /// Minimal non-Android stub of the JNI entry points: same names as the
 /// `Java_com_huskydg_magicv2ray_NativeBridge_*` exported symbols, with plain
-/// Rust signatures, forwarding to [`handlers`].
+/// Rust signatures over a global [`Engine`] + [`crate::android_host::StubOps`].
 #[cfg(not(target_os = "android"))]
 pub mod stub {
+    use super::*;
+    use crate::android_host::StubOps;
+    use std::sync::{Mutex, OnceLock};
+
+    fn with_engine<F: FnOnce(&mut Engine, &mut StubOps) -> String>(f: F) -> String {
+        static ENGINE: OnceLock<Mutex<Engine>> = OnceLock::new();
+        let mut ops = StubOps::new();
+        let mut guard = ENGINE
+            .get_or_init(|| Mutex::new(Engine::new()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        f(&mut guard, &mut ops)
+    }
+
     /// Mirrors `Java_com_huskydg_magicv2ray_NativeBridge_nativeBridgeInfo`.
     pub fn native_bridge_info() -> String {
         super::handlers::bridge_info()
     }
-
-    /// Mirrors `Java_com_huskydg_magicv2ray_NativeBridge_nativeMaskLogText`.
     pub fn native_mask_log_text(text: &str) -> String {
         super::handlers::mask_log_text(text)
     }
-
-    /// Mirrors `Java_com_huskydg_magicv2ray_NativeBridge_nativeRedactConfig`.
     pub fn native_redact_config(raw: &str) -> String {
         super::handlers::redact_config(raw)
     }
-
-    /// Mirrors `Java_com_huskydg_magicv2ray_NativeBridge_nativeUpdateNoCacheUrl`.
     pub fn native_update_no_cache_url(address: &str, now_ms: i64) -> String {
         super::handlers::update_no_cache_url(address, now_ms)
     }
-
-    /// Mirrors `Java_com_huskydg_magicv2ray_NativeBridge_nativeUidLookupReply`.
     pub fn native_uid_lookup_reply(
         line: Option<&str>,
         sdk_int: i32,
@@ -136,6 +1711,231 @@ pub mod stub {
         owner_uid: i64,
     ) -> String {
         super::handlers::uid_lookup_reply(line, sdk_int, peer_is_owner, owner_uid)
+    }
+
+    pub fn native_attach(_context: Option<&str>, env_json: Option<&str>) -> String {
+        with_engine(|e, _| e.attach(env_json))
+    }
+    pub fn activity_on_create(restored: bool, intent_json: Option<&str>) -> String {
+        with_engine(|e, ops| e.activity_on_create(ops, restored, intent_json))
+    }
+    pub fn activity_on_resume() -> String {
+        with_engine(|e, ops| e.activity_on_resume(ops))
+    }
+    pub fn activity_on_pause() -> String {
+        with_engine(|e, ops| e.activity_on_pause(ops))
+    }
+    pub fn activity_on_new_intent(intent_json: Option<&str>) -> String {
+        with_engine(|e, ops| e.activity_on_new_intent(ops, intent_json))
+    }
+    pub fn activity_on_destroy() -> String {
+        with_engine(|e, ops| e.activity_on_destroy(ops))
+    }
+    pub fn ksu_call(method: &str, args_json: Option<&str>) -> String {
+        with_engine(|e, ops| e.ksu_call(ops, method, args_json))
+    }
+    pub fn ksu_exec(
+        command: Option<&str>,
+        options: Option<&str>,
+        callback: Option<&str>,
+    ) -> String {
+        with_engine(|e, ops| e.ksu_exec(ops, command, options, callback))
+    }
+    pub fn ksu_list_packages(ptype: Option<&str>) -> String {
+        with_engine(|e, ops| e.ksu_list_packages(ops, ptype))
+    }
+    pub fn ksu_get_packages_info(names_json: Option<&str>) -> String {
+        with_engine(|e, ops| e.ksu_get_packages_info(ops, names_json))
+    }
+    pub fn ksu_read_clipboard() -> String {
+        with_engine(|e, ops| e.ksu_read_clipboard(ops))
+    }
+    pub fn ksu_write_clipboard(text: Option<&str>) -> String {
+        with_engine(|e, ops| e.ksu_write_clipboard(ops, text))
+    }
+    pub fn ksu_storage_dir(which: Option<&str>) -> String {
+        with_engine(|e, ops| e.ksu_storage_dir(ops, which))
+    }
+    pub fn ksu_set_mode(mode: Option<&str>) -> String {
+        with_engine(|e, ops| e.ksu_set_mode(ops, mode))
+    }
+    pub fn vpn_on_create() -> String {
+        with_engine(|e, ops| e.vpn_on_create(ops))
+    }
+    pub fn vpn_on_start_command(
+        action: Option<&str>,
+        intent_present: bool,
+        tun_present: bool,
+        starting: bool,
+        can_auto_start: bool,
+    ) -> String {
+        with_engine(|e, ops| {
+            e.vpn_on_start_command(
+                ops,
+                action,
+                intent_present,
+                tun_present,
+                starting,
+                can_auto_start,
+            )
+        })
+    }
+    pub fn vpn_on_revoke() -> String {
+        with_engine(|e, ops| e.vpn_on_revoke(ops))
+    }
+    pub fn vpn_on_destroy() -> String {
+        with_engine(|e, ops| e.vpn_on_destroy(ops))
+    }
+    pub fn vpn_set_service_state(
+        present: bool,
+        state_name: Option<&str>,
+        detail: Option<&str>,
+    ) -> String {
+        with_engine(|e, ops| e.vpn_set_service_state(ops, present, state_name, detail))
+    }
+    pub fn vpn_build_tun_plan(
+        settings_json: Option<&str>,
+        routed: bool,
+        sdk: i32,
+        package_name: &str,
+        excluded_apps_json: Option<&str>,
+    ) -> String {
+        with_engine(|e, ops| {
+            e.vpn_build_tun_plan(
+                ops,
+                settings_json,
+                routed,
+                sdk,
+                package_name,
+                excluded_apps_json,
+            )
+        })
+    }
+    pub fn vpn_proxy_control(verb: &str) -> String {
+        with_engine(|e, ops| e.vpn_proxy_control(ops, verb))
+    }
+    pub fn vpn_on_network_kind(kind: i32) -> String {
+        with_engine(|e, ops| e.vpn_on_network_kind(ops, kind))
+    }
+    pub fn vpn_apply_network() -> String {
+        with_engine(|e, ops| e.vpn_apply_network(ops))
+    }
+    pub fn tile_refresh() -> String {
+        with_engine(|e, ops| e.tile_refresh(ops))
+    }
+    pub fn tile_click(tile_state: i32) -> String {
+        with_engine(|e, ops| e.tile_click(ops, tile_state))
+    }
+    pub fn external_provider_call(
+        method: Option<&str>,
+        arg: Option<&str>,
+        extras_json: Option<&str>,
+        caller_package: Option<&str>,
+    ) -> String {
+        with_engine(|e, ops| {
+            e.external_provider_call(ops, method, arg, extras_json, caller_package)
+        })
+    }
+    pub fn external_provider_query(path: Option<&str>) -> String {
+        with_engine(|e, ops| e.external_provider_query(ops, path))
+    }
+    pub fn external_control_on_receive(
+        action: Option<&str>,
+        intent_json: Option<&str>,
+        sent_from_package: Option<&str>,
+        ordered: bool,
+    ) -> String {
+        with_engine(|e, ops| {
+            e.external_control_on_receive(ops, action, intent_json, sent_from_package, ordered)
+        })
+    }
+    pub fn external_headless_on_start() -> String {
+        with_engine(|e, ops| e.external_headless_on_start(ops))
+    }
+    pub fn external_headless_on_destroy() -> String {
+        with_engine(|e, ops| e.external_headless_on_destroy(ops))
+    }
+    pub fn external_prompt_on_create(
+        intent_json: Option<&str>,
+        caller_package: Option<&str>,
+    ) -> String {
+        with_engine(|e, ops| e.external_prompt_on_create(ops, intent_json, caller_package))
+    }
+    pub fn external_node_access_on_create(
+        intent_json: Option<&str>,
+        caller_package: Option<&str>,
+    ) -> String {
+        with_engine(|e, ops| e.external_node_access_on_create(ops, intent_json, caller_package))
+    }
+    pub fn provider_browser_on_create(intent_json: Option<&str>) -> String {
+        with_engine(|e, ops| e.provider_browser_on_create(ops, intent_json))
+    }
+    pub fn remote_web_on_start() -> String {
+        with_engine(|e, ops| e.remote_web_on_start(ops))
+    }
+    pub fn remote_web_on_destroy() -> String {
+        with_engine(|e, ops| e.remote_web_on_destroy(ops))
+    }
+    pub fn update_job_on_start() -> String {
+        with_engine(|e, ops| e.update_job_on_start(ops))
+    }
+    pub fn update_job_run() -> String {
+        with_engine(|e, ops| e.update_job_run(ops))
+    }
+    pub fn update_job_on_stop() -> String {
+        with_engine(|e, ops| e.update_job_on_stop(ops))
+    }
+    pub fn hotspot_contract_version() -> i32 {
+        static ENGINE: OnceLock<Mutex<Engine>> = OnceLock::new();
+        let mut guard = ENGINE
+            .get_or_init(|| Mutex::new(Engine::new()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        guard.hotspot_contract_version()
+    }
+    pub fn hotspot_check_compatibility() -> String {
+        with_engine(|e, ops| e.hotspot_check_compatibility(ops))
+    }
+    pub fn hotspot_prepare(options: Option<&str>) -> String {
+        with_engine(|e, ops| e.hotspot_prepare(ops, options))
+    }
+    pub fn hotspot_activate() -> String {
+        with_engine(|e, ops| e.hotspot_activate(ops))
+    }
+    pub fn hotspot_stop() -> String {
+        with_engine(|e, ops| e.hotspot_stop(ops))
+    }
+    pub fn hotspot_get_status() -> String {
+        with_engine(|e, ops| e.hotspot_get_status(ops))
+    }
+    pub fn hotspot_destroy() -> String {
+        with_engine(|e, ops| e.hotspot_destroy(ops))
+    }
+    pub fn adb_pairing_on_start(action: Option<&str>, code: Option<&str>) -> String {
+        with_engine(|e, ops| e.adb_pairing_on_start(ops, action, code))
+    }
+    pub fn adb_pair_reply_on_receive(port: i32, code: Option<&str>) -> String {
+        with_engine(|e, ops| e.adb_pair_reply_on_receive(ops, port, code))
+    }
+    pub fn adb_pair_activity_on_create(intent_json: Option<&str>) -> String {
+        with_engine(|e, ops| e.adb_pair_activity_on_create(ops, intent_json))
+    }
+    pub fn stop_proxy_on_receive(action: Option<&str>) -> String {
+        with_engine(|e, ops| e.stop_proxy_on_receive(ops, action))
+    }
+    pub fn apk_install_on_receive(
+        action: Option<&str>,
+        status: i32,
+        message: Option<&str>,
+        has_confirm: bool,
+    ) -> String {
+        with_engine(|e, ops| e.apk_install_on_receive(ops, action, status, message, has_confirm))
+    }
+    pub fn hotspot_binder_on_receive(intent_json: Option<&str>) -> String {
+        with_engine(|e, ops| e.hotspot_binder_on_receive(ops, intent_json))
+    }
+    pub fn hotspot_binder_on_call(method: Option<&str>, arg: Option<&str>) -> String {
+        with_engine(|e, ops| e.hotspot_binder_on_call(ops, method, arg))
     }
 }
 
@@ -149,15 +1949,27 @@ pub use stub as platform;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::android_host::test_support::FakeOps;
+    use crate::ksu_bridge::ExecResult;
+
+    fn ops_root() -> FakeOps {
+        FakeOps::new().with_env(FakeOps::ops_with_env(false))
+    }
+    fn ops_nonroot() -> FakeOps {
+        FakeOps::new().with_env(FakeOps::ops_with_env(true))
+    }
 
     #[test]
     fn handlers_and_host_stub_agree() {
         let info = handlers::bridge_info();
         assert_eq!(info, platform::native_bridge_info());
-        assert_eq!(
-            info,
-            r#"{"ok":true,"bridge":1,"library":"mv2r_android","modules":["remote_auth","remote_config","remote_json","remote_net","remote_engine","remote_api","remote_http","remote_settings","dns_refresh","log_export","update_check","get_real_interface","net_info","latency_probe"]}"#
-        );
+        let v = crate::remote_json::parse(&info).unwrap();
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["bridge"], 2);
+        assert_eq!(v["library"], "mv2r_android");
+        assert_eq!(v["modules"].as_array().unwrap().len(), 38);
+        assert!(info.contains("\"android_host\""));
+        assert!(info.contains("\"ksu_bridge\""));
 
         let uuid = "11111111-2222-3333-4444-555555555555";
         assert_eq!(
@@ -197,5 +2009,872 @@ mod tests {
             platform::native_uid_lookup_reply(None, 34, true, 0),
             "err empty request"
         );
+    }
+
+    #[test]
+    fn deep_link_and_provider_add_parsing() {
+        let view = json!({
+            "action": "android.intent.action.VIEW",
+            "data": "v2rayng://install-sub?url=https%3A%2F%2Fexample.com%2Fsub"
+        });
+        assert_eq!(link_url(&view).as_deref(), Some("https://example.com/sub"));
+        let bad = json!({"action": "android.intent.action.VIEW", "data": "v2rayng://install-sub?url=ftp%3A%2F%2Fx"});
+        assert!(link_url(&bad).is_none());
+        let magic = json!({
+            "action": "android.intent.action.VIEW",
+            "data": "magicv2ray://install-config?url=https%3A%2F%2Fa.b%2Fc"
+        });
+        assert_eq!(link_url(&magic).as_deref(), Some("https://a.b/c"));
+
+        let add = json!({
+            "action": "android.intent.action.VIEW",
+            "data": "magicv2ray://add-provider?url=https%3A%2F%2Fsite.example&remark=My%20Site"
+        });
+        assert_eq!(
+            provider_add(&add).as_deref(),
+            Some(r#"{"url":"https://site.example","remark":"My Site"}"#)
+        );
+        let add2 = json!({
+            "action": "android.intent.action.VIEW",
+            "data": "magicv2ray://add-privider?url=https%3A%2F%2Fsite.example&name=Name"
+        });
+        assert_eq!(
+            provider_add(&add2).as_deref(),
+            Some(r#"{"url":"https://site.example","remark":"Name"}"#)
+        );
+        assert!(provider_add(&json!({"action": "android.intent.action.VIEW", "data": "magicv2ray://add-provider?url="})).is_none());
+
+        assert!(is_external_intent(&json!({
+            "action": "android.intent.action.VIEW",
+            "data": "magicv2ray://connect?uri=freedom%3A%2F%2Flocalhost"
+        })));
+        assert!(is_external_intent(
+            &json!({"action": "com.huskydg.magicv2ray.action.CONNECT"})
+        ));
+        assert!(!is_external_intent(&view));
+    }
+
+    #[test]
+    fn activity_on_create_and_new_intent_deep_links() {
+        let mut engine = Engine::new();
+        let mut ops = ops_root();
+        let env = r#"{"packageName":"com.huskydg.magicv2ray","filesDir":"/f","cacheDir":"/c","nativeLibDir":"/l","sdk":34,"nonRoot":false,"versionName":"v7.1.6","versionCode":251}"#;
+        let a = engine.attach(Some(env));
+        assert!(a.contains("\"ok\":true"));
+        assert_eq!(engine.env.sdk, 34);
+
+        let intent = json!({
+            "action": "android.intent.action.VIEW",
+            "data": "v2rayng://install-sub?url=https%3A%2F%2Fexample.com%2Fsub"
+        });
+        let out = engine.activity_on_create(&mut ops, false, Some(&intent.to_string()));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["link"], "https://example.com/sub");
+        assert!(ops.called("prefs.get")); // sweep_stale reads prefs
+        assert!(ops.called("remote.ensure"));
+        assert!(provider_add(&json!({"action":"android.intent.action.VIEW","data":"magicv2ray://add-provider?url=https%3A%2F%2Fa"})).is_some());
+
+        // takePendingLink via ksu bridge returns the link once
+        let out = engine.ksu_call(&mut ops, "takePendingLink", Some("{}"));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["result"], "https://example.com/sub");
+        let out = engine.ksu_call(&mut ops, "takePendingLink", Some("{}"));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["result"], "");
+
+        // onNewIntent with add-provider
+        let add = json!({"action":"android.intent.action.VIEW","data":"magicv2ray://add-provider?url=https%3A%2F%2Fa.b&remark=R"});
+        let out = engine.activity_on_new_intent(&mut ops, Some(&add.to_string()));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert!(v["providerAdd"].as_str().unwrap().contains("https://a.b"));
+
+        // restored create keeps the deep-link pending slots (only the external
+        // request handling is skipped, like MainActivity's savedInstanceState guard)
+        let out = engine.activity_on_create(&mut ops, true, Some(&intent.to_string()));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["link"], "https://example.com/sub");
+
+        // pause/resume/destroy flags
+        assert_eq!(
+            crate::remote_json::parse(&engine.activity_on_pause(&mut ops)).unwrap()["resumed"],
+            false
+        );
+        assert_eq!(
+            crate::remote_json::parse(&engine.activity_on_resume(&mut ops)).unwrap()["resumed"],
+            true
+        );
+        let out = engine.activity_on_destroy(&mut ops);
+        assert!(out.contains("\"ok\":true"));
+    }
+
+    #[test]
+    fn activity_external_review_and_connect_intents() {
+        let mut engine = Engine::new();
+        let mut ops = ops_root()
+            .respond("prefs.get", Value::Null)
+            .respond("app.is_browser", json!(false))
+            .respond("app.label", json!("Caller"))
+            .respond("activity.present", json!(true));
+        let review = json!({"action": "com.huskydg.magicv2ray.action.REVIEW"});
+        let out = engine.activity_on_new_intent(&mut ops, Some(&review.to_string()));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["external"], "review");
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "evalJs"));
+
+        let connect = json!({
+            "action": "android.intent.action.VIEW",
+            "data": "magicv2ray://connect?uri=freedom%3A%2F%2Flocalhost&name=Test"
+        });
+        let out = engine.activity_on_new_intent(&mut ops, Some(&connect.to_string()));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["external"]["action"], "connect");
+        assert_eq!(v["external"]["uri"], "freedom://localhost");
+        assert_eq!(v["external"]["name"], "Test");
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "evalJs"));
+
+        // disconnect ends the queued session info; request returns disconnect
+        let out = engine.activity_on_new_intent(
+            &mut ops,
+            Some(&json!({"action":"com.huskydg.magicv2ray.action.DISCONNECT"}).to_string()),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["external"]["action"], "disconnect");
+    }
+
+    #[test]
+    fn ksu_call_exec_list_packages_and_storage() {
+        let mut engine = Engine::new();
+        let mut ops = FakeOps::new()
+            .with_env(FakeOps::ops_with_env(false))
+            .script("echo hi", ExecResult::new(0, "hi\n", ""))
+            .respond(
+                "packages.installed",
+                json!([{"packageName":"com.a","isSystem":false},{"packageName":"com.b","isSystem":true}]),
+            );
+        let out = engine.ksu_exec(&mut ops, Some("echo hi"), Some("{}"), Some("cb"));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["result"], "");
+        let acts = v["actions"].as_array().unwrap();
+        let js = acts[0]["js"].as_str().unwrap();
+        assert!(js.starts_with("window['cb']&&window['cb'](0,"));
+        assert!(js.contains("hi\\n"));
+
+        // invalid callback: KsuBridge.exec ignores the call (dispatch returns
+        // an empty result, no JS delivery action)
+        let out = engine.ksu_exec(&mut ops, Some("echo hi"), None, Some("bad-cb"));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["result"], "");
+        assert!(v["actions"].as_array().unwrap().is_empty());
+
+        let out = engine.ksu_list_packages(&mut ops, Some("user"));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["result"], r#"["com.a"]"#);
+
+        let out = engine.ksu_storage_dir(&mut ops, Some("moddir"));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["result"], ROOT_MODDIR);
+        let out = engine.ksu_storage_dir(&mut ops, Some("datadir"));
+        assert!(out.contains("/data/adb/magic_v2ray"));
+        let out = engine.ksu_storage_dir(&mut ops, Some("bogus"));
+        assert!(out.contains("unknown storage dir"));
+
+        ops.responses.insert("clipboard.read".into(), json!("clip"));
+        let out = engine.ksu_read_clipboard(&mut ops);
+        assert!(out.contains("\"result\":\"clip\""));
+        let _ = engine.ksu_write_clipboard(&mut ops, Some("abc"));
+        assert!(ops
+            .calls
+            .iter()
+            .any(|(o, a)| o == "clipboard.write" && a["text"] == "abc"));
+    }
+
+    #[test]
+    fn ksu_call_generic_dispatch_and_unknown_method() {
+        let mut engine = Engine::new();
+        let mut ops = ops_root().respond("clipboard.read", json!("x"));
+        let out = engine.ksu_call(&mut ops, "readClipboard", None);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["result"], "x");
+        let out = engine.ksu_call(&mut ops, "noSuchMethod", None);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["ok"], false);
+        assert_eq!(v["error"], "unknown method");
+    }
+
+    #[test]
+    fn vpn_start_command_table_and_tun_plan() {
+        let mut engine = Engine::new();
+        let mut ops = ops_nonroot();
+        let out = engine.vpn_on_create(&mut ops);
+        assert!(out.contains("\"present\":true"));
+
+        // ACTION_START -> bringUp plan
+        let out = engine.vpn_on_start_command(
+            &mut ops,
+            Some(vpn_plan::ACTION_START),
+            true,
+            false,
+            false,
+            false,
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["plan"], "bringUp");
+        assert_eq!(v["ret"], 2);
+        let ops_list = v["actions"].as_array().unwrap();
+        assert!(ops_list.iter().any(|a| a["op"] == "vpnBringUp"));
+        assert!(ops_list.iter().any(|a| a["op"] == "startForeground"));
+
+        // Always-on with already up -> ignore
+        let out = engine.vpn_on_start_command(
+            &mut ops,
+            Some(vpn_plan::SERVICE_INTERFACE_ACTION),
+            true,
+            true,
+            false,
+            true,
+        );
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["plan"], "ignore");
+
+        // Always-on auto start
+        let out = engine.vpn_on_start_command(
+            &mut ops,
+            Some(vpn_plan::SERVICE_INTERFACE_ACTION),
+            true,
+            false,
+            false,
+            true,
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["plan"], "autoStart");
+        assert!(engine.state.vpn_ctl.is_starting());
+
+        // Always-on cannot auto start
+        let mut engine = Engine::new();
+        let mut ops = ops_nonroot();
+        let out = engine.vpn_on_start_command(
+            &mut ops,
+            Some(vpn_plan::SERVICE_INTERFACE_ACTION),
+            true,
+            false,
+            false,
+            false,
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["plan"], "failAlwaysOn");
+        assert!(v["error"].as_str().unwrap().contains("Always-on VPN"));
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "stopSelf"));
+        assert_eq!(engine.state.vpn_ctl.state(), vpn_plan::VpnState::Failed);
+
+        // Unknown action while not starting -> stopSelf; while starting -> keep
+        let out = engine.vpn_on_start_command(&mut ops, Some("X"), true, false, false, false);
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["plan"], "stopSelf");
+        let out = engine.vpn_on_start_command(&mut ops, Some("X"), true, false, true, false);
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["plan"], "keep");
+
+        // Tun plan JSON
+        let out = engine.vpn_build_tun_plan(
+            &mut ops,
+            Some(r#"{"mtu":1400,"enableIPv6":true}"#),
+            true,
+            34,
+            "com.huskydg.magicv2ray",
+            Some(r#"["com.excluded"]"#),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["session"], "Magic V2Ray");
+        assert_eq!(v["mtu"], 1400);
+        assert_eq!(v["addresses"][0], json!(["198.18.0.1", 16]));
+        assert_eq!(v["addresses"].as_array().unwrap().len(), 3);
+        assert_eq!(v["routes"][0], json!(["0.0.0.0", 0]));
+        assert_eq!(
+            v["dnsServers"],
+            json!(["1.1.1.1", "1.0.0.1", "2606:4700:4700::1111"])
+        );
+        assert_eq!(v["metered"], false);
+        assert_eq!(
+            v["disallowed"],
+            json!(["com.huskydg.magicv2ray", "com.excluded"])
+        );
+        assert_eq!(v["establishError"], "VPN permission not granted");
+        assert!(!v["excludeRoutes"].as_array().unwrap().is_empty());
+
+        // not routed + sdk 28: no routes/dns/excludeRoutes/metered
+        let out = engine.vpn_build_tun_plan(&mut ops, None, false, 28, "pkg", None);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert!(v["routes"].as_array().unwrap().is_empty());
+        assert_eq!(v["metered"], Value::Null);
+        assert_eq!(v["mtu"], 1350);
+    }
+
+    #[test]
+    fn vpn_revoke_destroy_and_state_reports() {
+        let mut engine = Engine::new();
+        let mut ops = ops_nonroot()
+            .respond("vpn.config_ready", json!(true))
+            .respond("vpn.prepare_required", json!(false))
+            .respond("vpn.start_service", json!({"ok":true}))
+            .respond("vpn.poll_update", json!({"state":"running"}));
+        let _ = engine.vpn_on_create(&mut ops);
+        let out = engine.vpn_on_start_command(
+            &mut ops,
+            Some(vpn_plan::ACTION_START),
+            true,
+            false,
+            false,
+            false,
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["plan"], "bringUp");
+        let out = engine.vpn_proxy_control(&mut ops, "start");
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["code"], 0);
+        assert_eq!(v["out"], "started\n");
+        assert_eq!(engine.state.vpn_ctl.state(), vpn_plan::VpnState::Running);
+
+        let out = engine.vpn_proxy_control(&mut ops, "status");
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["out"], "running\n");
+
+        let out = engine.vpn_proxy_control(&mut ops, "stop");
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["out"], "stopped\n");
+
+        let out = engine.vpn_set_service_state(&mut ops, true, Some("failed"), Some("boom"));
+        assert!(out.contains("\"state\":\"failed\""));
+        assert_eq!(engine.state.vpn_ctl.state(), vpn_plan::VpnState::Failed);
+
+        let out = engine.vpn_on_revoke(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["error"], "VPN permission revoked");
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "closeTun"));
+        let out = engine.vpn_on_destroy(&mut ops);
+        assert!(out.contains("\"present\":false"));
+        assert_eq!(engine.state.vpn_ctl.state(), vpn_plan::VpnState::Stopped);
+    }
+
+    #[test]
+    fn vpn_network_switch_flow() {
+        let mut engine = Engine::new();
+        let mut ops = ops_nonroot();
+        engine.state.vpn.settings = vpn_plan::VpnSettings {
+            network_mode: 1,
+            ..Default::default()
+        };
+        engine.state.vpn.switch = Some(vpn_plan::NetworkSwitch::from_settings(
+            &engine.state.vpn.settings,
+            vpn_plan::NET_OTHER,
+        ));
+        engine.state.vpn.tun_present = true;
+        engine.state.vpn.switch.as_mut().unwrap().tun_present = true;
+        let out = engine.vpn_on_network_kind(&mut ops, vpn_plan::NET_MOBILE);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["change"], "applyAfterDebounce");
+        assert_eq!(v["delayMs"], 1500);
+        let out = engine.vpn_apply_network(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["action"], "suspend");
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "vpnSuspend"));
+        let out = engine.vpn_on_network_kind(&mut ops, vpn_plan::NET_OTHER);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["change"], "applyNow");
+        let out = engine.vpn_apply_network(&mut ops);
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["action"], "resume");
+    }
+
+    #[test]
+    fn tile_refresh_click_root_and_nonroot() {
+        // root mode: helper reports running
+        let mut engine = Engine::new();
+        let mut ops = ops_root()
+            .script("proxy_control status", ExecResult::new(0, "running\n", ""))
+            .script("proxy_control stop", ExecResult::new(0, "", ""));
+        let out = engine.tile_refresh(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["state"], "active");
+        assert_eq!(v["tileState"], 2);
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "notifyRoot"));
+
+        let out = engine.tile_click(&mut ops, 2);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["code"], 0);
+        assert_eq!(v["state"], "active"); // helper status still running in fake
+
+        let out = engine.tile_click(&mut ops, 0);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["action"], "openApp");
+
+        // non-root: not running, no config -> unavailable; with config -> inactive
+        let mut engine = Engine::new();
+        let mut ops = ops_nonroot().respond("vpn.config_ready", json!(true));
+        let out = engine.tile_refresh(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["state"], "inactive");
+        let out = engine.tile_click(&mut ops, 1);
+        let v = crate::remote_json::parse(&out).unwrap();
+        // start fails without permission/config; needApp becomes true when no config
+        assert!(v.get("needApp").is_some());
+    }
+
+    #[test]
+    fn external_provider_call_and_query() {
+        let mut engine = Engine::new();
+        let mut ops = ops_root()
+            .respond("prefs.all", json!({}))
+            .respond("prefs.get", Value::Null)
+            .respond("nodes.list", json!([{"id":"n1"}]))
+            .respond("nodes.active_id", json!("n1"))
+            .respond("activity.present", json!(true));
+        let _ = engine.attach(Some(
+            r#"{"packageName":"com.huskydg.magicv2ray","filesDir":"/f","cacheDir":"/c","nativeLibDir":"/l","sdk":34,"nonRoot":false,"versionName":"v7.1.6","versionCode":251}"#,
+        ));
+        // own/unknown caller -> unknown_caller
+        let out = engine.external_provider_call(
+            &mut ops,
+            Some("getNodes"),
+            None,
+            None,
+            Some("com.huskydg.magicv2ray"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["bundle"]["status"]["v"], "unknown_caller");
+        let out = engine.external_provider_call(&mut ops, Some("getNodes"), None, None, Some(""));
+        assert_eq!(
+            crate::remote_json::parse(&out).unwrap()["bundle"]["status"]["v"],
+            "unknown_caller"
+        );
+
+        // info
+        let out = engine.external_provider_call(&mut ops, Some("getInfo"), None, None, None);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["bundle"]["apiLevel"]["v"], 4);
+        assert_eq!(v["bundle"]["versionName"]["v"], "v7.1.6");
+        assert!(v["bundle"]["json"]["v"]
+            .as_str()
+            .unwrap()
+            .contains("\"api\""));
+        // state
+        let out = engine.external_provider_call(&mut ops, Some("getState"), None, None, None);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert!(v["bundle"]["json"]["v"]
+            .as_str()
+            .unwrap()
+            .contains("\"connected\""));
+        // unknown method
+        let out = engine.external_provider_call(&mut ops, Some("nope"), None, None, None);
+        assert_eq!(
+            crate::remote_json::parse(&out).unwrap()["bundle"],
+            Value::Null
+        );
+
+        // query info / state / other
+        let out = engine
+            .external_provider_query(&mut ops, Some("content://com.huskydg.magicv2ray.api/info"));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["columns"][0], "json");
+        assert_eq!(v["row"].as_array().unwrap().len(), 6);
+        assert_eq!(v["row"][3]["v"], 4);
+        let out = engine
+            .external_provider_query(&mut ops, Some("content://com.huskydg.magicv2ray.api/state"));
+        assert_eq!(
+            crate::remote_json::parse(&out).unwrap()["columns"][0],
+            "json"
+        );
+        let out = engine
+            .external_provider_query(&mut ops, Some("content://com.huskydg.magicv2ray.api/other"));
+        assert_eq!(
+            crate::remote_json::parse(&out).unwrap()["cursor"],
+            Value::Null
+        );
+    }
+
+    #[test]
+    fn external_control_receiver_actions() {
+        let mut engine = Engine::new();
+        let mut ops = ops_root().respond("prefs.get", Value::Null);
+        let env = r#"{"packageName":"com.huskydg.magicv2ray","filesDir":"/f","cacheDir":"/c","nativeLibDir":"/l","sdk":34,"nonRoot":false,"versionName":"v7.1.6","versionCode":251}"#;
+        let _ = engine.attach(Some(env));
+
+        // GET_INFO needs an ordered broadcast
+        let out = engine.external_control_on_receive(
+            &mut ops,
+            Some("com.huskydg.magicv2ray.action.GET_INFO"),
+            None,
+            None,
+            false,
+        );
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["handled"], false);
+        let out = engine.external_control_on_receive(
+            &mut ops,
+            Some("com.huskydg.magicv2ray.action.GET_INFO"),
+            None,
+            None,
+            true,
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["handled"], true);
+        assert_eq!(v["resultCode"], -1);
+        assert_eq!(v["resultExtras"]["apiLevel"]["v"], 4);
+        assert!(v["resultData"].as_str().unwrap().contains("\"state\""));
+
+        // ENGINE_CHANGED refreshes
+        let out = engine.external_control_on_receive(
+            &mut ops,
+            Some("com.huskydg.magicv2ray.action.ENGINE_CHANGED"),
+            None,
+            None,
+            false,
+        );
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["handled"], true);
+        assert!(ops.called("engine.refresh"));
+
+        // CONNECT with uri queued (not resumed -> notification action)
+        let intent = json!({
+            "action": "com.huskydg.magicv2ray.action.CONNECT",
+            "extras": {"uri": "freedom://localhost", "name": "Free"}
+        });
+        let out = engine.external_control_on_receive(
+            &mut ops,
+            Some("com.huskydg.magicv2ray.action.CONNECT"),
+            Some(&intent.to_string()),
+            Some("com.caller"),
+            false,
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["request"]["action"], "connect");
+        assert_eq!(v["request"]["uri"], "freedom://localhost");
+        assert!(ops.called("app.is_browser"));
+
+        // DISCONNECT
+        let out = engine.external_control_on_receive(
+            &mut ops,
+            Some("com.huskydg.magicv2ray.action.DISCONNECT"),
+            None,
+            None,
+            false,
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["request"]["action"], "disconnect");
+
+        // unknown action
+        let out =
+            engine.external_control_on_receive(&mut ops, Some("com.other"), None, None, false);
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["handled"], false);
+    }
+
+    #[test]
+    fn prompt_provider_browser_and_headless_handlers() {
+        let mut engine = Engine::new();
+        let mut ops = ops_root().respond("prefs.get", Value::Null);
+        let out = engine.external_prompt_on_create(
+            &mut ops,
+            Some(
+                &json!({
+                    "action": "android.intent.action.VIEW",
+                    "data": "magicv2ray://connect?uri=freedom%3A%2F%2Flocalhost"
+                })
+                .to_string(),
+            ),
+            Some("com.caller"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["request"]["action"], "connect");
+        assert_eq!(v["title"], "Connection request");
+
+        let out = engine.external_node_access_on_create(
+            &mut ops,
+            Some(&json!({"extras":{"level":"anonymous"}}).to_string()),
+            Some("com.caller"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["caller"], "com.caller");
+        assert_eq!(v["requestedLevel"], "anonymous");
+
+        let out = engine.provider_browser_on_create(
+            &mut ops,
+            Some(
+                &json!({"data":"magicv2ray://open?url=https%3A%2F%2Fsite.example&category=cat"})
+                    .to_string(),
+            ),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["url"], "https://site.example");
+        assert_eq!(v["category"], "cat");
+
+        let out = engine.external_headless_on_start(&mut ops);
+        assert!(crate::remote_json::parse(&out).unwrap()["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "startForegroundHeadless"));
+        let out = engine.external_headless_on_destroy(&mut ops);
+        assert!(out.contains("\"attached\":false"));
+    }
+
+    #[test]
+    fn remote_web_service_plan() {
+        let mut engine = Engine::new();
+        let mut ops = ops_nonroot().respond("remote.config", json!(""));
+        let out = engine.remote_web_on_start(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["usable"], false);
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "stopSelf"));
+
+        // usable config requires enabled + credentials; build JSON via set_credentials
+        let mut cfg = RemoteConfig {
+            enabled: true,
+            ..RemoteConfig::default()
+        };
+        assert!(cfg.set_credentials("admin", "password123").is_none());
+        ops.responses
+            .insert("remote.config".into(), json!(cfg.to_json()));
+        let out = engine.remote_web_on_start(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["usable"], true);
+        assert_eq!(v["port"], 8080);
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "remoteWebStart"));
+        assert!(engine.state.remote_listening);
+        let out = engine.remote_web_on_destroy(&mut ops);
+        assert!(out.contains("\"listening\":false"));
+    }
+
+    #[test]
+    fn update_job_flow() {
+        let mut engine = Engine::new();
+        // auto defaults to true
+        let mut ops = ops_nonroot().respond(
+            "update.check",
+            json!(r#"{"ok":true,"hasUpdate":true,"code":300,"version":"v8.0"}"#),
+        );
+        let out = engine.update_job_on_start(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["work"], true);
+        assert!(ops
+            .calls
+            .iter()
+            .any(|(o, a)| o == "update.sync_job" && a["auto"] == true));
+
+        let out = engine.update_job_run(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["notified"], true);
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "notifyUpdate" && a["version"] == "v8.0"));
+        assert!(ops
+            .calls
+            .iter()
+            .any(|(o, a)| o == "prefs.put" && a["key"] == "last_check"));
+
+        // auto off -> work false
+        let mut ops2 = ops_nonroot().respond("prefs.get", json!("0"));
+        let out = engine.update_job_on_start(&mut ops2);
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["work"], false);
+        assert!(ops2
+            .calls
+            .iter()
+            .any(|(o, a)| o == "update.sync_job" && a["auto"] == false));
+        let out = engine.update_job_on_stop(&mut ops2);
+        assert!(out.contains("\"retry\":false"));
+    }
+
+    #[test]
+    fn hotspot_service_handlers() {
+        let mut engine = Engine::new();
+        let mut ops = ops_root()
+            .respond("hotspot.contract_version", json!(1))
+            .respond(
+                "hotspot.check_compatibility",
+                json!(r#"{"ok":true,"code":"ok","sdk":34,"uid":2000}"#),
+            )
+            .respond("hotspot.prepare", json!(r#"{"state":"PREPARED"}"#))
+            .respond("hotspot.activate", json!(r#"{"state":"ACTIVE"}"#))
+            .respond(
+                "hotspot.status",
+                json!(r#"{"state":"ACTIVE","detail":"active"}"#),
+            );
+        assert_eq!(engine.hotspot_contract_version(), 1);
+        assert_eq!(
+            engine.hotspot_check_compatibility(&mut ops),
+            r#"{"ok":true,"code":"ok","sdk":34,"uid":2000}"#
+        );
+        assert_eq!(
+            engine.hotspot_prepare(&mut ops, Some("{}")),
+            r#"{"state":"PREPARED"}"#
+        );
+        assert_eq!(engine.hotspot_activate(&mut ops), r#"{"state":"ACTIVE"}"#);
+        let out = engine.hotspot_get_status(&mut ops);
+        assert!(out.contains("\"status\":\"{\\\"state\\\":\\\"ACTIVE\\\""));
+        let out = engine.hotspot_stop(&mut ops);
+        assert!(out.contains("\"code\":"));
+        let out = engine.hotspot_destroy(&mut ops);
+        assert!(out.contains("\"destroyed\":true"));
+    }
+
+    #[test]
+    fn adb_receivers_and_stop_proxy_apk_receivers() {
+        let mut engine = Engine::new();
+        let mut ops = ops_root();
+        let out =
+            engine.adb_pairing_on_start(&mut ops, Some(crate::adb_ports::ACTION_PAIR_STOP), None);
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["action"], "stop");
+        let out = engine.adb_pairing_on_start(
+            &mut ops,
+            Some(crate::adb_ports::ACTION_PAIR_START),
+            Some(" 123456 "),
+        );
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["code"], "123456");
+
+        let out = engine.adb_pair_reply_on_receive(&mut ops, 0, Some("123456"));
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["action"], "closed");
+        let out = engine.adb_pair_reply_on_receive(&mut ops, 37000, Some("  "));
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["action"], "noCode");
+        let out = engine.adb_pair_reply_on_receive(&mut ops, 37000, Some(" 123456 "));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["action"], "pair");
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "adbPair" && a["code"] == "123456"));
+
+        let out = engine.adb_pair_activity_on_create(
+            &mut ops,
+            Some(
+                &json!({"extras":{"service_name":"_adb-tls-pairing._tcp","password":"123456"}})
+                    .to_string(),
+            ),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["serviceName"], "_adb-tls-pairing._tcp");
+        assert_eq!(v["hasPassword"], true);
+
+        // StopProxyReceiver
+        let out = engine.stop_proxy_on_receive(&mut ops, Some("com.other"));
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["handled"], false);
+        let out = engine.stop_proxy_on_receive(&mut ops, Some("com.huskydg.magicv2ray.STOP_PROXY"));
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["handled"], true);
+        assert!(ops.called("engine.stop"));
+
+        // ApkInstallReceiver
+        let out = engine.apk_install_on_receive(&mut ops, Some("com.other"), 0, None, false);
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["handled"], false);
+        let out = engine.apk_install_on_receive(
+            &mut ops,
+            Some(crate::apk_installer::ACTION_RESULT),
+            STATUS_SUCCESS,
+            None,
+            false,
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["kind"], "done");
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "apkEvent"));
+        let out = engine.apk_install_on_receive(
+            &mut ops,
+            Some(crate::apk_installer::ACTION_RESULT),
+            STATUS_PENDING_USER_ACTION,
+            None,
+            false,
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["kind"], "failed");
+        assert!(v["event"]
+            .as_str()
+            .unwrap()
+            .contains("no confirmation screen"));
+        let out = engine.apk_install_on_receive(
+            &mut ops,
+            Some(crate::apk_installer::ACTION_RESULT),
+            STATUS_PENDING_USER_ACTION,
+            None,
+            true,
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["kind"], "confirm");
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "startConfirmInstall"));
+        let out = engine.apk_install_on_receive(
+            &mut ops,
+            Some(crate::apk_installer::ACTION_RESULT),
+            STATUS_FAILURE_ABORTED,
+            Some("cancelled"),
+            false,
+        );
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["kind"], "aborted");
+        let out = engine.apk_install_on_receive(
+            &mut ops,
+            Some(crate::apk_installer::ACTION_RESULT),
+            7,
+            None,
+            false,
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert!(v["event"].as_str().unwrap().contains("install status 7"));
+
+        // hotspot binder hooks
+        let _ = engine.hotspot_binder_on_receive(&mut ops, Some("{}"));
+        assert!(ops.called("hotspot.binder_received"));
+        let _ = engine.hotspot_binder_on_call(&mut ops, Some("getStatus"), None);
+        assert!(ops.called("hotspot.binder_call"));
+    }
+
+    #[test]
+    fn stub_entry_points_work_without_jvm() {
+        let _ =
+            platform::native_attach(None, Some(r#"{"packageName":"p","sdk":30,"nonRoot":true}"#));
+        let out = platform::vpn_build_tun_plan(Some(r#"{"mtu":1500}"#), true, 34, "p", None);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["mtu"], 1500);
+        let out = platform::ksu_storage_dir(Some("moddir"));
+        assert!(out.contains("\"result\""));
+        let out = platform::activity_on_create(false, None);
+        assert!(out.contains("\"ok\":true"));
+        let out = platform::apk_install_on_receive(
+            Some(crate::apk_installer::ACTION_RESULT),
+            STATUS_SUCCESS,
+            None,
+            false,
+        );
+        assert!(out.contains("\"kind\":\"done\""));
     }
 }

@@ -3,12 +3,157 @@
 package com.huskydg.magicv2ray;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
+import android.view.ViewGroup;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
-/** Launcher / WebView host entry point. Lifecycle glue lives in Rust (U10). */
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashMap;
+
+/** WebView host entry point. Lifecycle decisions and deep-link parsing live in Rust (U10). */
 public class MainActivity extends Activity {
+    static final String HOST = "appassets.local";
+    static final String START_URL = "https://" + HOST + "/webroot/index.html";
+    static volatile MainActivity current;
+    static volatile boolean resumed;
+    private WebView web;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        current = this;
+        NativeBridge.attach(this);
+
+        FrameLayout root = new FrameLayout(this);
+        web = new WebView(this);
+        WebSettings ws = web.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setAllowFileAccess(true);
+        ws.setAllowContentAccess(true);
+        ws.setMediaPlaybackRequiresUserGesture(false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri u = request == null ? null : request.getUrl();
+                if (u != null && HOST.equals(u.getHost())) {
+                    String path = u.getPath();
+                    if (path == null) path = "";
+                    while (path.startsWith("/")) path = path.substring(1);
+                    if (path.isEmpty()) path = "webroot/index.html";
+                    if (path.contains("..")) {
+                        return new WebResourceResponse("text/plain", "utf-8", 403, "Forbidden",
+                                new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
+                    }
+                    try {
+                        InputStream in = getAssets().open(path);
+                        return new WebResourceResponse(mimeOf(path), "utf-8", in);
+                    } catch (IOException e) {
+                        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+                                new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
+                    }
+                }
+                return super.shouldInterceptRequest(view, request);
+            }
+        });
+        web.addJavascriptInterface(new NativeBridge.KsuJs(this, web), "ksu");
+        root.addView(web, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        String plan = NativeBridge.activityOnCreate(savedInstanceState != null, NativeBridge.intentJson(getIntent(), this));
+        NativeBridge.executePlan(this, web, plan);
+        web.loadUrl(START_URL);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        current = this;
+        resumed = true;
+        NativeBridge.executePlan(this, web, NativeBridge.activityOnResume());
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        NativeBridge.executePlan(this, web, NativeBridge.activityOnPause());
+        super.onPause();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        NativeBridge.executePlan(this, web, NativeBridge.activityOnNewIntent(NativeBridge.intentJson(intent, this)));
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (current == this) current = null;
+        resumed = false;
+        NativeBridge.executePlan(this, web, NativeBridge.activityOnDestroy());
+        WebView w = web;
+        web = null;
+        if (w != null) {
+            try {
+                w.destroy();
+            } catch (Throwable ignored) {
+            }
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == 2) {
+            NativeBridge.vpnGranted = (resultCode == RESULT_OK);
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    static void pokeWeb(String js) {
+        MainActivity a = current;
+        if (a != null && a.web != null) {
+            final WebView w = a.web;
+            w.post(new Runnable() {
+                @Override
+                public void run() {
+                    w.evaluateJavascript(js, null);
+                }
+            });
+        }
+    }
+
+    static void apkEvent(String json) {
+        pokeWeb("window.mvApkInstall&&window.mvApkInstall(" + JSONObject.quote(json) + ")");
+    }
+
+    private static String mimeOf(String path) {
+        String p = path.toLowerCase();
+        if (p.endsWith(".html") || p.endsWith(".htm")) return "text/html";
+        if (p.endsWith(".js")) return "application/javascript";
+        if (p.endsWith(".css")) return "text/css";
+        if (p.endsWith(".json")) return "application/json";
+        if (p.endsWith(".wasm")) return "application/wasm";
+        if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+        if (p.endsWith(".svg")) return "image/svg+xml";
+        if (p.endsWith(".ico")) return "image/x-icon";
+        if (p.endsWith(".woff2")) return "font/woff2";
+        if (p.endsWith(".woff")) return "font/woff";
+        if (p.endsWith(".txt") || p.endsWith(".dat")) return "text/plain";
+        return "application/octet-stream";
     }
 }

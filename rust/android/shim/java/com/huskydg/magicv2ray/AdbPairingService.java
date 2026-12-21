@@ -6,8 +6,12 @@ import android.app.Service;
 import android.content.Intent;
 import android.os.IBinder;
 
-/** Foreground service entry point. The service logic lives in Rust. */
+import org.json.JSONObject;
+
+/** ADB pairing notification service (U14). NsdManager/libadb discovery is not bundled in the shim. */
 public final class AdbPairingService extends Service {
+    static volatile int port = -1;
+
     @Override
     public IBinder onBind(Intent intent) {
         return null;
@@ -15,6 +19,13 @@ public final class AdbPairingService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        NativeBridge.attach(this);
+        String action = intent == null ? null : intent.getAction();
+        String code = intent == null ? null : intent.getStringExtra("pairing_code");
+        JSONObject p = NativeBridge.executePlan(this, null, NativeBridge.adbPairingOnStart(action, code));
+        if (p != null && "stop".equals(p.optString("action", ""))) {
+            stopSelf();
+        }
         return START_NOT_STICKY;
     }
 

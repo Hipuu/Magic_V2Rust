@@ -2,13 +2,20 @@
 // Logic-free Android framework shim for Magic V2Rust (ADR-007). Do not edit by hand.
 package com.huskydg.magicv2ray;
 
+import android.os.Build;
+import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
 
-/** Quick Settings tile entry point. The toggle logic lives in Rust (U11). */
+import org.json.JSONObject;
+
+/** Quick Settings tile entry point. State query/toggle live in Rust (U11). */
 public class CoreTileService extends TileService {
     @Override
     public void onStartListening() {
         super.onStartListening();
+        NativeBridge.attach(this);
+        JSONObject p = NativeBridge.executePlan(this, null, NativeBridge.tileRefresh());
+        apply(p);
     }
 
     @Override
@@ -19,5 +26,23 @@ public class CoreTileService extends TileService {
     @Override
     public void onClick() {
         super.onClick();
+        NativeBridge.attach(this);
+        Tile t = getQsTile();
+        int state = t == null ? Tile.STATE_UNAVAILABLE : t.getState();
+        JSONObject p = NativeBridge.executePlan(this, null, NativeBridge.tileClick(state));
+        apply(p);
+    }
+
+    private void apply(JSONObject p) {
+        if (p == null) return;
+        Tile t = getQsTile();
+        if (t == null) return;
+        String state = p.optString("state", "unavailable");
+        if ("active".equals(state)) t.setState(Tile.STATE_ACTIVE);
+        else if ("inactive".equals(state)) t.setState(Tile.STATE_INACTIVE);
+        else t.setState(Tile.STATE_UNAVAILABLE);
+        t.setLabel("Magic V2Ray");
+        if (Build.VERSION.SDK_INT >= 29) t.setSubtitle(p.optString("subtitle", ""));
+        t.updateTile();
     }
 }

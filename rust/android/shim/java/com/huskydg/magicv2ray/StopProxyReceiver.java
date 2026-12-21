@@ -10,5 +10,9 @@ import android.content.Intent;
 public class StopProxyReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (intent == null) return;
+        Context app = context.getApplicationContext();
+        NativeBridge.attach(app);
+        NativeBridge.executePlan(app, null, NativeBridge.stopProxyOnReceive(intent.getAction()));
     }
 }

@@ -10,5 +10,10 @@ import android.content.Intent;
 public final class HotspotBinderReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (intent == null) return;
+        Context app = context.getApplicationContext();
+        NativeBridge.attach(app);
+        NativeBridge.executePlan(app, null,
+                NativeBridge.hotspotBinderOnReceive(NativeBridge.intentJson(intent, context)));
     }
 }

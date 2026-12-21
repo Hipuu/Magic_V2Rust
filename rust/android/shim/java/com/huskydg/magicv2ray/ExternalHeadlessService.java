@@ -6,7 +6,7 @@ import android.app.Service;
 import android.content.Intent;
 import android.os.IBinder;
 
-/** Foreground service entry point. The service logic lives in Rust. */
+/** Short-lived foreground service for external requests without a UI (U12). Lifecycle logic lives in Rust. */
 public class ExternalHeadlessService extends Service {
     @Override
     public IBinder onBind(Intent intent) {
@@ -15,11 +15,14 @@ public class ExternalHeadlessService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        NativeBridge.attach(this);
+        NativeBridge.executePlan(this, null, NativeBridge.externalHeadlessOnStart());
         return START_NOT_STICKY;
     }
 
     @Override
     public void onDestroy() {
+        NativeBridge.executePlan(this, null, NativeBridge.externalHeadlessOnDestroy());
         super.onDestroy();
     }
 }

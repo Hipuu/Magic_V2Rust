@@ -5,10 +5,31 @@ package com.huskydg.magicv2ray;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
+import android.os.Build;
 
-/** Broadcast entry point. The Intent handling lives in Rust. */
+/** Result of the PackageInstaller session started by the updater (U15). Event mapping lives in Rust. */
 public class ApkInstallReceiver extends BroadcastReceiver {
+    @SuppressWarnings("deprecation")
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (intent == null) return;
+        Context app = context.getApplicationContext();
+        NativeBridge.attach(app);
+        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+        Intent confirm = null;
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            if (Build.VERSION.SDK_INT >= 33) {
+                confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
+            } else {
+                Object o = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (o instanceof Intent) confirm = (Intent) o;
+            }
+        }
+        NativeBridge.pendingConfirmIntent = confirm;
+        NativeBridge.executePlan(app, null,
+                NativeBridge.apkInstallOnReceive(intent.getAction(), status, msg, confirm != null));
+        NativeBridge.pendingConfirmIntent = null;
     }
 }

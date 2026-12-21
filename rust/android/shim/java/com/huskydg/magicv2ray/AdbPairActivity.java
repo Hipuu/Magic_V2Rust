@@ -4,11 +4,23 @@ package com.huskydg.magicv2ray;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.widget.TextView;
 
-/** Native screen entry point. The UI logic lives in Rust. */
+import org.json.JSONObject;
+
+/** One-time ADB pairing helper screen (U14). Pairing transport (libadb) is not bundled in the shim. */
 public final class AdbPairActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        NativeBridge.attach(this);
+        JSONObject p = NativeBridge.executePlan(this, null,
+                NativeBridge.adbPairActivityOnCreate(NativeBridge.intentJson(getIntent(), this)));
+        String service = p == null ? "" : p.optString("serviceName", "");
+        TextView tv = new TextView(this);
+        tv.setText("ADB pairing" + (service.isEmpty() ? "" : ": " + service));
+        tv.setTextSize(16);
+        tv.setPadding(48, 48, 48, 48);
+        setContentView(tv);
     }
 }

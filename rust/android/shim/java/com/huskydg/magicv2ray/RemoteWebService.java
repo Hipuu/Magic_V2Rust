@@ -6,8 +6,16 @@ import android.app.Service;
 import android.content.Intent;
 import android.os.IBinder;
 
-/** Foreground service entry point. The service logic lives in Rust. */
+import org.json.JSONObject;
+
+/**
+ * Non-root remote WebUI service (U13). The Rust handler validates the saved
+ * config and returns the lifecycle plan; the HTTP server itself is in
+ * `mv2r-android::remote_http` and is not started by the shim yet.
+ */
 public final class RemoteWebService extends Service {
+    static volatile String lastError = "";
+
     @Override
     public IBinder onBind(Intent intent) {
         return null;
@@ -15,11 +23,14 @@ public final class RemoteWebService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        return START_NOT_STICKY;
+        NativeBridge.attach(this);
+        JSONObject p = NativeBridge.executePlan(this, null, NativeBridge.remoteWebOnStart());
+        return p == null ? START_NOT_STICKY : p.optInt("ret", START_NOT_STICKY);
     }
 
     @Override
     public void onDestroy() {
+        NativeBridge.executePlan(this, null, NativeBridge.remoteWebOnDestroy());
         super.onDestroy();
     }
 }

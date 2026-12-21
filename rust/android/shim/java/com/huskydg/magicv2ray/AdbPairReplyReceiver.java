@@ -2,13 +2,29 @@
 // Logic-free Android framework shim for Magic V2Rust (ADR-007). Do not edit by hand.
 package com.huskydg.magicv2ray;
 
+import android.app.RemoteInput;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 
-/** Broadcast entry point. The Intent handling lives in Rust. */
+import org.json.JSONObject;
+
+/** Receives the pairing code typed into the notification (U14). Decision logic lives in `adb_ports`. */
 public final class AdbPairReplyReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (intent == null) return;
+        Context app = context.getApplicationContext();
+        NativeBridge.attach(app);
+        Bundle r = RemoteInput.getResultsFromIntent(intent);
+        CharSequence cs = r == null ? null : r.getCharSequence("pairing_code");
+        String code = cs == null ? "" : cs.toString();
+        JSONObject p = NativeBridge.executePlan(app, null,
+                NativeBridge.adbPairReplyOnReceive(AdbPairingService.port, code));
+        if (p != null && "pair".equals(p.optString("action", ""))) {
+            // libadb is not bundled in the shim: report the missing transport instead of pairing.
+            NativeBridge.platform(app, "toast", "{\"text\":\"ADB pairing transport is not bundled\"}");
+        }
     }
 }

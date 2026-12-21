@@ -4,11 +4,45 @@ package com.huskydg.magicv2ray;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 
-/** Native screen entry point. The UI logic lives in Rust. */
+import org.json.JSONObject;
+
+/** Sandboxed mini browser for provider websites (no ksu bridge), URL resolved in Rust. */
 public class ProviderBrowserActivity extends Activity {
+    private WebView web;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        NativeBridge.attach(this);
+        web = new WebView(this);
+        WebSettings ws = web.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        web.setWebViewClient(new WebViewClient());
+        setContentView(web);
+        JSONObject p = NativeBridge.executePlan(this, null,
+                NativeBridge.providerBrowserOnCreate(NativeBridge.intentJson(getIntent(), this)));
+        String url = p == null ? "" : p.optString("url", "");
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            web.loadUrl(url);
+        } else {
+            finish();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) {
+            try {
+                web.destroy();
+            } catch (Throwable ignored) {
+            }
+            web = null;
+        }
+        super.onDestroy();
     }
 }

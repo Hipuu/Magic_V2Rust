@@ -5,44 +5,85 @@ package com.huskydg.magicv2ray;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 
-/** Shizuku UserService stub for the AIDL IHotspotService (U14). The implementation lives in Rust. */
+import org.json.JSONObject;
+
+/** Shizuku UserService stub for the AIDL IHotspotService (U14). Logic lives in Rust. */
 public final class HotspotService extends IHotspotService.Stub {
+    private static JSONObject plan(String raw) {
+        try {
+            return NativeBridge.parse(raw);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     @Override
     public int getContractVersion() {
-        return 0;
+        try {
+            return NativeBridge.hotspotContractVersion();
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     @Override
     public String checkCompatibility() {
-        return null;
+        try {
+            return NativeBridge.hotspotCheckCompatibility();
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     @Override
     public String prepare(String options, IBinder lifetime) {
-        return null;
+        try {
+            return NativeBridge.hotspotPrepare(options);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     @Override
     public ParcelFileDescriptor getTunFd() {
+        // TUN creation in the Shizuku helper process is not wired in the shim.
         return null;
     }
 
     @Override
     public String activate() {
-        return null;
+        try {
+            return NativeBridge.hotspotActivate();
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     @Override
     public String stop() {
-        return null;
+        try {
+            JSONObject p = plan(NativeBridge.hotspotStop());
+            return p == null ? null : p.optString("out", "");
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     @Override
     public String getStatus() {
-        return null;
+        try {
+            JSONObject p = plan(NativeBridge.hotspotGetStatus());
+            return p == null ? null : p.optString("status", null);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     @Override
     public void destroy() {
+        try {
+            NativeBridge.hotspotDestroy();
+        } catch (Throwable ignored) {
+        }
     }
 }

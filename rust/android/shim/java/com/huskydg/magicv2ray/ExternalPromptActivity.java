@@ -4,12 +4,48 @@ package com.huskydg.magicv2ray;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
-/** Translucent external-API prompt entry point. The dialog logic lives in Rust (U12). */
+import org.json.JSONObject;
+
+/** Translucent external-API prompt (U12). Request validation lives in Rust; this is the minimal prompt UI. */
 public class ExternalPromptActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        NativeBridge.attach(this);
+        String plan = NativeBridge.externalPromptOnCreate(NativeBridge.intentJson(getIntent(), this), null);
+        JSONObject p = NativeBridge.executePlan(this, null, plan);
+        String text = "Connection request";
+        if (p != null) {
+            JSONObject req = p.optJSONObject("request");
+            if (req != null) {
+                String name = req.optString("name", "");
+                String caller = req.optString("callerLabel", req.optString("caller", ""));
+                text = "Connection request" + (name.isEmpty() ? "" : ": " + name)
+                        + (caller.isEmpty() ? "" : " (" + caller + ")");
+            }
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 48, 48, 48);
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(16);
+        box.addView(tv);
+        Button close = new Button(this);
+        close.setText("Close");
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                finish();
+            }
+        });
+        box.addView(close);
+        setContentView(box);
     }
 
     @Override

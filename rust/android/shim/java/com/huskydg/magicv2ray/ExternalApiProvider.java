@@ -4,24 +4,80 @@ package com.huskydg.magicv2ray;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.Context;
 import android.database.Cursor;
+import android.database.MatrixCursor;
 import android.net.Uri;
+import android.os.Bundle;
 
-/** External API provider entry point (U12). All requests are handled in Rust. */
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Read-only external API provider (U12). All state is computed in Rust (`android_jni::Engine`). */
 public class ExternalApiProvider extends ContentProvider {
     @Override
     public boolean onCreate() {
+        Context c = getContext();
+        if (c != null) NativeBridge.attach(c);
         return true;
     }
 
     @Override
+    public Bundle call(String method, String arg, Bundle extras) {
+        Context c = getContext();
+        if (c == null || method == null) return null;
+        NativeBridge.attach(c);
+        JSONObject p = NativeBridge.executePlan(c, null,
+                NativeBridge.externalProviderCall(method, arg, "{}", getCallingPackage()));
+        if (p == null) return null;
+        JSONObject b = p.optJSONObject("bundle");
+        if (b == null) return null;
+        return NativeBridge.bundleFromJson(b);
+    }
+
+    @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs, String sortOrder) {
-        return null;
+        Context c = getContext();
+        if (c == null || uri == null) return null;
+        NativeBridge.attach(c);
+        JSONObject p = NativeBridge.executePlan(c, null, NativeBridge.externalProviderQuery(uri.getPath()));
+        if (p == null) return null;
+        JSONArray cols = p.optJSONArray("columns");
+        JSONArray row = p.optJSONArray("row");
+        if (cols == null || row == null) return null;
+        List<String> names = new ArrayList<String>();
+        for (int i = 0; i < cols.length(); i++) names.add(cols.optString(i));
+        MatrixCursor cursor = new MatrixCursor(names.toArray(new String[0]), 1);
+        Object[] values = new Object[names.size()];
+        for (int i = 0; i < names.size() && i < row.length(); i++) {
+            JSONObject t = row.optJSONObject(i);
+            if (t == null) {
+                values[i] = null;
+                continue;
+            }
+            String ty = t.optString("t");
+            if ("i".equals(ty)) values[i] = Integer.valueOf(t.optInt("v"));
+            else if ("l".equals(ty)) values[i] = Long.valueOf(t.optLong("v"));
+            else if ("z".equals(ty)) values[i] = Boolean.valueOf(t.optBoolean("v"));
+            else values[i] = t.isNull("v") ? null : t.optString("v");
+        }
+        cursor.addRow(values);
+        String stateUri = p.optString("stateUri", "");
+        if (!stateUri.isEmpty()) {
+            try {
+                cursor.setNotificationUri(c.getContentResolver(), Uri.parse(stateUri));
+            } catch (Throwable ignored) {
+            }
+        }
+        return cursor;
     }
 
     @Override
     public String getType(Uri uri) {
-        return null;
+        return "vnd.android.cursor.item/vnd.com.huskydg.magicv2ray.api";
     }
 
     @Override

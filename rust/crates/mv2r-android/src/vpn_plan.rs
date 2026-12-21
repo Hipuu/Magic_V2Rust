@@ -690,33 +690,50 @@ impl VpnController {
         }
     }
 
-    /// `VpnController.start`.
-    pub fn start(&mut self, host: &mut dyn VpnHost) -> VpnResult {
+    /// First half of `start`: checks config and VPN consent, marks the
+    /// controller `Starting` and asks the host to start the service. `Err`
+    /// carries the final error result; `Ok(())` means the caller must wait
+    /// for a service update (up to 300 x 100 ms) and call [`Self::finish_start`].
+    /// Splitting the wait lets the Android JNI bridge release its engine lock
+    /// while the service thread runs.
+    pub fn begin_start(&mut self, host: &mut dyn VpnHost) -> Result<(), VpnResult> {
         if !host.config_ready() {
-            return VpnResult::new(1, "", "no config");
+            return Err(VpnResult::new(1, "", "no config"));
         }
         if host.vpn_permission_required() {
             if !host.has_activity() {
-                return VpnResult::new(1, "", "VPN permission required: open the app once");
+                return Err(VpnResult::new(
+                    1,
+                    "",
+                    "VPN permission required: open the app once",
+                ));
             }
             if !host.await_permission() {
-                return VpnResult::new(1, "", "VPN permission denied");
+                return Err(VpnResult::new(1, "", "VPN permission denied"));
             }
         }
         self.state = VpnState::Starting;
         self.last_error.clear();
         if let Err(e) = host.start_vpn_service() {
             self.state = VpnState::Stopped;
-            return VpnResult::new(1, "", format!("cannot start the VPN service: {e}"));
+            return Err(VpnResult::new(
+                1,
+                "",
+                format!("cannot start the VPN service: {e}"),
+            ));
         }
-        // up to 30 s (300 x 100 ms)
-        for attempt in 0..300 {
-            if self.state != VpnState::Starting {
-                break;
-            }
-            if let Some(update) = host.wait_tick(attempt) {
-                self.apply_update(host, update);
-            }
+        Ok(())
+    }
+
+    /// Second half of `start`: applies the final polled service update (if
+    /// any) and turns the controller state into the result.
+    pub fn finish_start(
+        &mut self,
+        host: &mut dyn VpnHost,
+        update: Option<ServiceUpdate>,
+    ) -> VpnResult {
+        if let Some(update) = update {
+            self.apply_update(host, update);
         }
         if self.state == VpnState::Running {
             VpnResult::new(0, "started\n", "")
@@ -728,6 +745,23 @@ impl VpnController {
             };
             VpnResult::new(1, "", err)
         }
+    }
+
+    /// `VpnController.start`.
+    pub fn start(&mut self, host: &mut dyn VpnHost) -> VpnResult {
+        if let Err(r) = self.begin_start(host) {
+            return r;
+        }
+        // up to 30 s (300 x 100 ms)
+        for attempt in 0..300 {
+            if self.state != VpnState::Starting {
+                break;
+            }
+            if let Some(update) = host.wait_tick(attempt) {
+                self.apply_update(host, update);
+            }
+        }
+        self.finish_start(host, None)
     }
 
     /// `VpnController.stop`.

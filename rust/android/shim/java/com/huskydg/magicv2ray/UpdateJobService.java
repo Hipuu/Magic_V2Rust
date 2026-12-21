@@ -5,11 +5,26 @@ package com.huskydg.magicv2ray;
 import android.app.job.JobParameters;
 import android.app.job.JobService;
 
-/** Background update-check job entry point. The job logic lives in Rust (U15). */
+import org.json.JSONObject;
+
+/** Daily background update-check job (U15). Gate logic lives in Rust; the network fetch backend is not bundled yet. */
 public class UpdateJobService extends JobService {
     @Override
-    public boolean onStartJob(JobParameters params) {
-        return false;
+    public boolean onStartJob(final JobParameters params) {
+        NativeBridge.attach(this);
+        final JSONObject p = NativeBridge.executePlan(this, null, NativeBridge.updateJobOnStart());
+        if (p == null || !p.optBoolean("work", false)) return false;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    NativeBridge.executePlan(getApplicationContext(), null, NativeBridge.updateJobRun());
+                } finally {
+                    jobFinished(params, false);
+                }
+            }
+        }, "mv-update-job").start();
+        return true;
     }
 
     @Override

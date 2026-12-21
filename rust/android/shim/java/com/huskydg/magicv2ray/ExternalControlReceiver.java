@@ -5,10 +5,38 @@ package com.huskydg.magicv2ray;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
+import android.os.Bundle;
 
-/** Broadcast entry point. The Intent handling lives in Rust. */
+import org.json.JSONObject;
+
+/** Broadcast entry point of the external control API (U12). Intent handling and bundling live in Rust. */
 public class ExternalControlReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (intent == null) return;
+        Context app = context.getApplicationContext();
+        NativeBridge.attach(app);
+        String sentFrom = null;
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                sentFrom = getSentFromPackage();
+            } catch (Throwable ignored) {
+            }
+        }
+        boolean ordered = isOrderedBroadcast();
+        JSONObject plan = NativeBridge.executePlan(app, null,
+                NativeBridge.externalControlOnReceive(intent.getAction(),
+                        NativeBridge.intentJson(intent, context), sentFrom, ordered));
+        if (plan == null || !plan.optBoolean("handled", false)) return;
+        if (ordered) {
+            setResultCode(plan.optInt("resultCode", 0));
+            if (plan.has("resultData")) setResultData(plan.optString("resultData", null));
+            JSONObject ex = plan.optJSONObject("resultExtras");
+            if (ex != null) {
+                Bundle b = NativeBridge.bundleFromJson(ex);
+                setResultExtras(b);
+            }
+        }
     }
 }

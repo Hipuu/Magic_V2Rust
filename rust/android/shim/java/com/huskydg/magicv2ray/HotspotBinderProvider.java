@@ -4,14 +4,27 @@ package com.huskydg.magicv2ray;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Bundle;
 
-/** Hotspot binder hand-over provider (U14). All requests are handled in Rust. */
+import org.json.JSONObject;
+
+/** Hotspot binder hand-over provider (U14). The binder hand-over is not wired in the shim; calls are forwarded to Rust. */
 public class HotspotBinderProvider extends ContentProvider {
     @Override
     public boolean onCreate() {
         return true;
+    }
+
+    @Override
+    public Bundle call(String method, String arg, Bundle extras) {
+        Context c = getContext();
+        if (c == null) return null;
+        NativeBridge.attach(c);
+        NativeBridge.executePlan(c, null, NativeBridge.hotspotBinderOnCall(method, arg));
+        return null;
     }
 
     @Override

@@ -4,12 +4,43 @@ package com.huskydg.magicv2ray;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
-/** Translucent external-API prompt entry point. The dialog logic lives in Rust (U12). */
+import org.json.JSONObject;
+
+/** Translucent external-API prompt (U12). Request validation lives in Rust; this is the minimal prompt UI. */
 public class ExternalNodeAccessActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        NativeBridge.attach(this);
+        String plan = NativeBridge.externalNodeAccessOnCreate(NativeBridge.intentJson(getIntent(), this), null);
+        JSONObject p = NativeBridge.executePlan(this, null, plan);
+        String text = "Node access request";
+        if (p != null) {
+            String who = p.optString("label", p.optString("caller", ""));
+            if (!who.isEmpty()) text = "Allow " + who + " to read your nodes?";
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 48, 48, 48);
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(16);
+        box.addView(tv);
+        Button close = new Button(this);
+        close.setText("Close");
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                finish();
+            }
+        });
+        box.addView(close);
+        setContentView(box);
     }
 
     @Override

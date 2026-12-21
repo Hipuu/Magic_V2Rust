@@ -93,6 +93,7 @@
 pub mod adb_cert;
 pub mod adb_ports;
 pub mod always_on;
+pub mod android_host;
 pub mod android_jni;
 pub mod apk_installer;
 pub mod app_prefs;
