@@ -96,11 +96,22 @@ decision because the original relies on a non-Rust third-party binary.
       import/export, file sync), pure helpers (DNS/host discovery, `validateCustomConfig`,
       edit-form JSON checks, routing reorder/domain strategy, usage formatting, policy group
       meta, Shizuku errors, escapeHtml).
-- [ ] Remaining `main.js` DOM flows: Dashboard/profile list rendering, node add/edit modal,
-      subscription import/fetch/reload, provider sites, Traffic/Network settings forms & DNS
-      modals, Routing tab UI, chain modal, probe pipelines (TCPing/real delay/IP check/flags),
-      Traffic Monitor & Latency monitor pollers/charts, proxy-info panel, Shizuku share card,
-      deep links, `loadState`/`applyActiveConfig`/`_forceRestart` shell orchestration.
+- [~] Batch 4 `main.js` port: `state_flow` (+`app_state` bridge) — `loadState`, `saveProfiles`,
+      `saveActiveConfig`, `resolveXrayConfigChecked`, `applyActiveConfig`,
+      `writeProConfigAndReload`, `toggleProMode`, selection/delete/dedup/category ops,
+      subscriptions (`reloadCategory`, `fetchSubscription`, `processImport`, `importFromText/
+      Clipboard/File`), settings form bind/save + DNS UI helpers, status display and
+      `toggleService`; `dashboard` — `renderProfiles` (categories/nodes/flags/policy groups/
+      loading rows/context menus), copy payload/full config; `node_modal` — node add/edit
+      modal, `_collectEditFormData`/`saveEditedNode`, subscription edit modal, proxy-chain
+      modal. 122 unit + 38 oracle tests, wasm smoke OK.
+- [ ] Remaining `main.js` DOM flows: provider flows (`refreshProviderInfo`, provider
+      sites/shortcuts), add-category/provider/move/policy-group modals, Traffic/Network/
+      Routing/Latency/Traffic-monitor tabs & DNS modals (settings bind/save + DNS visibility
+      helpers ported), routing-rule modal/process picker/presets, probe pipelines
+      (TCPing/real delay/IP check/flags), Traffic/Latency monitor pollers/charts, proxy-info
+      panel, Shizuku share card, deep-link handlers, `importPendingSublist`, `applyRunModeUi`,
+      `generateWarpAccount`, `_startDragSort` pointer helper.
 - [ ] Host bridge `window.ksu` host side (in `KsuBridge` Rust dispatcher now; Android host
       wiring open), provider website category browser; `index.html`/`login.html` cut-over to
       the wasm bundle and deletion of reference JS files.
@@ -170,13 +181,25 @@ decision because the original relies on a non-Rust third-party binary.
 
 ## 5. Android app (U10–U15, `mv2r-android`)
 
-- [~] Android JNI host scaffolding: `mv2r-android` exposes `android_jni` handlers + a
-      representative `jni_bridge` (`NativeBridge` native methods: bridge info, log masking,
-      config redaction, update no-cache URL, UID lookup reply) that compile-checks clean for
-      `aarch64-linux-android`; the logic-free Java shim class + `System.loadLibrary` remain
-      to be generated (no NDK/device test yet).
-- [ ] `MainActivity` WebView host, welcome/setup screens, Terms, native UI screens
-      (ADB pair, provider browser, external prompt/access screens), theme/insets.
+- [~] Android JNI bridge + generated logic-free Java shim: `jni_bridge` exports 57
+      `NativeBridge` natives (all `catch_unwind`-guarded) covering MainActivity lifecycle/
+      deep links, KsuBridge dispatch/exec/packages/clipboard/storage/mode, VpnService
+      start/stop/tun plan/proxy_control/network switches, tile, external provider/control/
+      headless/prompt/browser, remote web service, update job, hotspot AIDL, ADB pairing,
+      receivers/ApkInstall; `android_jni::Engine` composes the pure modules; `android_host`
+      implements the host traits over `PlatformOps` (Java `NativeBridge.platform()` callback
+      or direct `su`/`sh`). Generated 20-class shim (`xtask/src/android/shim.rs`,
+      `rust/android/shim/**`) is real framework glue: `MainActivity` WebView + asset
+      interception + `KsuJs` `@JavascriptInterface` (~80 ksu methods) + `NativeBridge`
+      plan/action runner, `MagicVpnService` builds a real `VpnService.Builder` tun from the
+      Rust plan, providers/receivers/tile/AIDL services forward to JNI. 314 mv2r-android +
+      37 xtask tests, clippy + linux-android checks clean. Still stubs: prompt approve/deny,
+      asset staging, hotspot/Shizuku/ADB transports, remote HTTP start, xray/helper hand-off
+      in VpnService, update/http fetch backends, node profile listing in provider, root shell
+      pooling; device run not done.
+- [ ] `MainActivity` full UI: welcome/setup screens, Terms, native UI screens (ADB pair,
+      external prompt/access actions, theme/insets) — current shim shows a WebView with the
+      asset-loaded webroot; prompt screens are minimal info + Close.
 - [~] `KsuBridge` dispatcher over `BridgeHost` (all JS-interface methods validated, script
       building, callbacks), `HttpBridge` request planning/redirect/caps (`http_bridge`),
       `RootShell.sq` quoting, `MiniJson` (`remote_json`/`org_json`) ported with tests;

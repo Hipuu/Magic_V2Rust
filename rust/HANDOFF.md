@@ -146,12 +146,36 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   validated on a rooted device (verifier/cgroup/TC), UDP/TCP bridge simplified vs C,
   interface/network watchers unported, Android NDK build of the fork not yet run. Wiring
   the Rust-built `bpf2socks` binary into the APK/module payload remains.
-- Next: remaining `main.js` DOM flows (dashboard/profiles, node modal, subscriptions,
-  settings/routing forms, probes, monitors) + index.html cut-over; shim lifecycle ↔ JNI
-  wiring + bundling payload binaries (`xray-rust`, `mv2r-helper`, Rust `bpf2socks`) &
-  third-party libs into the APK; emulator run; release signing; then delete reference trees.
-- Next: `main.js` DOM/UI port + index.html cut-over, generated Android shim + APK build
-  (`xtask android`), bpf2socks eBPF rewrite (fork ready).
+- **Android JNI bridge + shim wiring: done 2026-12-21 04:35.** `mv2r-android`: `jni_bridge`
+  expanded from 5 to 57 `Java_com_huskydg_magicv2ray_NativeBridge_*` exports (panic-guarded),
+  `android_jni::Engine` composing the pure modules, `android_host` trait adapters over
+  `PlatformOps` (Java `NativeBridge.platform()` callback / direct `su`/`sh`), `vpn_plan`
+  begin/finish start split, `ksu_bridge` extra dispatch methods. Generated shim
+  (`xtask/src/android/shim.rs` + `rust/android/shim/**`) now real framework glue:
+  `MainActivity` WebView + local asset loader + `KsuJs` JS interface + `NativeBridge`
+  plan/action runner/platform ops, `MagicVpnService` real `VpnService.Builder` tun,
+  providers/receivers/tile/services forward to JNI. 314 mv2r-android + 37 xtask tests,
+  clippy + linux-android checks clean; `xtask android --skip-native` APK assembly OK.
+  Remaining: prompt approve/deny, asset staging, hotspot/Shizuku/ADB transports, remote
+  HTTP server start, xray/helper hand-off in VpnService, update/http fetch backends, node
+  profile data in provider, root shell pooling, device test.
+- **WebUI `main.js` batch 4: done 2026-12-21 04:45.** New in `mv2r-webui`: `state_flow`
+  (+wasm `app_state` bridge): `loadState`, `saveProfiles`, `saveActiveConfig`,
+  `resolveXrayConfigChecked`, `applyActiveConfig`, `writeProConfigAndReload`, `toggleProMode`,
+  selection/delete/dedup/category ops, subscriptions (`reloadCategory`, `fetchSubscription`,
+  `processImport`, `importFromText/Clipboard/File`), settings form bind/save + DNS helpers,
+  status/toggleService; `dashboard`: `renderProfiles`, flags, category/node menus, copy
+  payload/full config; `node_modal`: add/edit modal, `_collectEditFormData`/`saveEditedNode`,
+  subscription modal, proxy-chain modal, wg genkey/warp reserved. 122 unit + 38 oracle
+  tests; wasm smoke OK. Remaining
+  `main.js`: provider flows, Traffic/Network/Routing tabs & DNS modals, routing-rule
+  modal/process picker, probe pipelines, Traffic/Latency monitors, proxy-info, Shizuku
+  card, deep links, drag-sort pointer helper, then page cut-over.
+- In flight at 2026-12-21 04:45: `cargo run -p xtask -- native` payload build
+  (xhuskydg_helper, bpf2socks, xray-rust for Android ABIs into `rust/prebuilt/`).
+- Next: remaining `main.js` DOM flows + `index.html` cut-over; bundle Rust payload binaries
+  + remaining Android transports/glue & third-party libs into the APK; emulator/device run;
+  release signing; delete reference trees.
 
 ## Tools available on this machine
 
