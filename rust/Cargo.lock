@@ -530,6 +530,7 @@ checksum = "c20ddcb723ddbfd26159cd407e040dcfd3b07b1021a0d9548a8a63d3bdd47ddd"
 dependencies = [
  "cpubits",
  "ctutils",
+ "getrandom 0.4.4",
  "hybrid-array",
  "num-traits",
  "rand_core",
@@ -554,6 +555,7 @@ version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
+ "getrandom 0.4.4",
  "hybrid-array",
  "rand_core",
 ]
@@ -2132,6 +2134,7 @@ dependencies = [
  "jni 0.21.1",
  "pbkdf2",
  "regex",
+ "rsa",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -2203,6 +2206,7 @@ dependencies = [
  "regex",
  "serde-wasm-bindgen",
  "serde_json",
+ "url",
  "wasm-bindgen",
  "web-sys",
 ]

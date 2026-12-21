@@ -65,22 +65,52 @@
 //! * [`org_json`], [`shell_quote`] — shared helpers (`org.json` accessor
 //!   semantics, `RootShell.sq`).
 //!
+//! ## Java layer batch 2 (U10–U15)
+//!
+//! * [`external_session`] — `ExternalSession.java` + `ExternalAssets.java`
+//!   pure parts: caller identity/trust/signing certificates, request
+//!   validation, overrides sanitising and fingerprints, parking/TTL, session
+//!   state/JSON and the connect/disconnect lifecycle.
+//! * [`vpn_plan`] — `MagicVpnService.java` / `VpnController.java` pure parts:
+//!   TUN plan, LAN bypass, IPv6 drop rule, xray log trim, "Apply proxy on"
+//!   network switch, start-command table and the `proxy_control` state machine.
+//! * [`http_bridge`], [`ksu_bridge`] — `HttpBridge.java` execution-planning
+//!   glue over `remote_net`, and `KsuBridge.java` as a command dispatcher over
+//!   the `BridgeHost` trait.
+//! * [`module_installer`], [`always_on`], [`oom_guard`] — `ModuleInstaller.java`
+//!   planning/scripts/update decision, `AlwaysOn.java`, `OomGuard.java`.
+//! * [`adb_cert`], [`adb_ports`] — `AdbCert.java` self-signed DER/X.509
+//!   builder (SHA256withRSA), `AdbPorts.java`/pairing/`AdbHelper.java` helpers.
+//! * [`shizuku_hotspot`], [`apk_installer`], [`system_dns`],
+//!   [`remote_packages`], [`users_main`] — hotspot/Shizuku protocol and
+//!   HotspotService helpers, APK update verification/events, system DNS
+//!   framing, remote app list and users JSON.
+//!
 //! Android-only pieces (WebView bridge, VpnService controller,
 //! `HttpBridge`/`RemotePackages` platform implementations, hotspot/Shizuku)
 //! are added by later units; this crate deliberately compiles on every host.
 
+pub mod adb_cert;
+pub mod adb_ports;
+pub mod always_on;
 pub mod android_jni;
+pub mod apk_installer;
 pub mod app_prefs;
 pub mod dns_refresh;
 pub mod external_app_log;
 pub mod external_nodes;
+pub mod external_session;
 pub mod geo_assets;
 pub mod get_real_interface;
+pub mod http_bridge;
+pub mod ksu_bridge;
 pub mod latency_probe;
 pub mod local_proxy;
 pub mod log_export;
+pub mod module_installer;
 pub mod net_info;
 pub mod nonroot_env;
+pub mod oom_guard;
 pub mod org_json;
 pub mod remote_api;
 pub mod remote_auth;
@@ -89,11 +119,16 @@ pub mod remote_engine;
 pub mod remote_http;
 pub mod remote_json;
 pub mod remote_net;
+pub mod remote_packages;
 pub mod remote_settings;
 pub mod shell_quote;
+pub mod shizuku_hotspot;
+pub mod system_dns;
 pub mod traffic_meter;
 pub mod uid_lookup;
 pub mod update_check;
+pub mod users_main;
+pub mod vpn_plan;
 
 #[cfg(target_os = "android")]
 pub mod jni_bridge;

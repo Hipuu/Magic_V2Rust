@@ -156,20 +156,25 @@ decision because the original relies on a non-Rust third-party binary.
       to be generated (no NDK/device test yet).
 - [ ] `MainActivity` WebView host, welcome/setup screens, Terms, native UI screens
       (ADB pair, provider browser, external prompt/access screens), theme/insets.
-- [~] `KsuBridge` (`window.ksu` full surface), `HttpBridge` (validation logic ported in
-      `remote_net`; fetch glue open), `RootShell` (`sq` quoting ported; runner open),
-      `MiniJson` (ported as `remote_json`/`org_json`).
-- [~] `ModuleInstaller` (open), `AlwaysOn`/`OomGuard` (open), `AppPrefs`, `RunMode`, `Terms`
-      (ported with tests).
-- [~] Non-root VPN: `NonRootEnv` layout/runtime config/hotspot config, `UidLookupServer`
-      request/reply protocol, `TrafficMeter` sampling/formatting, `LocalProxy` ordering
-      (ported with tests); `MagicVpnService`, `VpnController`, `CoreTileService`,
-      `ProxyNotifier` glue open.
-- [~] External API (API level 1–4): `ExternalNodes` helpers (URI/JSON/policy groups/chains/
-      grants/access levels) and `ExternalAppLog` ported; `ExternalApi`, `ExternalSession`,
-      `ExternalAssets`, `ExternalApiProvider`, `ExternalControlReceiver`,
-      `ExternalHeadless[Service]`, `ExternalPromptActivity`, `ExternalNodeAccessActivity`,
-      deep links (`magicv2ray://`) open.
+- [~] `KsuBridge` dispatcher over `BridgeHost` (all JS-interface methods validated, script
+      building, callbacks), `HttpBridge` request planning/redirect/caps (`http_bridge`),
+      `RootShell.sq` quoting, `MiniJson` (`remote_json`/`org_json`) ported with tests;
+      `RootShell` runner, WebView host and Android glue open.
+- [~] `ModuleInstaller` payload/stage manifests, hash-vs-version/no-downgrade rules, exact
+      probe/install scripts (`module_installer`), `AlwaysOn` state/toggle rules,
+      `OomGuard` watchdog, `AppPrefs`/`RunMode`/`Terms` ported with tests; Android
+      file/process glue open.
+- [~] Non-root VPN: `NonRootEnv`, `VpnSettings` snapshot parser, `TunPlan` (addresses, routes,
+      IPv6 drop, LAN bypass excludes, disallowed apps), network-switch state machine,
+      `onStartCommand` table, `proxy_control` interception (`vpn_plan`), `UidLookupServer`
+      protocol, `TrafficMeter`, `LocalProxy` ported with tests; `MagicVpnService` glue,
+      `CoreTileService`, `ProxyNotifier` open.
+- [~] External API (API level 1–4): `ExternalSession` core (caller identity/trust/signing
+      certs, request validation, overrides whitelist/merge/fingerprint, parking/TTL,
+      begin/end/abandon/sweepStale root scripts), `ExternalNodes`, `ExternalAssets` pure
+      parts, `ExternalAppLog` ported with tests; `ExternalApi`, assets staging/install,
+      `ExternalApiProvider`, `ExternalControlReceiver`, `ExternalHeadless[Service]`,
+      `ExternalPromptActivity`, `ExternalNodeAccessActivity`, deep-link glue open.
 - [x] Remote WebUI core in Rust (`mv2r-android`, 68 tests): `RemoteAuth` (sessions, CSRF,
       login backoff), `RemoteConfig` (PBKDF2-HMAC-SHA256, `webui_remote.json`), `MiniJson`
       parser/writer, `RemoteWebServer` HTTP/1.1 framing/guard/static/shim injection, the full
@@ -178,21 +183,25 @@ decision because the original relies on a non-Rust third-party binary.
       rename/download/install/chunk, apps, app icon, account), `RemoteRootEngine` argv/exec
       helpers, `RemoteProbes` slot management, `RemoteWebSettings` validation logic,
       `HttpBridge` URL/SSRF/SOCKS-option validation.
-- [ ] Remote WebUI glue on Android (U13 remainder): `RemoteWebMain`/`RemoteWebService`
+- [~] Remote WebUI glue on Android (U13 remainder): `RemoteWebMain`/`RemoteWebService`
       lifecycle, `RemoteReflect`/root-shell glue of `RemoteWebSettings`, real `HttpBridge`
-      fetch backend, `RemotePackages` apps/icon provider, APK-zip `AssetSource`, login page +
-      remote JS shims as Rust/WASM.
-- [ ] Hotspot without root: `ShizukuHotspot`, `HotspotService` (+ AIDL contract),
-      `HotspotMain`, `HotspotBinderProvider/Receiver`, ADB pairing identity
-      (`AdbBridge`, `AdbHelper`, `AdbPairActivity`, `AdbPairingService`,
-      `AdbPairReplyReceiver`, `AdbPorts`, `AdbCert` — none ported yet; `AdbCert` DER builder
-      is the next pure-logic candidate).
+      fetch backend (request planning ported in `http_bridge`), `RemotePackages` list/icon
+      rules ported (bitmap encoding open), APK-zip `AssetSource`, login page + remote JS
+      shims as Rust/WASM.
+- [~] Hotspot without root: `AdbCert` DER/X.509 self-signed cert builder (RSA SHA256),
+      `AdbPorts`/pairing polling + reply helpers, `ShizukuHotspot`/`HotspotService` pure
+      protocol (info/state JSON, start-failure ordering, parseOptions, compat/status JSON,
+      `/proc/net/dev` counters, log ring, TUN spec, poller/teardown decisions) ported with
+      tests; service/AIDL Binder plumbing, tethering/TestNetworkManager calls, NsdManager,
+      libadb streams, `AdbBridge`/`AdbPairActivity`/`AdbPairingService` glue, `HotspotMain`,
+      `HotspotBinderProvider/Receiver` open.
 - [~] DNS/logs/update: `DnsRefresh`, `GetRealInterface` scoring, `LogExporter` text/redaction
-      builders, `UpdateChecker` parsing/decision logic, `NetInfo` helpers, `LatencyProbe`
-      (full blocking probe), `GeoAssets` validation ported with tests; `DnsRefreshMain`,
-      `UpdateJobService`, `ApkInstaller`/`ApkInstallReceiver`, `BatteryOpt`, `SystemUi`,
-      `HiddenApi`, `UsersMain`, `SystemDnsMain`/`SystemDnsServer`, `GeoAssets` I/O and
-      `LogExporter` logcat/ZIP glue open.
+      builders, `UpdateChecker` parsing/decision logic, `NetInfo`, `LatencyProbe`,
+      `GeoAssets` validation, `ApkInstaller` entry state machine/mirror/package-signer
+      verification rules, `SystemDnsServer` framing/line loop, `UsersMain` JSON,
+      `RemotePackages` list/icon rules ported with tests; `DnsRefreshMain`,
+      `UpdateJobService`, `ApkInstallReceiver`, `BatteryOpt`, `SystemUi`, `HiddenApi`,
+      `SystemDnsMain`, `GeoAssets` I/O and `LogExporter` logcat/ZIP glue open.
 - [ ] Android manifest/resources/strings (6 locales), launcher icons, tile service,
       providers, AIDL → generated shim + Rust; APK packaging via `cargo xtask`/gradle
       bridge as decided.

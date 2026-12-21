@@ -102,10 +102,16 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `tests/fixtures/main_logic.json`, `tests/main_logic.rs`) + 15 unit tests. Remaining
   `main.js` work is DOM/shell orchestration + a few pure helpers (`validateCustomConfig`,
   DNS host collection, edit-form validation, reorder helpers) — list in subagent notes.
-- In flight at 2026-12-21 02:55: Android Java layer batch 2 (`external_session`,
-  `ksu_bridge`, `vpn_plan`, `module_installer`, `adb_cert`, …) and WebUI remaining smaller
-  modules (`excludeapps`, `external`, `geoassets`, remote shims) — verify/gate/document/push
-  when they report.
+- **Android Java layer batch 2: done 2026-12-21 03:10.** New in `mv2r-android`:
+  `external_session` (+ExternalAssets pure parts), `vpn_plan` (VpnSettings/TunPlan/
+  VpnController state machine), `http_bridge`, `ksu_bridge` (BridgeHost dispatcher over all
+  JS-interface methods), `module_installer`, `always_on`, `oom_guard`, `adb_cert` (DER cert
+  builder + RSA signer), `adb_ports`, `shizuku_hotspot` (+HotspotService pure helpers),
+  `apk_installer`, `system_dns`, `remote_packages`, `users_main`. 285 tests in
+  mv2r-android, clippy + aarch64-linux-android check clean. Remaining: Android platform
+  glue/traits→JNI, generated shim, MainActivity/WebView, root shell runner, assets staging.
+- In flight at 2026-12-21 03:10: WebUI remaining smaller modules (`excludeapps`, `external`,
+  `geoassets`, remote shims) — verify/gate/document/push when it reports.
 - Next: `main.js` DOM/UI port + index.html cut-over, generated Android shim + APK build
   (`xtask android`), bpf2socks eBPF rewrite (fork ready).
 
