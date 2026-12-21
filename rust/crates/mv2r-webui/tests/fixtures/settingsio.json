@@ -1,0 +1,800 @@
+{
+ "classify": [
+  {
+   "key": "loglevel",
+   "expected": "traffic"
+  },
+  {
+   "key": "sniffing",
+   "expected": "traffic"
+  },
+  {
+   "key": "routeOnly",
+   "expected": "traffic"
+  },
+  {
+   "key": "domainStrategy",
+   "expected": "traffic"
+  },
+  {
+   "key": "enableIPv6",
+   "expected": "network"
+  },
+  {
+   "key": "enableIPv6ULA",
+   "expected": "network"
+  },
+  {
+   "key": "queryStrategy",
+   "expected": "dns"
+  },
+  {
+   "key": "networkMode",
+   "expected": "network"
+  },
+  {
+   "key": "allowTether",
+   "expected": "network"
+  },
+  {
+   "key": "rootEngine",
+   "expected": "traffic"
+  },
+  {
+   "key": "bpfToken",
+   "expected": "traffic"
+  },
+  {
+   "key": "shizukuShareWifi",
+   "expected": "network"
+  },
+  {
+   "key": "shizukuShareUsb",
+   "expected": "network"
+  },
+  {
+   "key": "shizukuShareAuto",
+   "expected": "network"
+  },
+  {
+   "key": "bypassVpnService",
+   "expected": "network"
+  },
+  {
+   "key": "upstreamIface",
+   "expected": "network"
+  },
+  {
+   "key": "lanProxyCidrs",
+   "expected": "network"
+  },
+  {
+   "key": "excludeApps",
+   "expected": "exclude"
+  },
+  {
+   "key": "excludeAutoApply",
+   "expected": "exclude"
+  },
+  {
+   "key": "mux",
+   "expected": "traffic"
+  },
+  {
+   "key": "mux_connections",
+   "expected": "traffic"
+  },
+  {
+   "key": "fragment",
+   "expected": "traffic"
+  },
+  {
+   "key": "fragment_packets",
+   "expected": "traffic"
+  },
+  {
+   "key": "fragment_length",
+   "expected": "traffic"
+  },
+  {
+   "key": "fragment_interval",
+   "expected": "traffic"
+  },
+  {
+   "key": "mtu",
+   "expected": "traffic"
+  },
+  {
+   "key": "exposeSocks",
+   "expected": "traffic"
+  },
+  {
+   "key": "exposeSocksPort",
+   "expected": "traffic"
+  },
+  {
+   "key": "exposeSocksAuth",
+   "expected": "traffic"
+  },
+  {
+   "key": "exposeSocksUser",
+   "expected": "traffic"
+  },
+  {
+   "key": "exposeSocksPass",
+   "expected": "traffic"
+  },
+  {
+   "key": "dnsViaProxy",
+   "expected": "dns"
+  },
+  {
+   "key": "hijackDns",
+   "expected": "dns"
+  },
+  {
+   "key": "dnsDisableCache",
+   "expected": "dns"
+  },
+  {
+   "key": "dnsServeStale",
+   "expected": "dns"
+  },
+  {
+   "key": "dnsServeExpiredTTL",
+   "expected": "dns"
+  },
+  {
+   "key": "dnsDisableFallback",
+   "expected": "dns"
+  },
+  {
+   "key": "dnsDisableFallbackIfMatch",
+   "expected": "dns"
+  },
+  {
+   "key": "dnsParallelQuery",
+   "expected": "dns"
+  },
+  {
+   "key": "dnsUseSystemHosts",
+   "expected": "dns"
+  },
+  {
+   "key": "dnsSystemResolveOutbound",
+   "expected": "dns"
+  },
+  {
+   "key": "dnsOutboundDomain",
+   "expected": "dns"
+  },
+  {
+   "key": "localDns",
+   "expected": "dns"
+  },
+  {
+   "key": "fakeDnsLocal",
+   "expected": "dns"
+  },
+  {
+   "key": "proMode",
+   "expected": "traffic"
+  },
+  {
+   "key": "foreignDns",
+   "expected": "dns"
+  },
+  {
+   "key": "directDns",
+   "expected": "dns"
+  },
+  {
+   "key": "directDnsDomains",
+   "expected": "dns"
+  },
+  {
+   "key": "customHosts",
+   "expected": "hosts"
+  },
+  {
+   "key": "policyGroups",
+   "expected": "routing"
+  },
+  {
+   "key": "routingRules",
+   "expected": "routing"
+  },
+  {
+   "key": "lang",
+   "expected": "appearance"
+  },
+  {
+   "key": "shizuku",
+   "expected": "network"
+  },
+  {
+   "key": "bypass",
+   "expected": "network"
+  },
+  {
+   "key": "bypassVpnServiceX",
+   "expected": "network"
+  },
+  {
+   "key": "dns",
+   "expected": "dns"
+  },
+  {
+   "key": "dnsServers",
+   "expected": "dns"
+  },
+  {
+   "key": "DNS",
+   "expected": "traffic"
+  },
+  {
+   "key": "NetworkMode",
+   "expected": "traffic"
+  },
+  {
+   "key": "bypassX_Y",
+   "expected": "network"
+  },
+  {
+   "key": "shizukuX_Y",
+   "expected": "network"
+  },
+  {
+   "key": "trafficX",
+   "expected": "traffic"
+  },
+  {
+   "key": "",
+   "expected": "traffic"
+  },
+  {
+   "key": "constructor",
+   "expected": "traffic"
+  },
+  {
+   "key": "__proto__",
+   "expected": "traffic"
+  },
+  {
+   "key": "toString",
+   "expected": "traffic"
+  }
+ ],
+ "advSubset": [
+  {
+   "adv": {
+    "2": "two",
+    "10": "ten",
+    "mtu": 1350,
+    "routingRules": [],
+    "customHosts": "",
+    "lang": "vi",
+    "dnsDisableCache": true,
+    "networkMode": 0,
+    "loglevel": "info",
+    "policyGroups": [],
+    "excludeApps": false,
+    "lang2": "x"
+   },
+   "scope": "profiles",
+   "expectedJson": "{}"
+  },
+  {
+   "adv": {
+    "2": "two",
+    "10": "ten",
+    "mtu": 1350,
+    "routingRules": [],
+    "customHosts": "",
+    "lang": "vi",
+    "dnsDisableCache": true,
+    "networkMode": 0,
+    "loglevel": "info",
+    "policyGroups": [],
+    "excludeApps": false,
+    "lang2": "x"
+   },
+   "scope": "traffic",
+   "expectedJson": "{\"2\":\"two\",\"10\":\"ten\",\"mtu\":1350,\"loglevel\":\"info\",\"lang2\":\"x\"}"
+  },
+  {
+   "adv": {
+    "2": "two",
+    "10": "ten",
+    "mtu": 1350,
+    "routingRules": [],
+    "customHosts": "",
+    "lang": "vi",
+    "dnsDisableCache": true,
+    "networkMode": 0,
+    "loglevel": "info",
+    "policyGroups": [],
+    "excludeApps": false,
+    "lang2": "x"
+   },
+   "scope": "network",
+   "expectedJson": "{\"networkMode\":0}"
+  },
+  {
+   "adv": {
+    "2": "two",
+    "10": "ten",
+    "mtu": 1350,
+    "routingRules": [],
+    "customHosts": "",
+    "lang": "vi",
+    "dnsDisableCache": true,
+    "networkMode": 0,
+    "loglevel": "info",
+    "policyGroups": [],
+    "excludeApps": false,
+    "lang2": "x"
+   },
+   "scope": "dns",
+   "expectedJson": "{\"dnsDisableCache\":true}"
+  },
+  {
+   "adv": {
+    "2": "two",
+    "10": "ten",
+    "mtu": 1350,
+    "routingRules": [],
+    "customHosts": "",
+    "lang": "vi",
+    "dnsDisableCache": true,
+    "networkMode": 0,
+    "loglevel": "info",
+    "policyGroups": [],
+    "excludeApps": false,
+    "lang2": "x"
+   },
+   "scope": "routing",
+   "expectedJson": "{\"routingRules\":[],\"policyGroups\":[]}"
+  },
+  {
+   "adv": {
+    "2": "two",
+    "10": "ten",
+    "mtu": 1350,
+    "routingRules": [],
+    "customHosts": "",
+    "lang": "vi",
+    "dnsDisableCache": true,
+    "networkMode": 0,
+    "loglevel": "info",
+    "policyGroups": [],
+    "excludeApps": false,
+    "lang2": "x"
+   },
+   "scope": "hosts",
+   "expectedJson": "{\"customHosts\":\"\"}"
+  },
+  {
+   "adv": {
+    "2": "two",
+    "10": "ten",
+    "mtu": 1350,
+    "routingRules": [],
+    "customHosts": "",
+    "lang": "vi",
+    "dnsDisableCache": true,
+    "networkMode": 0,
+    "loglevel": "info",
+    "policyGroups": [],
+    "excludeApps": false,
+    "lang2": "x"
+   },
+   "scope": "exclude",
+   "expectedJson": "{\"excludeApps\":false}"
+  },
+  {
+   "adv": {
+    "2": "two",
+    "10": "ten",
+    "mtu": 1350,
+    "routingRules": [],
+    "customHosts": "",
+    "lang": "vi",
+    "dnsDisableCache": true,
+    "networkMode": 0,
+    "loglevel": "info",
+    "policyGroups": [],
+    "excludeApps": false,
+    "lang2": "x"
+   },
+   "scope": "appearance",
+   "expectedJson": "{\"lang\":\"vi\"}"
+  },
+  {
+   "adv": {
+    "2": "two",
+    "10": "ten",
+    "mtu": 1350,
+    "routingRules": [],
+    "customHosts": "",
+    "lang": "vi",
+    "dnsDisableCache": true,
+    "networkMode": 0,
+    "loglevel": "info",
+    "policyGroups": [],
+    "excludeApps": false,
+    "lang2": "x"
+   },
+   "scope": "bogus",
+   "expectedJson": "{}"
+  }
+ ],
+ "themeSubset": [
+  {
+   "theme": {
+    "bg": true,
+    "seed": "#112233",
+    "theme": "dark",
+    "bgDim": 35,
+    "bgTheme": false,
+    "color": "custom",
+    "dpi": 100,
+    "extra": 1,
+    "bgSeed": "#445566"
+   },
+   "expectedJson": "{\"theme\":\"dark\",\"color\":\"custom\",\"seed\":\"#112233\",\"bgTheme\":false,\"bgDim\":35}"
+  },
+  {
+   "theme": {
+    "color": null,
+    "bgTheme": true
+   },
+   "expectedJson": "{\"color\":null,\"bgTheme\":true}"
+  },
+  {
+   "theme": {},
+   "expectedJson": "{}"
+  },
+  {
+   "theme": null,
+   "expectedJson": "{}"
+  }
+ ],
+ "mergeAdv": [
+  {
+   "scope": "traffic",
+   "initial": {
+    "loglevel": "info",
+    "sniffing": true,
+    "mtu": 1350,
+    "enableIPv6": false,
+    "customHosts": "",
+    "routingRules": [],
+    "lang": "en",
+    "onlyNull": null
+   },
+   "adv": {
+    "loglevel": "debug",
+    "sniffing": "yes",
+    "mtu": 1400,
+    "enableIPv6": "true",
+    "customHosts": 5,
+    "routingRules": [],
+    "lang": "vi",
+    "onlyNull": 1,
+    "newKey": {
+     "a": 1
+    },
+    "constructor": 1,
+    "prototype": 1
+   },
+   "expectedCount": 4,
+   "expectedSettingsJson": "{\"loglevel\":\"debug\",\"sniffing\":true,\"mtu\":1400,\"enableIPv6\":false,\"customHosts\":\"\",\"routingRules\":[],\"lang\":\"en\",\"onlyNull\":1,\"newKey\":{\"a\":1}}"
+  },
+  {
+   "scope": "traffic",
+   "initial": {
+    "loglevel": "info",
+    "mtu": 1350
+   },
+   "adv": {
+    "2": "two",
+    "10": "ten",
+    "mtu": 1400,
+    "fragPackets": 5,
+    "loglevel": "warn"
+   },
+   "expectedCount": 5,
+   "expectedSettingsJson": "{\"2\":\"two\",\"10\":\"ten\",\"loglevel\":\"warn\",\"mtu\":1400,\"fragPackets\":5}"
+  },
+  {
+   "scope": "routing",
+   "initial": {
+    "routingRules": [],
+    "policyGroups": "weird"
+   },
+   "adv": {
+    "routingRules": {
+     "x": 1
+    },
+    "policyGroups": {
+     "x": 1
+    }
+   },
+   "expectedCount": 0,
+   "expectedSettingsJson": "{\"routingRules\":[],\"policyGroups\":\"weird\"}"
+  },
+  {
+   "scope": "routing",
+   "initial": {
+    "routingRules": [],
+    "policyGroups": "weird"
+   },
+   "adv": {
+    "routingRules": [
+     {
+      "domain": "a"
+     }
+    ],
+    "policyGroups": null
+   },
+   "expectedCount": 1,
+   "expectedSettingsJson": "{\"routingRules\":[{\"domain\":\"a\"}],\"policyGroups\":\"weird\"}"
+  },
+  {
+   "scope": "dns",
+   "initial": {
+    "dnsDisableCache": false,
+    "localDns": true
+   },
+   "adv": {
+    "dnsDisableCache": null,
+    "localDns": 0,
+    "directDns": "1.1.1.1",
+    "queryStrategy": "UseIP"
+   },
+   "expectedCount": 2,
+   "expectedSettingsJson": "{\"dnsDisableCache\":false,\"localDns\":true,\"directDns\":\"1.1.1.1\",\"queryStrategy\":\"UseIP\"}"
+  },
+  {
+   "scope": "network",
+   "initial": {
+    "enableIPv6": false,
+    "lanProxyCidrs": ""
+   },
+   "adv": {
+    "enableIPv6": true,
+    "lanProxyCidrs": "10.0.0.0/8",
+    "upstreamIface": "wlan0"
+   },
+   "expectedCount": 3,
+   "expectedSettingsJson": "{\"enableIPv6\":true,\"lanProxyCidrs\":\"10.0.0.0/8\",\"upstreamIface\":\"wlan0\"}"
+  },
+  {
+   "scope": "hosts",
+   "initial": {
+    "customHosts": ""
+   },
+   "adv": {
+    "customHosts": "1.2.3.4 a.com"
+   },
+   "expectedCount": 1,
+   "expectedSettingsJson": "{\"customHosts\":\"1.2.3.4 a.com\"}"
+  },
+  {
+   "scope": "appearance",
+   "initial": {
+    "lang": "en"
+   },
+   "adv": {
+    "lang": "vi",
+    "theme": "dark",
+    "color": "custom"
+   },
+   "expectedCount": 1,
+   "expectedSettingsJson": "{\"lang\":\"vi\"}"
+  },
+  {
+   "scope": "traffic",
+   "initial": {
+    "loglevel": "info"
+   },
+   "adv": null,
+   "expectedCount": 0,
+   "expectedSettingsJson": "{\"loglevel\":\"info\"}"
+  },
+  {
+   "scope": "traffic",
+   "initial": {
+    "loglevel": "info"
+   },
+   "adv": [
+    1,
+    2
+   ],
+   "expectedCount": 0,
+   "expectedSettingsJson": "{\"loglevel\":\"info\"}"
+  },
+  {
+   "scope": "traffic",
+   "initial": {
+    "loglevel": "info"
+   },
+   "adv": "str",
+   "expectedCount": 0,
+   "expectedSettingsJson": "{\"loglevel\":\"info\"}"
+  },
+  {
+   "scope": "traffic",
+   "initial": {
+    "loglevel": "info"
+   },
+   "adv": {},
+   "expectedCount": 0,
+   "expectedSettingsJson": "{\"loglevel\":\"info\"}"
+  }
+ ],
+ "validProfiles": [
+  {
+   "input": {
+    "Manual": {
+     "url": null,
+     "nodes": [
+      {
+       "id": "a"
+      }
+     ]
+    },
+    "sub": {
+     "nodes": []
+    },
+    "bad:name": {
+     "nodes": []
+    },
+    "missing_nodes": {
+     "url": "x"
+    },
+    "nodes_not_array": {
+     "nodes": "nope"
+    },
+    "null_cat": null,
+    "array_cat": [
+     1,
+     2
+    ],
+    "empty_obj": {}
+   },
+   "valid": true,
+   "expectedJson": "{\"Manual\":{\"url\":null,\"nodes\":[{\"id\":\"a\"}]},\"sub\":{\"nodes\":[]}}"
+  },
+  {
+   "input": {},
+   "valid": true,
+   "expectedJson": "{}"
+  },
+  {
+   "input": [],
+   "valid": false,
+   "expectedJson": null
+  },
+  {
+   "input": null,
+   "valid": false,
+   "expectedJson": null
+  },
+  {
+   "input": "x",
+   "valid": false,
+   "expectedJson": null
+  },
+  {
+   "input": {
+    "a": {
+     "nodes": [
+      {
+       "id": 1
+      }
+     ],
+     "url": "u",
+     "extra": true
+    }
+   },
+   "valid": true,
+   "expectedJson": "{\"a\":{\"nodes\":[{\"id\":1}],\"url\":\"u\",\"extra\":true}}"
+  }
+ ],
+ "parseFile": [
+  {
+   "text": "{\"format\":\"magic-v2ray-settings\",\"version\":1,\"exported\":\"2026-12-21T00:00:00.000Z\",\"scopes\":{\"dns\":{\"adv\":{}},\"profiles\":{\"profiles\":{}},\"appearance\":{},\"exports\":[],\"junk\":\"x\",\"traffic\":null,\"network\":5,\"routing\":{}}}",
+   "expected": {
+    "have": [
+     "profiles",
+     "dns",
+     "routing",
+     "appearance"
+    ],
+    "exported": "2026-12-21T00:00:00.000Z",
+    "hasExported": true
+   }
+  },
+  {
+   "text": "{\"format\":\"magic-v2ray-settings\",\"scopes\":{\"hosts\":{}}}",
+   "expected": {
+    "have": [
+     "hosts"
+    ],
+    "exported": null,
+    "hasExported": false
+   }
+  },
+  {
+   "text": "{\"format\":\"magic-v2ray-settings\",\"scopes\":{\"unknown\":{}}}",
+   "expected": null
+  },
+  {
+   "text": "{\"format\":\"magic-v2ray-settings\",\"scopes\":null}",
+   "expected": null
+  },
+  {
+   "text": "{\"format\":\"magic-v2ray-settings\",\"scopes\":\"x\"}",
+   "expected": null
+  },
+  {
+   "text": "{\"format\":\"magic-v2ray-settings\",\"scopes\":[]}",
+   "expected": null
+  },
+  {
+   "text": "{\"format\":\"magic-v2ray-settings\",\"scopes\":{\"dns\":[]}}",
+   "expected": {
+    "have": [
+     "dns"
+    ],
+    "exported": null,
+    "hasExported": false
+   }
+  },
+  {
+   "text": "{\"format\":\"other\",\"scopes\":{\"dns\":{}}}",
+   "expected": null
+  },
+  {
+   "text": "{\"scopes\":{\"dns\":{}}}",
+   "expected": null
+  },
+  {
+   "text": "null",
+   "expected": null
+  },
+  {
+   "text": "[]",
+   "expected": null
+  },
+  {
+   "text": "str",
+   "expected": null
+  },
+  {
+   "text": "5",
+   "expected": null
+  },
+  {
+   "text": "{\"format\":\"magic-v2ray-settings\",\"scopes\":{\"exclude\":{},\"traffic\":{\"adv\":{\"mtu\":1400}}},\"exported\":123}",
+   "expected": {
+    "have": [
+     "traffic",
+     "exclude"
+    ],
+    "exported": 123,
+    "hasExported": true
+   }
+  },
+  {
+   "text": "",
+   "expected": null
+  },
+  {
+   "text": "not json",
+   "expected": null
+  }
+ ]
+}

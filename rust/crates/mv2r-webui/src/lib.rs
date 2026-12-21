@@ -29,6 +29,36 @@ use mv2r_core::util::{
 use serde_json::{json, Map, Value};
 use wasm_bindgen::prelude::*;
 
+pub mod appsettings;
+pub mod backnav;
+/// wasm32-only browser helpers used by the DOM glue of ported JS modules.
+#[cfg(target_arch = "wasm32")]
+mod dom;
+pub mod exportlogs;
+pub mod i18n;
+pub mod native_shim;
+pub mod paths;
+pub mod settingsio;
+pub mod theme;
+pub mod updatecheck;
+
+/// Initializes the Rust-implemented WebUI modules (DOM listeners, theme
+/// apply, modal watchers, ...). Called by the page loader after the WASM
+/// exports have been installed on `window`.
+#[wasm_bindgen(js_name = webuiInit)]
+pub fn webui_init() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        native_shim::install();
+        theme::init();
+        updatecheck::init();
+        exportlogs::init();
+        settingsio::init();
+        appsettings::init();
+        backnav::init_back_nav();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Browser globals -> ConvertContext (wasm only)
 // ---------------------------------------------------------------------------
@@ -246,7 +276,17 @@ fn from_js(v: JsValue) -> Option<Value> {
 }
 
 fn to_js(v: Value) -> JsValue {
-    serde_wasm_bindgen::to_value(&v).unwrap_or(JsValue::NULL)
+    // JS `JSON.parse`: keeps plain objects in JS key order. (serde-wasm-bindgen's
+    // default serializer would turn serde_json objects into JS `Map`s, which the
+    // page call sites do not expect.)
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_sys::JSON::parse(&mv2r_core::util::to_js_json(&v)).unwrap_or(JsValue::NULL)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        serde_wasm_bindgen::to_value(&v).unwrap_or(JsValue::NULL)
+    }
 }
 
 fn host_value_json(v: &HostValue) -> Value {

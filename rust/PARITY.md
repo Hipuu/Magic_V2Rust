@@ -52,24 +52,36 @@ decision because the original relies on a non-Rust third-party binary.
 - [ ] Node probing flows (TCPing, real delay / Check HTTP, IP check) wiring.
 - [ ] Policy group & chain editing UI flows, routing tab presets/drag-drop, process picker,
       DNS modals, Traffic Monitor tab, Latency tab, IP hunter.
-- [ ] Backup/restore by scope (`settingsio.js`), export logs with UUID masking
-      (`exportlogs.js`), app settings, theming, back navigation, update check, geo asset
-      management.
-- [ ] i18n: all 6 languages (en, vi, ru, zh-CN, zh-HK, zh-TW) with key-completeness check.
+- [~] Backup/restore by scope (`settingsio`), export logs with UUID masking (`exportlogs`),
+      app settings helpers (`appsettings`), theming (`theme`: palettes/schemes/LCH), back
+      navigation state (`backnav`), update check (`updatecheck`), native clipboard shim:
+      ported to `mv2r-webui` with Node-oracle tests; DOM/click flows still run via the
+      transitional bridge to JS globals until `main.js` is ported.
+- [x] i18n: `t()`, language detection/resolution and all language tables extracted into
+      `mv2r-webui/data/i18n.json` by `rust/tools/dump-i18n.mjs` (en, vi, ru, zh-CN, zh-HK,
+      zh-TW), validated by Node-oracle fixtures; CI key-completeness script still applicable.
+- [ ] Geo asset management (`geoassets.js`) and page bootstrap (`main.js` init) still JS.
 - [ ] CI security invariants carried over: no interpolated shell, no `escapeAttr`,
       no `curl` from WebUI, no unconditional `allowInsecureTls`.
 
 ## 3. Web UI (U8/U9, `mv2r-webui`, Rust → WebAssembly)
 
-- [ ] All tabs: Dashboard, Traffic Settings, Network Settings, Exclude Apps,
-      Access permissions, Routing Settings, Custom Hosts, Xray Log, Network Latency,
-      Traffic Monitor, App Settings, About, proxy-info tab.
+- [x] WebAssembly build pipeline: `cargo run -p xtask -- webui` builds `mv2r-webui` for
+      wasm32-unknown-unknown with matching wasm-bindgen into `mv2r-webui/pkg/`
+      (`mv2r-webui.js` + `mv2r-webui_bg.wasm`), loader demo + Node WASM smoke test.
+- [~] Ported page modules (same global names, exported from wasm): all `helper.js` config
+      functions, `t()`/language detection, `MVTheme`/`ThemePalette`, update check handlers,
+      `exportLogs`, settings import/export handlers, `appsettings` bootstrap, `initBackNav`,
+      native clipboard shim. `webuiInit` bootstrap installs them.
+- [ ] All tabs (still driven by `main.js`): Dashboard, Traffic Settings, Network Settings,
+      Exclude Apps, Access permissions, Routing Settings, Custom Hosts, Xray Log, Network
+      Latency, Traffic Monitor, App Settings, About, proxy-info tab.
 - [ ] Host bridge `window.ksu`: `exec`, `httpRequest`, `httpDownload`, `listPackages`,
       `getPackagesInfo`, `mode`, `moddir/datadir/stubdir/overrideDir`, `socksLoopback`,
       external-session hooks, provider hooks, `users` helpers.
 - [ ] Remote/browser mode shims (`remote-shim.js`, remote login, override, remotewebui).
-- [ ] Deep links / external session UI (`external.js`) and provider website category
-      browser.
+- [ ] Deep links / external session UI (`external.js`), `excludeapps.js`, `geoassets.js` and
+      provider website category browser; `index.html` cut-over to the wasm bundle.
 
 ## 4. Native root daemon & applets (U3–U7, `mv2r-helper`)
 

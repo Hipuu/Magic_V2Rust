@@ -1,0 +1,5444 @@
+{
+ "maskText": [
+  {
+   "input": "",
+   "expected": ""
+  },
+  {
+   "input": "plain",
+   "expected": "plain"
+  },
+  {
+   "input": "id=11111111-2222-3333-4444-555555555555 ok",
+   "expected": "id=xxxxx ok"
+  },
+  {
+   "input": "AABBCCDD-EEFF-0011-2233-445566778899",
+   "expected": "xxxxx"
+  },
+  {
+   "input": "1111111-2222-3333-4444-555555555555",
+   "expected": "1111111-2222-3333-4444-555555555555"
+  },
+  {
+   "input": "zzzzzzzz-2222-3333-4444-555555555555",
+   "expected": "zzzzzzzz-2222-3333-4444-555555555555"
+  },
+  {
+   "input": "11111111-2222-3333-4444-55555555555522222222-3333-4444-5555-666666666666",
+   "expected": "xxxxxxxxxx"
+  },
+  {
+   "input": "aaaa1111-2222-3333-4444-55555555555g",
+   "expected": "aaaa1111-2222-3333-4444-55555555555g"
+  },
+  {
+   "input": "x 01234567-89ab-cdef-0123-456789abcdef y 01234567-89ab-cdef-0123-456789abcdef",
+   "expected": "x xxxxx y xxxxx"
+  }
+ ],
+ "maskUri": [
+  {
+   "input": "",
+   "expected": "(empty)"
+  },
+  {
+   "input": "   ",
+   "expected": "(empty)"
+  },
+  {
+   "input": "vless://11111111-2222-3333-4444-555555555555@example.com:443?security=tls&sni=example.com&type=ws#name",
+   "expected": "vless://xxxxx@example.com:443?security=tls&sni=example.com&type=ws#name"
+  },
+  {
+   "input": "trojan://p%40ss@example.com:443?security=tls&password=secret&token=abc&ok=1#T",
+   "expected": "trojan://xxxxx@example.com:443?security=tls&password=xxxxx&token=xxxxx&ok=1#T"
+  },
+  {
+   "input": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1IiwidXVpZCI6ImFiYyIsImFpZCI6IjAiLCJub3RlIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0=",
+   "expected": "vmess:// (decoded JSON) {\"v\":\"2\",\"ps\":\"n\",\"add\":\"x.com\",\"port\":\"443\",\"id\":\"xxxxx\",\"uuid\":\"xxxxx\",\"aid\":\"0\",\"note\":\"xxxxx\"}"
+  },
+  {
+   "input": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6IjExMTExMTExLTIyMjItMzMzMy00NDQ0LTU1NTU1NTU1NTU1NSJ9",
+   "expected": "vmess:// (decoded JSON) {\"v\":\"2\",\"ps\":\"n\",\"add\":\"xxxxx\"}"
+  },
+  {
+   "input": "vmess://WzEsMiwiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1Il0=",
+   "expected": "vmess:// (decoded JSON) [1,2,\"xxxxx\"]"
+  },
+  {
+   "input": "vmess://!!!notbase64",
+   "expected": "vmess://!!!notbase64"
+  },
+  {
+   "input": "vmess://bm90IGpzb24=",
+   "expected": "vmess://bm90IGpzb24="
+  },
+  {
+   "input": "vmess://Imp1c3QgYSBzdHJpbmci",
+   "expected": "vmess://Imp1c3QgYSBzdHJpbmci"
+  },
+  {
+   "input": "vmess://bnVsbA==",
+   "expected": "vmess://bnVsbA=="
+  },
+  {
+   "input": "ss://YWVzLTI1Ni1nY206cGFzc0AxLjIuMy40OjgzODg=#My%20SS",
+   "expected": "ss:// (decoded) aes-256-gcm:xxxxx@1.2.3.4:8388 #My%20SS"
+  },
+  {
+   "input": "ss://YWVzLTI1Ni1nY206cGFzc0AxLjIuMy40OjgzODg=",
+   "expected": "ss:// (decoded) aes-256-gcm:xxxxx@1.2.3.4:8388"
+  },
+  {
+   "input": "ss://YWVzLTI1Ni1nY206cGFzc0AxLjIuMy40OjgzODg=#frag#ment",
+   "expected": "ss:// (decoded) aes-256-gcm:xxxxx@1.2.3.4:8388 #frag#ment"
+  },
+  {
+   "input": "ss://Y2hhY2hhMjA6c2VjcmV0QGhvc3Q6MQ==?plugin=x#p",
+   "expected": "ss://Y2hhY2hhMjA6c2VjcmV0QGhvc3Q6MQ==?plugin=x#p"
+  },
+  {
+   "input": "ss://bm8tYXQtc2lnbg==#x",
+   "expected": "ss://bm8tYXQtc2lnbg==#x"
+  },
+  {
+   "input": "ss://short#x",
+   "expected": "ss://short#x"
+  },
+  {
+   "input": "vless://11111111-2222-3333-4444-555555555555@[2001:db8::1]:443?security=tls&sid=11111111-2222-3333-4444-555555555555&headerType=http#V6",
+   "expected": "vless://xxxxx@[2001:db8::1]:443?security=tls&sid=xxxxx&headerType=http#V6"
+  },
+  {
+   "input": "vless://11111111-2222-3333-4444-555555555555@example.com:443?security=reality&pbk=PUBKEY&spx=%2F&auth-str=abc&private-key=pk&pwd=p&pass=pa&auth=a&key=k&psk=ps&secretkey=sk&secret=s&id=i&sid=s&uuid=u&PASSWORD=up&Token=tok&privateKey=cam&private_key=snake&Ok=keep&flag=1#frag",
+   "expected": "vless://xxxxx@example.com:443?security=reality&pbk=PUBKEY&spx=%2F&auth-str=xxxxx&private-key=xxxxx&pwd=xxxxx&pass=xxxxx&auth=xxxxx&key=xxxxx&psk=xxxxx&secretkey=xxxxx&secret=xxxxx&id=xxxxx&sid=xxxxx&uuid=xxxxx&PASSWORD=xxxxx&Token=xxxxx&privateKey=xxxxx&private_key=xxxxx&Ok=keep&flag=1#frag"
+  },
+  {
+   "input": "https://user:pass@example.com/path?a=1&token=x#frag",
+   "expected": "https://xxxxx@example.com/path?a=1&token=xxxxx#frag"
+  },
+  {
+   "input": "HtTpS://user@host/x?id=1",
+   "expected": "HtTpS://xxxxx@host/x?id=xxxxx"
+  },
+  {
+   "input": "socks://dXNlcjpwYXNz@1.2.3.4:1080#s",
+   "expected": "socks://xxxxx@1.2.3.4:1080#s"
+  },
+  {
+   "input": "tuic://11111111-2222-3333-4444-555555555555:pass@host:443?congestion_control=bbr#t",
+   "expected": "tuic://xxxxx@host:443?congestion_control=bbr#t"
+  },
+  {
+   "input": "vless://@host:443",
+   "expected": "vless://xxxxx@host:443"
+  },
+  {
+   "input": "vless://host:443",
+   "expected": "vless://host:443"
+  },
+  {
+   "input": "vless://11111111-2222-3333-4444-555555555555@host:443?x=1&y=11111111-2222-3333-4444-555555555555",
+   "expected": "vless://xxxxx@host:443?x=1&y=xxxxx"
+  },
+  {
+   "input": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A443%3Fsecurity%3Dtls%23A%22%2C%22trojan%3A%2F%2Fpass%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D",
+   "expected": "chain://\n    hop1 = vless://xxxxx@a.com:443?security=tls#A\n    hop2 = trojan://xxxxx@b.com:443?security=tls#B"
+  },
+  {
+   "input": "chain://localhost/?hop1=vless%3A%2F%2Fu%40a.com%3A80&hop2=",
+   "expected": "chain://\n    hop1 = vless://xxxxx@a.com:80\n    hop2 = (empty)"
+  },
+  {
+   "input": "CHAIN://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%5D",
+   "expected": "chain://\n    hop1 = vless://xxxxx@a.com:80#A"
+  },
+  {
+   "input": "chain://localhost/?hopList=notjson",
+   "expected": "chain://"
+  },
+  {
+   "input": "prefix chain://localhost/?hopList=[]",
+   "expected": "prefix chain://localhost/?hopList=[]"
+  },
+  {
+   "input": "http://h/x?token=1?b=2&ok=3",
+   "expected": "http://h/x?token=xxxxx&ok=3"
+  },
+  {
+   "input": "http://h/x?badkey%20space=1&token%0A=2",
+   "expected": "http://h/x?badkey%20space=1&token%0A=2"
+  }
+ ],
+ "countByScheme": [
+  {
+   "input": null,
+   "expected": {
+    "cats": 0,
+    "nodes": 0,
+    "by": []
+   }
+  },
+  {
+   "input": {},
+   "expected": {
+    "cats": 0,
+    "nodes": 0,
+    "by": []
+   }
+  },
+  {
+   "input": {
+    "main": {
+     "nodes": [
+      {
+       "rawUri": "vless://a@b:1"
+      },
+      {
+       "rawUri": "VLESS://x"
+      },
+      {
+       "rawUri": "vmess://abc"
+      },
+      {
+       "rawUri": "ss://xyz#n"
+      },
+      {
+       "rawUri": "trojan://p@h:443"
+      },
+      {
+       "rawUri": ""
+      },
+      {
+       "rawUri": 123
+      },
+      {
+       "name": "no uri"
+      }
+     ]
+    },
+    "empty": {},
+    "nums": {
+     "nodes": [
+      {
+       "rawUri": "hy2://x"
+      },
+      {
+       "rawUri": "123://x"
+      },
+      {
+       "rawUri": "other"
+      },
+      {
+       "rawUri": "Hysteria2://y"
+      },
+      {
+       "rawUri": "   "
+      }
+     ]
+    }
+   },
+   "expected": {
+    "cats": 3,
+    "nodes": 13,
+    "by": [
+     [
+      "123",
+      1
+     ],
+     [
+      "vless",
+      2
+     ],
+     [
+      "vmess",
+      1
+     ],
+     [
+      "ss",
+      1
+     ],
+     [
+      "trojan",
+      1
+     ],
+     [
+      "other",
+      5
+     ],
+     [
+      "hy2",
+      1
+     ],
+     [
+      "hysteria2",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "input": {
+    "a": {
+     "nodes": [
+      {
+       "rawUri": "freedom://direct"
+      },
+      {
+       "rawUri": "chain://localhost/?hopList=%5B%5D"
+      },
+      {
+       "rawUri": "pgroup://g1"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "cats": 1,
+    "nodes": 3,
+    "by": [
+     [
+      "freedom",
+      1
+     ],
+     [
+      "chain",
+      1
+     ],
+     [
+      "pgroup",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "input": {
+    "2": {
+     "nodes": [
+      {
+       "rawUri": "trojan://x"
+      }
+     ]
+    },
+    "10": {
+     "nodes": [
+      {
+       "rawUri": "vless://x"
+      }
+     ]
+    },
+    "a": {
+     "nodes": [
+      {
+       "rawUri": "123://x"
+      }
+     ]
+    },
+    "b": {
+     "nodes": [
+      {
+       "rawUri": "45://x"
+      }
+     ]
+    }
+   },
+   "expected": {
+    "cats": 4,
+    "nodes": 4,
+    "by": [
+     [
+      "45",
+      1
+     ],
+     [
+      "123",
+      1
+     ],
+     [
+      "trojan",
+      1
+     ],
+     [
+      "vless",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "input": [
+    {
+     "nodes": [
+      {
+       "rawUri": "vless://x"
+      }
+     ]
+    },
+    {
+     "nodes": [
+      {
+       "rawUri": "ss://y"
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "cats": 2,
+    "nodes": 2,
+    "by": [
+     [
+      "vless",
+      1
+     ],
+     [
+      "ss",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "input": "ab",
+   "expected": {
+    "cats": 2,
+    "nodes": 0,
+    "by": []
+   }
+  },
+  {
+   "input": 5,
+   "expected": {
+    "cats": 0,
+    "nodes": 0,
+    "by": []
+   }
+  }
+ ],
+ "sessionDiff": [
+  {
+   "user": {
+    "2": "two",
+    "10": "ten",
+    "a": 1,
+    "customHosts": "x",
+    "nested": {
+     "x": 1,
+     "b": 2
+    },
+    "long": "x",
+    "gone": true
+   },
+   "eff": {
+    "2": "changed",
+    "10": "ten",
+    "a": 2,
+    "customHosts": "y",
+    "nested": {
+     "b": 2,
+     "x": 1
+    },
+    "long": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+    "added": [
+     1,
+     2
+    ]
+   },
+   "expected": [
+    "    2: \"changed\"   (user: \"two\")",
+    "    a: 2   (user: 1)",
+    "    nested: {\"b\":2,\"x\":1}   (user: {\"x\":1,\"b\":2})",
+    "    long: \"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy   (user: \"x\")",
+    "    added: [1,2]   (user: undefined)"
+   ]
+  },
+  {
+   "user": {
+    "a": 1
+   },
+   "eff": null,
+   "expected": []
+  },
+  {
+   "user": {
+    "a": 1
+   },
+   "eff": {
+    "a": 1
+   },
+   "expected": []
+  },
+  {
+   "user": {},
+   "eff": {
+    "customHosts": "z"
+   },
+   "expected": []
+  },
+  {
+   "user": {
+    "arr": [
+     1,
+     null,
+     null
+    ]
+   },
+   "eff": {
+    "arr": [
+     1,
+     null,
+     null
+    ]
+   },
+   "expected": []
+  },
+  {
+   "user": {
+    "s": "héllo😀"
+   },
+   "eff": {
+    "s": "héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀"
+   },
+   "expected": [
+    "    s: \"héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo😀héllo   (user: \"héllo😀\")"
+   ]
+  }
+ ],
+ "buildSessionText": [
+  {
+   "session": {
+    "state": {
+     "active": true,
+     "name": "st-name",
+     "callerLabel": "st-caller",
+     "caller": "com.st",
+     "sections": [
+      "a"
+     ],
+     "startedAt": 123,
+     "wasRunning": 1
+    },
+    "meta": {}
+   },
+   "started": "Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+   "expected": [
+    "== External session (another app is driving the connection) ==",
+    "  Requested by: st-caller [com.st]",
+    "  Session name: st-name",
+    "  Node: the user's selected node (the app only overrode settings)",
+    "  Overridden sections: a",
+    "  Started: Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+    "  Engine was running before the session: ON"
+   ]
+  },
+  {
+   "session": {
+    "state": {
+     "active": true,
+     "name": "",
+     "sections": [],
+     "wasRunning": false
+    },
+    "meta": {
+     "callerLabel": "App X",
+     "caller": "com.x",
+     "source": "deep-link",
+     "name": "My Session",
+     "nodeFromApp": true,
+     "sections": [
+      "dns",
+      "exclude"
+     ]
+    }
+   },
+   "started": "(unknown)",
+   "expected": [
+    "== External session (another app is driving the connection) ==",
+    "  Requested by: App X [com.x]",
+    "  Request source: deep-link",
+    "  Session name: My Session",
+    "  Node: sent by the app",
+    "  Overridden sections: dns, exclude",
+    "  Started: (unknown)",
+    "  Engine was running before the session: OFF"
+   ]
+  },
+  {
+   "session": {
+    "state": {
+     "active": true,
+     "name": "state-name",
+     "startedAt": 123,
+     "wasRunning": true
+    },
+    "meta": {
+     "name": "meta-name",
+     "nodeFromApp": false,
+     "sections": [
+      "a",
+      "b"
+     ],
+     "caller": "com.y"
+    }
+   },
+   "started": "Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+   "expected": [
+    "== External session (another app is driving the connection) ==",
+    "  Requested by: (unknown / not verified) [com.y]",
+    "  Session name: meta-name",
+    "  Node: the user's selected node (the app only overrode settings)",
+    "  Overridden sections: a, b",
+    "  Started: Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+    "  Engine was running before the session: ON"
+   ]
+  },
+  {
+   "session": {
+    "state": {
+     "active": true,
+     "startedAt": 0
+    },
+    "meta": {
+     "callerLabel": "L",
+     "caller": 42,
+     "source": {
+      "weird": 1
+     }
+    }
+   },
+   "started": "(unknown)",
+   "expected": [
+    "== External session (another app is driving the connection) ==",
+    "  Requested by: L [42]",
+    "  Request source: [object Object]",
+    "  Session name: (none)",
+    "  Node: the user's selected node (the app only overrode settings)",
+    "  Overridden sections: (none)",
+    "  Started: (unknown)",
+    "  Engine was running before the session: OFF"
+   ]
+  },
+  {
+   "session": {
+    "state": {
+     "active": true
+    },
+    "meta": {
+     "sections": [
+      null,
+      "x",
+      3
+     ]
+    }
+   },
+   "started": "(unknown)",
+   "expected": [
+    "== External session (another app is driving the connection) ==",
+    "  Requested by: (unknown / not verified)",
+    "  Session name: (none)",
+    "  Node: the user's selected node (the app only overrode settings)",
+    "  Overridden sections: , x, 3",
+    "  Started: (unknown)",
+    "  Engine was running before the session: OFF"
+   ]
+  }
+ ],
+ "buildConfigText": [
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": null,
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: (none - built-in direct node, or nothing selected)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: (none - built-in direct node, or nothing selected)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node1",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: Node One  (category: Manual)\n\nURI payload:\n  vless://xxxxx@example.com:80?type=tcp#One\n  WARNING: VLESS without TLS / encryption (plaintext)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node2",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: addr.example  (category: Manual)\n\nURI payload:\n  trojan://xxxxx@addr.example:80#Two\n  WARNING: Trojan without TLS (plaintext)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node3",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: Plain Trojan  (category: Manual)\n\nURI payload:\n  trojan://xxxxx@t.example:80#T\n  WARNING: Trojan without TLS (plaintext)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node4",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: Chain  (category: Manual)\n\nURI payload:\n  chain://\n    hop1 = vless://xxxxx@a.com:80#A\n    hop2 = trojan://xxxxx@b.com:443?security=tls#B\n  WARNING: VLESS without TLS / encryption (plaintext)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node5",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: PG  (category: Manual)\nPolicy group: Group One\n\nURI payload #1:\n  vless://xxxxx@a.com:80#A\n  WARNING: VLESS without TLS / encryption (plaintext)\n\nURI payload #2:\n  trojan://xxxxx@b.com:80#B\n  WARNING: Trojan without TLS (plaintext)\n\nURI payload #3:\n  ss:// (decoded) aes-256-gcm:xxxxx@c.com:1 #C\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node6",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: Missing PG  (category: Manual)\nPolicy group: pgroup://nope\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:7",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: (none - built-in direct node, or nothing selected)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node8",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: node8  (category: Manual)\n\nURI payload:\n  (empty)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node9",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: VMess  (category: Manual)\n\nURI payload:\n  vmess:// (decoded JSON) {\"v\":\"2\",\"ps\":\"n\",\"add\":\"x.com\",\"port\":\"443\",\"id\":\"xxxxx\"}\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Missing:node1",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: (none - built-in direct node, or nothing selected)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Cat:Colon:node1",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: (none - built-in direct node, or nothing selected)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node1:extra",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: (none - built-in direct node, or nothing selected)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "nocolon",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: (none - built-in direct node, or nothing selected)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:missing",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: (none - built-in direct node, or nothing selected)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node1",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: Node One  (category: Manual)\n\nURI payload:\n  vless://xxxxx@example.com:80?type=tcp#One\n  WARNING: VLESS without TLS / encryption (plaintext)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node5",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": null,
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node: PG  (category: Manual)\nPolicy group: Group One\n\nURI payload #1:\n  vless://xxxxx@a.com:80#A\n  WARNING: VLESS without TLS / encryption (plaintext)\n\nURI payload #2:\n  trojan://xxxxx@b.com:80#B\n  WARNING: Trojan without TLS (plaintext)\n\nURI payload #3:\n  ss:// (decoded) aes-256-gcm:xxxxx@c.com:1 #C\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node1",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {
+     "name": "State Name",
+     "startedAt": 123,
+     "wasRunning": true
+    },
+    "meta": {
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@sess.example:443?security=tls#S",
+     "name": "Session Node",
+     "callerLabel": "Caller App",
+     "nodeFromApp": true,
+     "sections": [
+      "dns"
+     ]
+    },
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session from Caller App): Session Node\n\nURI payload:\n  vless://xxxxx@sess.example:443?security=tls#S\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node5",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {
+     "name": "State Name",
+     "startedAt": 123,
+     "wasRunning": true
+    },
+    "meta": {
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@sess.example:443?security=tls#S",
+     "name": "Session Node",
+     "callerLabel": "Caller App",
+     "nodeFromApp": true,
+     "sections": [
+      "dns"
+     ]
+    },
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session from Caller App): Session Node\n\nURI payload:\n  vless://xxxxx@sess.example:443?security=tls#S\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node1",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {},
+    "meta": {
+     "rawUri": "policygroup://ext1",
+     "callerLabel": "X",
+     "nodeFromApp": false
+    },
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session from X): (unnamed)  [the user's own node, only settings were overridden]\n\nURI payload #1:\n  vless://xxxxx@ext.example:80#E1\n  WARNING: VLESS without TLS / encryption (plaintext)\n\nURI payload #2:\n  trojan://xxxxx@ext.example:443?security=tls#E2\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node5",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {},
+    "meta": {
+     "rawUri": "policygroup://ext1",
+     "callerLabel": "X",
+     "nodeFromApp": false
+    },
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session from X): (unnamed)  [the user's own node, only settings were overridden]\n\nURI payload #1:\n  vless://xxxxx@ext.example:80#E1\n  WARNING: VLESS without TLS / encryption (plaintext)\n\nURI payload #2:\n  trojan://xxxxx@ext.example:443?security=tls#E2\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node1",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {
+     "name": "S"
+    },
+    "meta": {
+     "rawUri": "POLICYGROUP://ext1",
+     "name": "PG sess"
+    },
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session): PG sess  [the user's own node, only settings were overridden]\n\nURI payload:\n  POLICYGROUP://ext1\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node5",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {
+     "name": "S"
+    },
+    "meta": {
+     "rawUri": "POLICYGROUP://ext1",
+     "name": "PG sess"
+    },
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session): PG sess  [the user's own node, only settings were overridden]\n\nURI payload:\n  POLICYGROUP://ext1\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node1",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {
+     "name": "S"
+    },
+    "meta": {},
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session): S  [the user's own node, only settings were overridden]\n\nURI payload:\n  vless://xxxxx@example.com:80?type=tcp#One\n  WARNING: VLESS without TLS / encryption (plaintext)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node5",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {
+     "name": "S"
+    },
+    "meta": {},
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session): S  [the user's own node, only settings were overridden]\n\nURI payload #1:\n  vless://xxxxx@a.com:80#A\n  WARNING: VLESS without TLS / encryption (plaintext)\n\nURI payload #2:\n  trojan://xxxxx@b.com:80#B\n  WARNING: Trojan without TLS (plaintext)\n\nURI payload #3:\n  ss:// (decoded) aes-256-gcm:xxxxx@c.com:1 #C\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node1",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {
+     "name": "S"
+    },
+    "meta": {
+     "rawUri": "policygroup://missing"
+    },
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session): S  [the user's own node, only settings were overridden]\n\nURI payload:\n  policygroup://missing\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node5",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {
+     "name": "S"
+    },
+    "meta": {
+     "rawUri": "policygroup://missing"
+    },
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session): S  [the user's own node, only settings were overridden]\n\nURI payload:\n  policygroup://missing\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node1",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {
+     "name": "S"
+    },
+    "meta": {
+     "rawUri": ""
+    },
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session): S  [the user's own node, only settings were overridden]\n\nURI payload:\n  vless://xxxxx@example.com:80?type=tcp#One\n  WARNING: VLESS without TLS / encryption (plaintext)\n\nThe generated Xray config is in config.json.\n"
+  },
+  {
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Node One",
+       "rawUri": "vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#One"
+      },
+      {
+       "id": "node2",
+       "address": "addr.example",
+       "rawUri": "trojan://pass@addr.example:80#Two"
+      },
+      {
+       "id": "node3",
+       "name": "Plain Trojan",
+       "rawUri": "trojan://pass@t.example:80#T"
+      },
+      {
+       "id": "node4",
+       "name": "Chain",
+       "rawUri": "chain://localhost/?hopList=%5B%22vless%3A%2F%2F11111111-2222-3333-4444-555555555555%40a.com%3A80%23A%22%2C%22trojan%3A%2F%2Fp%40b.com%3A443%3Fsecurity%3Dtls%23B%22%5D"
+      },
+      {
+       "id": "node5",
+       "name": "PG",
+       "rawUri": "pgroup://g1"
+      },
+      {
+       "id": "node6",
+       "name": "Missing PG",
+       "rawUri": "pgroup://nope"
+      },
+      {
+       "id": 7,
+       "name": 99,
+       "rawUri": 123
+      },
+      {
+       "id": "node8",
+       "name": "",
+       "address": "",
+       "rawUri": ""
+      },
+      {
+       "id": "node9",
+       "name": "VMess",
+       "rawUri": "vmess://eyJ2IjoiMiIsInBzIjoibiIsImFkZCI6InguY29tIiwicG9ydCI6IjQ0MyIsImlkIjoiMTExMTExMTEtMjIyMi0zMzMzLTQ0NDQtNTU1NTU1NTU1NTU1In0="
+      }
+     ]
+    },
+    "Cat:Colon": {
+     "nodes": [
+      {
+       "id": "node1",
+       "name": "Other",
+       "rawUri": "vless://x@y:1"
+      }
+     ]
+    }
+   },
+   "activeConfig": "Manual:node5",
+   "groups": {
+    "g1": {
+     "id": "g1",
+     "name": "Group One",
+     "members": [
+      "n1",
+      "n2",
+      "n3"
+     ]
+    },
+    "g2": {
+     "id": "g2",
+     "members": [
+      "n1",
+      "n2"
+     ]
+    },
+    "g3": {
+     "id": "g3"
+    }
+   },
+   "groupNodes": [
+    {
+     "id": "n1",
+     "rawUri": "vless://11111111-2222-3333-4444-555555555555@a.com:80#A",
+     "name": "A"
+    },
+    {
+     "id": "n2",
+     "rawUri": "trojan://pass@b.com:80#B",
+     "name": "B"
+    },
+    {
+     "id": "n3",
+     "rawUri": "ss://YWVzLTI1Ni1nY206cGFzc0BjLmNvbTox#C",
+     "name": "C"
+    }
+   ],
+   "extPolicyGroups": {
+    "policygroup://ext1": [
+     "vless://a@ext.example:80#E1",
+     "trojan://p@ext.example:443?security=tls#E2"
+    ],
+    "policygroup://missing": null
+   },
+   "sess": {
+    "state": {
+     "name": "S"
+    },
+    "meta": {
+     "rawUri": ""
+    },
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "expected": "Magic V2Ray - active config\nUUIDs, passwords and keys are replaced with xxxxx.\n\nActive node (external session): S  [the user's own node, only settings were overridden]\n\nURI payload #1:\n  vless://xxxxx@a.com:80#A\n  WARNING: VLESS without TLS / encryption (plaintext)\n\nURI payload #2:\n  trojan://xxxxx@b.com:80#B\n  WARNING: Trojan without TLS (plaintext)\n\nURI payload #3:\n  ss:// (decoded) aes-256-gcm:xxxxx@c.com:1 #C\n\nThe generated Xray config is in config.json.\n"
+  }
+ ],
+ "buildSettingsText": [
+  {
+   "nonRoot": false,
+   "advSettings": {
+    "2": "two",
+    "10": "ten",
+    "loglevel": "info",
+    "sniffing": true,
+    "routeOnly": false,
+    "queryStrategy": "UseIPv4",
+    "localDns": true,
+    "networkMode": 0,
+    "allowTether": true,
+    "rootEngine": "tun",
+    "mtu": 1350,
+    "lanProxyCidrs": " 10.0.0.0/8  192.168.0.0/16 ",
+    "excludeApps": true,
+    "excludeAutoApply": false,
+    "proMode": false,
+    "routingRules": [
+     {
+      "domain": "example.com",
+      "outboundTag": "proxy",
+      "enabled": true,
+      "remarks": "Rule one"
+     },
+     {
+      "ip": "geoip:private",
+      "port": "53",
+      "network": "tcp,udp",
+      "outboundTag": "direct",
+      "enabled": false
+     },
+     {
+      "sourceIP": "192.168.0.0/16",
+      "sourcePort": "1-65535",
+      "protocol": "bittorrent",
+      "outboundTag": "block",
+      "remarks": "",
+      "enabled": true
+     },
+     {
+      "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,b",
+      "enabled": true
+     },
+     {
+      "enabled": true,
+      "remarks": null,
+      "outboundTag": ""
+     },
+     {
+      "domain": "x",
+      "enabled": 0
+     },
+     null,
+     "truthy-string-rule"
+    ],
+    "policyGroups": [
+     {
+      "id": "g1"
+     },
+     {
+      "id": "g2"
+     }
+    ],
+    "customHosts": "1.2.3.4 a.com\n5.6.7.8 b.com\n",
+    "lang": "vi",
+    "policyX": 1,
+    "flag": true,
+    "nested": {
+     "b": 2,
+     "a": [
+      1,
+      2
+     ]
+    }
+   },
+   "theme": {
+    "theme": "dark",
+    "color": "custom",
+    "seed": "#6750A4",
+    "bgDim": 35
+   },
+   "moduleVersion": "7.1.6",
+   "uiLanguage": "vi",
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "rawUri": "vless://a@b:1"
+      },
+      {
+       "rawUri": "vless://x@y:2"
+      },
+      {
+       "rawUri": "trojan://p@h:3"
+      },
+      {
+       "rawUri": "trojan://q@h:4"
+      }
+     ]
+    },
+    "Sub": {
+     "nodes": [
+      {
+       "rawUri": "vmess://abc"
+      },
+      {
+       "rawUri": "ss://def"
+      }
+     ]
+    }
+   },
+   "engineStatus": "running (running)",
+   "excludeList": [
+    "com.user.one",
+    "com.user.two"
+   ],
+   "sess": null,
+   "generatedAt": "Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+   "sessionStarted": "(unknown)",
+   "trafficTab": [
+    "[Traffic settings]",
+    "  Level logging: Info [info]",
+    "  Enable sniffing: ON",
+    "  Enable RouteOnly: OFF [disabled]",
+    "  Domain strategy <set-ds>: AsIs (default) [AsIs]",
+    "  Domain strategy <radio-a>: selected",
+    "",
+    "[Level logging]",
+    "  Fallback label: line1 / line2 / line3 [hidden]",
+    "  Maximum Transmission Unit (MTU): (empty)",
+    "  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...",
+    "  (unnamed): abc",
+    "  named-2 <named-2>: z"
+   ],
+   "networkTab": [
+    "[General]",
+    "  Enable IPv6: OFF",
+    "  MTU label: 1350 [hidden]",
+    "  Ports <p1>: 1080",
+    "  Ports <p2>: 1081"
+   ],
+   "expected": "Magic V2Ray - settings snapshot\nGenerated: Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)\nLabels are in English; values are what the UI shows now (unsaved edits included).\n\n== App ==\n  Root mode: YES - Root (iptables / policy routing)\n  Engine status: running (running)\n  Module version: 7.1.6\n  UI language: vi\n  Theme: dark, primary color: custom (#6750A4)\n  Professional mode (custom config.json): OFF\n  Saved nodes: 6 in 2 categories (vless x2, trojan x2, vmess x1, ss x1)\n\n== Traffic settings ==\n[Traffic settings]\n  Level logging: Info [info]\n  Enable sniffing: ON\n  Enable RouteOnly: OFF [disabled]\n  Domain strategy <set-ds>: AsIs (default) [AsIs]\n  Domain strategy <radio-a>: selected\n\n[Level logging]\n  Fallback label: line1 / line2 / line3 [hidden]\n  Maximum Transmission Unit (MTU): (empty)\n  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...\n  (unnamed): abc\n  named-2 <named-2>: z\n\n== Network settings ==\n[General]\n  Enable IPv6: OFF\n  MTU label: 1350 [hidden]\n  Ports <p1>: 1080\n  Ports <p2>: 1081\n\n[Bypass LAN]\n  Ranges sent through Xray instead of bypassed: 10.0.0.0/8  192.168.0.0/16\n\n== Exclude apps ==\n  Enable: ON\n  Apply changes automatically: OFF\n  Excluded packages (2):\n    com.user.one\n    com.user.two\n\n== Routing settings ==\n  Rules: 8 (6 enabled)\n    1. [on] Rule one | domain=example.com -> proxy\n    2. [off]  | ip=geoip:private port=53 network=tcp,udp -> direct\n    3. [on]  | sourceIP=192.168.0.0/16 sourcePort=1-65535 protocol=bittorrent -> block\n    4. [on]  | domain=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa... -> ?\n    5. [on]  | (match all) -> ?\n    6. [on]  | domain=x -> ?\n    8. [on]  | (match all) -> ?\n  Policy groups: 2\n\n== Custom hosts ==\n  28 chars, 3 lines (content not exported)\n\n== Raw settings (customHosts / routingRules omitted) ==\n{\n  \"2\": \"two\",\n  \"10\": \"ten\",\n  \"loglevel\": \"info\",\n  \"sniffing\": true,\n  \"routeOnly\": false,\n  \"queryStrategy\": \"UseIPv4\",\n  \"localDns\": true,\n  \"networkMode\": 0,\n  \"allowTether\": true,\n  \"rootEngine\": \"tun\",\n  \"mtu\": 1350,\n  \"lanProxyCidrs\": \" 10.0.0.0/8  192.168.0.0/16 \",\n  \"excludeApps\": true,\n  \"excludeAutoApply\": false,\n  \"proMode\": false,\n  \"policyGroups\": [\n    {\n      \"id\": \"g1\"\n    },\n    {\n      \"id\": \"g2\"\n    }\n  ],\n  \"lang\": \"vi\",\n  \"policyX\": 1,\n  \"flag\": true,\n  \"nested\": {\n    \"b\": 2,\n    \"a\": [\n      1,\n      2\n    ]\n  }\n}\n"
+  },
+  {
+   "nonRoot": false,
+   "advSettings": {
+    "2": "two",
+    "10": "ten",
+    "loglevel": "info",
+    "sniffing": true,
+    "routeOnly": false,
+    "queryStrategy": "UseIPv4",
+    "localDns": true,
+    "networkMode": 0,
+    "allowTether": true,
+    "rootEngine": "tun",
+    "mtu": 1350,
+    "lanProxyCidrs": " 10.0.0.0/8  192.168.0.0/16 ",
+    "excludeApps": true,
+    "excludeAutoApply": false,
+    "proMode": false,
+    "routingRules": [
+     {
+      "domain": "example.com",
+      "outboundTag": "proxy",
+      "enabled": true,
+      "remarks": "Rule one"
+     },
+     {
+      "ip": "geoip:private",
+      "port": "53",
+      "network": "tcp,udp",
+      "outboundTag": "direct",
+      "enabled": false
+     },
+     {
+      "sourceIP": "192.168.0.0/16",
+      "sourcePort": "1-65535",
+      "protocol": "bittorrent",
+      "outboundTag": "block",
+      "remarks": "",
+      "enabled": true
+     },
+     {
+      "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,b",
+      "enabled": true
+     },
+     {
+      "enabled": true,
+      "remarks": null,
+      "outboundTag": ""
+     },
+     {
+      "domain": "x",
+      "enabled": 0
+     },
+     null,
+     "truthy-string-rule"
+    ],
+    "policyGroups": [
+     {
+      "id": "g1"
+     },
+     {
+      "id": "g2"
+     }
+    ],
+    "customHosts": "1.2.3.4 a.com\n5.6.7.8 b.com\n",
+    "lang": "vi",
+    "policyX": 1,
+    "flag": true,
+    "nested": {
+     "b": 2,
+     "a": [
+      1,
+      2
+     ]
+    }
+   },
+   "theme": {
+    "theme": "light",
+    "color": "default"
+   },
+   "moduleVersion": "7.1.6",
+   "uiLanguage": "vi",
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "rawUri": "vless://a@b:1"
+      },
+      {
+       "rawUri": "vless://x@y:2"
+      },
+      {
+       "rawUri": "trojan://p@h:3"
+      },
+      {
+       "rawUri": "trojan://q@h:4"
+      }
+     ]
+    },
+    "Sub": {
+     "nodes": [
+      {
+       "rawUri": "vmess://abc"
+      },
+      {
+       "rawUri": "ss://def"
+      }
+     ]
+    }
+   },
+   "engineStatus": "",
+   "excludeList": [
+    "com.user.one",
+    "com.user.two"
+   ],
+   "sess": {
+    "state": {
+     "active": true,
+     "name": "Sess",
+     "callerLabel": "App",
+     "caller": "com.app",
+     "sections": [
+      "dns",
+      "exclude"
+     ],
+     "startedAt": 123,
+     "wasRunning": true
+    },
+    "meta": {
+     "callerLabel": "Meta App",
+     "caller": "com.meta",
+     "source": "deep-link",
+     "name": "Meta Name",
+     "nodeFromApp": true,
+     "sections": [
+      "dns",
+      "exclude"
+     ]
+    },
+    "settings": {
+     "2": "two",
+     "10": "ten",
+     "loglevel": "debug",
+     "sniffing": false,
+     "routeOnly": false,
+     "queryStrategy": "UseIPv4",
+     "localDns": true,
+     "networkMode": 0,
+     "allowTether": true,
+     "rootEngine": "tun",
+     "mtu": 1400,
+     "lanProxyCidrs": " 10.0.0.0/8  192.168.0.0/16 ",
+     "excludeApps": true,
+     "excludeAutoApply": false,
+     "proMode": false,
+     "routingRules": [
+      {
+       "domain": "example.com",
+       "outboundTag": "proxy",
+       "enabled": true,
+       "remarks": "Rule one"
+      },
+      {
+       "ip": "geoip:private",
+       "port": "53",
+       "network": "tcp,udp",
+       "outboundTag": "direct",
+       "enabled": false
+      },
+      {
+       "sourceIP": "192.168.0.0/16",
+       "sourcePort": "1-65535",
+       "protocol": "bittorrent",
+       "outboundTag": "block",
+       "remarks": "",
+       "enabled": true
+      },
+      {
+       "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,b",
+       "enabled": true
+      },
+      {
+       "enabled": true,
+       "remarks": null,
+       "outboundTag": ""
+      },
+      {
+       "domain": "x",
+       "enabled": 0
+      },
+      null,
+      "truthy-string-rule"
+     ],
+     "policyGroups": [
+      {
+       "id": "g1"
+      },
+      {
+       "id": "g2"
+      }
+     ],
+     "customHosts": "different",
+     "lang": "vi",
+     "policyX": 1,
+     "flag": true,
+     "nested": {
+      "b": 2,
+      "a": [
+       1,
+       2
+      ]
+     },
+     "dnsDisableCache": true
+    },
+    "overrideExclude": [
+     "com.override.one"
+    ],
+    "sessionExclude": [
+     "com.session.two",
+     "com.override.one"
+    ]
+   },
+   "generatedAt": "Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+   "sessionStarted": "Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+   "trafficTab": [
+    "[Traffic settings]",
+    "  Level logging: Info [info]",
+    "  Enable sniffing: ON",
+    "  Enable RouteOnly: OFF [disabled]",
+    "  Domain strategy <set-ds>: AsIs (default) [AsIs]",
+    "  Domain strategy <radio-a>: selected",
+    "",
+    "[Level logging]",
+    "  Fallback label: line1 / line2 / line3 [hidden]",
+    "  Maximum Transmission Unit (MTU): (empty)",
+    "  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...",
+    "  (unnamed): abc",
+    "  named-2 <named-2>: z"
+   ],
+   "networkTab": [
+    "[General]",
+    "  Enable IPv6: OFF",
+    "  MTU label: 1350 [hidden]",
+    "  Ports <p1>: 1080",
+    "  Ports <p2>: 1081"
+   ],
+   "expected": "Magic V2Ray - settings snapshot\nGenerated: Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)\nLabels are in English; values are what the UI shows now (unsaved edits included).\n\n== External session (another app is driving the connection) ==\n  Requested by: Meta App [com.meta]\n  Request source: deep-link\n  Session name: Meta Name\n  Node: sent by the app\n  Overridden sections: dns, exclude\n  Started: Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)\n  Engine was running before the session: ON\n  NOTE: the settings below are the ones in effect for the app's session. Values the app changed are listed here\n  with the user's own value in brackets; the form-based Traffic / Network listings show the user's own saved values.\n  Settings changed by the app (4):\n    loglevel: \"debug\"   (user: \"info\")\n    sniffing: false   (user: true)\n    mtu: 1400   (user: 1350)\n    dnsDisableCache: true   (user: undefined)\n\n== App ==\n  Root mode: YES - Root (iptables / policy routing)\n  Engine status: (unknown)\n  Module version: 7.1.6\n  UI language: vi\n  Theme: light, primary color: default\n  Professional mode (custom config.json): OFF\n  Saved nodes: 6 in 2 categories (vless x2, trojan x2, vmess x1, ss x1)\n\n== Traffic settings == (user's own saved values - see \"External session\" above for what the app changed)\n[Traffic settings]\n  Level logging: Info [info]\n  Enable sniffing: ON\n  Enable RouteOnly: OFF [disabled]\n  Domain strategy <set-ds>: AsIs (default) [AsIs]\n  Domain strategy <radio-a>: selected\n\n[Level logging]\n  Fallback label: line1 / line2 / line3 [hidden]\n  Maximum Transmission Unit (MTU): (empty)\n  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...\n  (unnamed): abc\n  named-2 <named-2>: z\n\n== Network settings == (user's own saved values)\n[General]\n  Enable IPv6: OFF\n  MTU label: 1350 [hidden]\n  Ports <p1>: 1080\n  Ports <p2>: 1081\n\n[Bypass LAN]\n  Ranges sent through Xray instead of bypassed: 10.0.0.0/8  192.168.0.0/16\n\n== Exclude apps ==\n  Enable: ON\n  (effective list for the session: app override + packages the app asked to exclude)\n  Apply changes automatically: OFF\n  Excluded packages (2):\n    com.override.one\n    com.session.two\n\n== Routing settings ==\n  Rules: 8 (6 enabled)\n    1. [on] Rule one | domain=example.com -> proxy\n    2. [off]  | ip=geoip:private port=53 network=tcp,udp -> direct\n    3. [on]  | sourceIP=192.168.0.0/16 sourcePort=1-65535 protocol=bittorrent -> block\n    4. [on]  | domain=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa... -> ?\n    5. [on]  | (match all) -> ?\n    6. [on]  | domain=x -> ?\n    8. [on]  | (match all) -> ?\n  Policy groups: 2\n\n== Custom hosts ==\n  9 chars, 1 lines (content not exported)\n\n== Raw settings (customHosts / routingRules omitted) ==\n{\n  \"2\": \"two\",\n  \"10\": \"ten\",\n  \"loglevel\": \"debug\",\n  \"sniffing\": false,\n  \"routeOnly\": false,\n  \"queryStrategy\": \"UseIPv4\",\n  \"localDns\": true,\n  \"networkMode\": 0,\n  \"allowTether\": true,\n  \"rootEngine\": \"tun\",\n  \"mtu\": 1400,\n  \"lanProxyCidrs\": \" 10.0.0.0/8  192.168.0.0/16 \",\n  \"excludeApps\": true,\n  \"excludeAutoApply\": false,\n  \"proMode\": false,\n  \"policyGroups\": [\n    {\n      \"id\": \"g1\"\n    },\n    {\n      \"id\": \"g2\"\n    }\n  ],\n  \"lang\": \"vi\",\n  \"policyX\": 1,\n  \"flag\": true,\n  \"nested\": {\n    \"b\": 2,\n    \"a\": [\n      1,\n      2\n    ]\n  },\n  \"dnsDisableCache\": true\n}\n"
+  },
+  {
+   "nonRoot": false,
+   "advSettings": {
+    "2": "two",
+    "10": "ten",
+    "loglevel": "info",
+    "sniffing": true,
+    "routeOnly": false,
+    "queryStrategy": "UseIPv4",
+    "localDns": true,
+    "networkMode": 0,
+    "allowTether": true,
+    "rootEngine": "tun",
+    "mtu": 1350,
+    "lanProxyCidrs": " 10.0.0.0/8  192.168.0.0/16 ",
+    "excludeApps": true,
+    "excludeAutoApply": false,
+    "proMode": false,
+    "routingRules": [
+     {
+      "domain": "example.com",
+      "outboundTag": "proxy",
+      "enabled": true,
+      "remarks": "Rule one"
+     },
+     {
+      "ip": "geoip:private",
+      "port": "53",
+      "network": "tcp,udp",
+      "outboundTag": "direct",
+      "enabled": false
+     },
+     {
+      "sourceIP": "192.168.0.0/16",
+      "sourcePort": "1-65535",
+      "protocol": "bittorrent",
+      "outboundTag": "block",
+      "remarks": "",
+      "enabled": true
+     },
+     {
+      "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,b",
+      "enabled": true
+     },
+     {
+      "enabled": true,
+      "remarks": null,
+      "outboundTag": ""
+     },
+     {
+      "domain": "x",
+      "enabled": 0
+     },
+     null,
+     "truthy-string-rule"
+    ],
+    "policyGroups": [
+     {
+      "id": "g1"
+     },
+     {
+      "id": "g2"
+     }
+    ],
+    "customHosts": "1.2.3.4 a.com\n5.6.7.8 b.com\n",
+    "lang": "vi",
+    "policyX": 1,
+    "flag": true,
+    "nested": {
+     "b": 2,
+     "a": [
+      1,
+      2
+     ]
+    }
+   },
+   "theme": {
+    "theme": "system",
+    "color": "system",
+    "seed": "#006E1C"
+   },
+   "moduleVersion": "7.1.6",
+   "uiLanguage": "vi",
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "rawUri": "vless://a@b:1"
+      },
+      {
+       "rawUri": "vless://x@y:2"
+      },
+      {
+       "rawUri": "trojan://p@h:3"
+      },
+      {
+       "rawUri": "trojan://q@h:4"
+      }
+     ]
+    },
+    "Sub": {
+     "nodes": [
+      {
+       "rawUri": "vmess://abc"
+      },
+      {
+       "rawUri": "ss://def"
+      }
+     ]
+    }
+   },
+   "engineStatus": "running (running)",
+   "excludeList": [
+    "com.user.one",
+    "com.user.two"
+   ],
+   "sess": {
+    "state": {
+     "active": true,
+     "name": "Sess2",
+     "startedAt": 0,
+     "wasRunning": false
+    },
+    "meta": {
+     "sections": [
+      "exclude"
+     ]
+    },
+    "settings": {
+     "2": "two",
+     "10": "ten",
+     "loglevel": "info",
+     "sniffing": true,
+     "routeOnly": false,
+     "queryStrategy": "UseIPv4",
+     "localDns": true,
+     "networkMode": 0,
+     "allowTether": true,
+     "rootEngine": "tun",
+     "mtu": 1350,
+     "lanProxyCidrs": "",
+     "excludeApps": true,
+     "excludeAutoApply": true,
+     "proMode": false,
+     "routingRules": [
+      {
+       "domain": "example.com",
+       "outboundTag": "proxy",
+       "enabled": true,
+       "remarks": "Rule one"
+      },
+      {
+       "ip": "geoip:private",
+       "port": "53",
+       "network": "tcp,udp",
+       "outboundTag": "direct",
+       "enabled": false
+      },
+      {
+       "sourceIP": "192.168.0.0/16",
+       "sourcePort": "1-65535",
+       "protocol": "bittorrent",
+       "outboundTag": "block",
+       "remarks": "",
+       "enabled": true
+      },
+      {
+       "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,b",
+       "enabled": true
+      },
+      {
+       "enabled": true,
+       "remarks": null,
+       "outboundTag": ""
+      },
+      {
+       "domain": "x",
+       "enabled": 0
+      },
+      null,
+      "truthy-string-rule"
+     ],
+     "policyGroups": [
+      {
+       "id": "g1"
+      },
+      {
+       "id": "g2"
+      }
+     ],
+     "customHosts": "1.2.3.4 a.com\n5.6.7.8 b.com\n",
+     "lang": "vi",
+     "policyX": 1,
+     "flag": true,
+     "nested": {
+      "b": 2,
+      "a": [
+       1,
+       2
+      ]
+     }
+    },
+    "overrideExclude": [],
+    "sessionExclude": [
+     "com.session.three"
+    ]
+   },
+   "generatedAt": "Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+   "sessionStarted": "(unknown)",
+   "trafficTab": [
+    "[Traffic settings]",
+    "  Level logging: Info [info]",
+    "  Enable sniffing: ON",
+    "  Enable RouteOnly: OFF [disabled]",
+    "  Domain strategy <set-ds>: AsIs (default) [AsIs]",
+    "  Domain strategy <radio-a>: selected",
+    "",
+    "[Level logging]",
+    "  Fallback label: line1 / line2 / line3 [hidden]",
+    "  Maximum Transmission Unit (MTU): (empty)",
+    "  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...",
+    "  (unnamed): abc",
+    "  named-2 <named-2>: z"
+   ],
+   "networkTab": [
+    "[General]",
+    "  Enable IPv6: OFF",
+    "  MTU label: 1350 [hidden]",
+    "  Ports <p1>: 1080",
+    "  Ports <p2>: 1081"
+   ],
+   "expected": "Magic V2Ray - settings snapshot\nGenerated: Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)\nLabels are in English; values are what the UI shows now (unsaved edits included).\n\n== External session (another app is driving the connection) ==\n  Requested by: (unknown / not verified)\n  Session name: Sess2\n  Node: the user's selected node (the app only overrode settings)\n  Overridden sections: exclude\n  Started: (unknown)\n  Engine was running before the session: OFF\n  NOTE: the settings below are the ones in effect for the app's session. Values the app changed are listed here\n  with the user's own value in brackets; the form-based Traffic / Network listings show the user's own saved values.\n  Settings changed by the app (2):\n    lanProxyCidrs: \"\"   (user: \" 10.0.0.0/8  192.168.0.0/16 \")\n    excludeAutoApply: true   (user: false)\n\n== App ==\n  Root mode: YES - Root (iptables / policy routing)\n  Engine status: running (running)\n  Module version: 7.1.6\n  UI language: vi\n  Theme: system, primary color: system\n  Professional mode (custom config.json): OFF\n  Saved nodes: 6 in 2 categories (vless x2, trojan x2, vmess x1, ss x1)\n\n== Traffic settings == (user's own saved values - see \"External session\" above for what the app changed)\n[Traffic settings]\n  Level logging: Info [info]\n  Enable sniffing: ON\n  Enable RouteOnly: OFF [disabled]\n  Domain strategy <set-ds>: AsIs (default) [AsIs]\n  Domain strategy <radio-a>: selected\n\n[Level logging]\n  Fallback label: line1 / line2 / line3 [hidden]\n  Maximum Transmission Unit (MTU): (empty)\n  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...\n  (unnamed): abc\n  named-2 <named-2>: z\n\n== Network settings == (user's own saved values)\n[General]\n  Enable IPv6: OFF\n  MTU label: 1350 [hidden]\n  Ports <p1>: 1080\n  Ports <p2>: 1081\n\n[Bypass LAN]\n  Ranges sent through Xray instead of bypassed: (none - every listed LAN range bypasses Xray)\n\n== Exclude apps ==\n  Enable: ON\n  (effective list for the session: app override + packages the app asked to exclude)\n  Apply changes automatically: ON\n  Excluded packages (1):\n    com.session.three\n\n== Routing settings ==\n  Rules: 8 (6 enabled)\n    1. [on] Rule one | domain=example.com -> proxy\n    2. [off]  | ip=geoip:private port=53 network=tcp,udp -> direct\n    3. [on]  | sourceIP=192.168.0.0/16 sourcePort=1-65535 protocol=bittorrent -> block\n    4. [on]  | domain=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa... -> ?\n    5. [on]  | (match all) -> ?\n    6. [on]  | domain=x -> ?\n    8. [on]  | (match all) -> ?\n  Policy groups: 2\n\n== Custom hosts ==\n  28 chars, 3 lines (content not exported)\n\n== Raw settings (customHosts / routingRules omitted) ==\n{\n  \"2\": \"two\",\n  \"10\": \"ten\",\n  \"loglevel\": \"info\",\n  \"sniffing\": true,\n  \"routeOnly\": false,\n  \"queryStrategy\": \"UseIPv4\",\n  \"localDns\": true,\n  \"networkMode\": 0,\n  \"allowTether\": true,\n  \"rootEngine\": \"tun\",\n  \"mtu\": 1350,\n  \"lanProxyCidrs\": \"\",\n  \"excludeApps\": true,\n  \"excludeAutoApply\": true,\n  \"proMode\": false,\n  \"policyGroups\": [\n    {\n      \"id\": \"g1\"\n    },\n    {\n      \"id\": \"g2\"\n    }\n  ],\n  \"lang\": \"vi\",\n  \"policyX\": 1,\n  \"flag\": true,\n  \"nested\": {\n    \"b\": 2,\n    \"a\": [\n      1,\n      2\n    ]\n  }\n}\n"
+  },
+  {
+   "nonRoot": false,
+   "advSettings": {
+    "2": "two",
+    "10": "ten",
+    "loglevel": "info",
+    "sniffing": true,
+    "routeOnly": false,
+    "queryStrategy": "UseIPv4",
+    "localDns": true,
+    "networkMode": 0,
+    "allowTether": true,
+    "rootEngine": "tun",
+    "mtu": 1350,
+    "lanProxyCidrs": " 10.0.0.0/8  192.168.0.0/16 ",
+    "excludeApps": true,
+    "excludeAutoApply": false,
+    "proMode": false,
+    "routingRules": [
+     {
+      "domain": "example.com",
+      "outboundTag": "proxy",
+      "enabled": true,
+      "remarks": "Rule one"
+     },
+     {
+      "ip": "geoip:private",
+      "port": "53",
+      "network": "tcp,udp",
+      "outboundTag": "direct",
+      "enabled": false
+     },
+     {
+      "sourceIP": "192.168.0.0/16",
+      "sourcePort": "1-65535",
+      "protocol": "bittorrent",
+      "outboundTag": "block",
+      "remarks": "",
+      "enabled": true
+     },
+     {
+      "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,b",
+      "enabled": true
+     },
+     {
+      "enabled": true,
+      "remarks": null,
+      "outboundTag": ""
+     },
+     {
+      "domain": "x",
+      "enabled": 0
+     },
+     null,
+     "truthy-string-rule"
+    ],
+    "policyGroups": [
+     {
+      "id": "g1"
+     },
+     {
+      "id": "g2"
+     }
+    ],
+    "customHosts": "1.2.3.4 a.com\n5.6.7.8 b.com\n",
+    "lang": "vi",
+    "policyX": 1,
+    "flag": true,
+    "nested": {
+     "b": 2,
+     "a": [
+      1,
+      2
+     ]
+    }
+   },
+   "theme": {},
+   "moduleVersion": "7.1.6",
+   "uiLanguage": "vi",
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "rawUri": "vless://a@b:1"
+      },
+      {
+       "rawUri": "vless://x@y:2"
+      },
+      {
+       "rawUri": "trojan://p@h:3"
+      },
+      {
+       "rawUri": "trojan://q@h:4"
+      }
+     ]
+    },
+    "Sub": {
+     "nodes": [
+      {
+       "rawUri": "vmess://abc"
+      },
+      {
+       "rawUri": "ss://def"
+      }
+     ]
+    }
+   },
+   "engineStatus": "",
+   "excludeList": [
+    "com.user.one",
+    "com.user.two"
+   ],
+   "sess": {
+    "state": {
+     "active": true,
+     "name": "Sess3"
+    },
+    "meta": {},
+    "settings": null,
+    "overrideExclude": [
+     "com.o"
+    ],
+    "sessionExclude": []
+   },
+   "generatedAt": "Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+   "sessionStarted": "(unknown)",
+   "trafficTab": [
+    "[Traffic settings]",
+    "  Level logging: Info [info]",
+    "  Enable sniffing: ON",
+    "  Enable RouteOnly: OFF [disabled]",
+    "  Domain strategy <set-ds>: AsIs (default) [AsIs]",
+    "  Domain strategy <radio-a>: selected",
+    "",
+    "[Level logging]",
+    "  Fallback label: line1 / line2 / line3 [hidden]",
+    "  Maximum Transmission Unit (MTU): (empty)",
+    "  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...",
+    "  (unnamed): abc",
+    "  named-2 <named-2>: z"
+   ],
+   "networkTab": [
+    "[General]",
+    "  Enable IPv6: OFF",
+    "  MTU label: 1350 [hidden]",
+    "  Ports <p1>: 1080",
+    "  Ports <p2>: 1081"
+   ],
+   "expected": "Magic V2Ray - settings snapshot\nGenerated: Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)\nLabels are in English; values are what the UI shows now (unsaved edits included).\n\n== External session (another app is driving the connection) ==\n  Requested by: (unknown / not verified)\n  Session name: Sess3\n  Node: the user's selected node (the app only overrode settings)\n  Overridden sections: (none)\n  Started: (unknown)\n  Engine was running before the session: OFF\n  NOTE: the settings below are the ones in effect for the app's session. Values the app changed are listed here\n  with the user's own value in brackets; the form-based Traffic / Network listings show the user's own saved values.\n  Settings changed by the app (0):\n\n== App ==\n  Root mode: YES - Root (iptables / policy routing)\n  Engine status: (unknown)\n  Module version: 7.1.6\n  UI language: vi\n  Theme: system, primary color: default\n  Professional mode (custom config.json): OFF\n  Saved nodes: 6 in 2 categories (vless x2, trojan x2, vmess x1, ss x1)\n\n== Traffic settings == (user's own saved values - see \"External session\" above for what the app changed)\n[Traffic settings]\n  Level logging: Info [info]\n  Enable sniffing: ON\n  Enable RouteOnly: OFF [disabled]\n  Domain strategy <set-ds>: AsIs (default) [AsIs]\n  Domain strategy <radio-a>: selected\n\n[Level logging]\n  Fallback label: line1 / line2 / line3 [hidden]\n  Maximum Transmission Unit (MTU): (empty)\n  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...\n  (unnamed): abc\n  named-2 <named-2>: z\n\n== Network settings == (user's own saved values)\n[General]\n  Enable IPv6: OFF\n  MTU label: 1350 [hidden]\n  Ports <p1>: 1080\n  Ports <p2>: 1081\n\n[Bypass LAN]\n  Ranges sent through Xray instead of bypassed: 10.0.0.0/8  192.168.0.0/16\n\n== Exclude apps ==\n  Enable: ON\n  (effective list for the session: app override + packages the app asked to exclude)\n  Apply changes automatically: OFF\n  Excluded packages (1):\n    com.o\n\n== Routing settings ==\n  Rules: 8 (6 enabled)\n    1. [on] Rule one | domain=example.com -> proxy\n    2. [off]  | ip=geoip:private port=53 network=tcp,udp -> direct\n    3. [on]  | sourceIP=192.168.0.0/16 sourcePort=1-65535 protocol=bittorrent -> block\n    4. [on]  | domain=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa... -> ?\n    5. [on]  | (match all) -> ?\n    6. [on]  | domain=x -> ?\n    8. [on]  | (match all) -> ?\n  Policy groups: 2\n\n== Custom hosts ==\n  28 chars, 3 lines (content not exported)\n\n== Raw settings (customHosts / routingRules omitted) ==\n{\n  \"2\": \"two\",\n  \"10\": \"ten\",\n  \"loglevel\": \"info\",\n  \"sniffing\": true,\n  \"routeOnly\": false,\n  \"queryStrategy\": \"UseIPv4\",\n  \"localDns\": true,\n  \"networkMode\": 0,\n  \"allowTether\": true,\n  \"rootEngine\": \"tun\",\n  \"mtu\": 1350,\n  \"lanProxyCidrs\": \" 10.0.0.0/8  192.168.0.0/16 \",\n  \"excludeApps\": true,\n  \"excludeAutoApply\": false,\n  \"proMode\": false,\n  \"policyGroups\": [\n    {\n      \"id\": \"g1\"\n    },\n    {\n      \"id\": \"g2\"\n    }\n  ],\n  \"lang\": \"vi\",\n  \"policyX\": 1,\n  \"flag\": true,\n  \"nested\": {\n    \"b\": 2,\n    \"a\": [\n      1,\n      2\n    ]\n  }\n}\n"
+  },
+  {
+   "nonRoot": false,
+   "advSettings": {
+    "2": "two",
+    "10": "ten",
+    "loglevel": "info",
+    "sniffing": true,
+    "routeOnly": false,
+    "queryStrategy": "UseIPv4",
+    "localDns": true,
+    "networkMode": 0,
+    "allowTether": true,
+    "rootEngine": "tun",
+    "mtu": 1350,
+    "lanProxyCidrs": " 10.0.0.0/8  192.168.0.0/16 ",
+    "excludeApps": true,
+    "excludeAutoApply": false,
+    "proMode": false,
+    "routingRules": [
+     {
+      "domain": "example.com",
+      "outboundTag": "proxy",
+      "enabled": true,
+      "remarks": "Rule one"
+     },
+     {
+      "ip": "geoip:private",
+      "port": "53",
+      "network": "tcp,udp",
+      "outboundTag": "direct",
+      "enabled": false
+     },
+     {
+      "sourceIP": "192.168.0.0/16",
+      "sourcePort": "1-65535",
+      "protocol": "bittorrent",
+      "outboundTag": "block",
+      "remarks": "",
+      "enabled": true
+     },
+     {
+      "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,b",
+      "enabled": true
+     },
+     {
+      "enabled": true,
+      "remarks": null,
+      "outboundTag": ""
+     },
+     {
+      "domain": "x",
+      "enabled": 0
+     },
+     null,
+     "truthy-string-rule"
+    ],
+    "policyGroups": [
+     {
+      "id": "g1"
+     },
+     {
+      "id": "g2"
+     }
+    ],
+    "customHosts": "1.2.3.4 a.com\n5.6.7.8 b.com\n",
+    "lang": "vi",
+    "policyX": 1,
+    "flag": true,
+    "nested": {
+     "b": 2,
+     "a": [
+      1,
+      2
+     ]
+    }
+   },
+   "theme": {
+    "theme": "dark",
+    "color": "custom",
+    "seed": "#6750A4",
+    "bgDim": 35
+   },
+   "moduleVersion": "7.1.6",
+   "uiLanguage": "vi",
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "rawUri": "vless://a@b:1"
+      },
+      {
+       "rawUri": "vless://x@y:2"
+      },
+      {
+       "rawUri": "trojan://p@h:3"
+      },
+      {
+       "rawUri": "trojan://q@h:4"
+      }
+     ]
+    },
+    "Sub": {
+     "nodes": [
+      {
+       "rawUri": "vmess://abc"
+      },
+      {
+       "rawUri": "ss://def"
+      }
+     ]
+    }
+   },
+   "engineStatus": "running (running)",
+   "excludeList": [
+    "com.user.one",
+    "com.user.two"
+   ],
+   "sess": {
+    "state": {
+     "active": true,
+     "name": "Sess4"
+    },
+    "meta": {},
+    "settings": {
+     "2": "two",
+     "10": "ten",
+     "loglevel": "info",
+     "sniffing": true,
+     "routeOnly": false,
+     "queryStrategy": "UseIPv4",
+     "localDns": true,
+     "networkMode": 0,
+     "allowTether": true,
+     "rootEngine": "tun",
+     "mtu": 1350,
+     "lanProxyCidrs": " 10.0.0.0/8  192.168.0.0/16 ",
+     "excludeApps": true,
+     "excludeAutoApply": false,
+     "proMode": false,
+     "routingRules": [],
+     "policyGroups": [],
+     "customHosts": "1.2.3.4 a.com\n5.6.7.8 b.com\n",
+     "lang": "vi",
+     "policyX": 1,
+     "flag": true,
+     "nested": {
+      "b": 2,
+      "a": [
+       1,
+       2
+      ]
+     }
+    },
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "generatedAt": "Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+   "sessionStarted": "(unknown)",
+   "trafficTab": [
+    "[Traffic settings]",
+    "  Level logging: Info [info]",
+    "  Enable sniffing: ON",
+    "  Enable RouteOnly: OFF [disabled]",
+    "  Domain strategy <set-ds>: AsIs (default) [AsIs]",
+    "  Domain strategy <radio-a>: selected",
+    "",
+    "[Level logging]",
+    "  Fallback label: line1 / line2 / line3 [hidden]",
+    "  Maximum Transmission Unit (MTU): (empty)",
+    "  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...",
+    "  (unnamed): abc",
+    "  named-2 <named-2>: z"
+   ],
+   "networkTab": [
+    "[General]",
+    "  Enable IPv6: OFF",
+    "  MTU label: 1350 [hidden]",
+    "  Ports <p1>: 1080",
+    "  Ports <p2>: 1081"
+   ],
+   "expected": "Magic V2Ray - settings snapshot\nGenerated: Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)\nLabels are in English; values are what the UI shows now (unsaved edits included).\n\n== External session (another app is driving the connection) ==\n  Requested by: (unknown / not verified)\n  Session name: Sess4\n  Node: the user's selected node (the app only overrode settings)\n  Overridden sections: (none)\n  Started: (unknown)\n  Engine was running before the session: OFF\n  NOTE: the settings below are the ones in effect for the app's session. Values the app changed are listed here\n  with the user's own value in brackets; the form-based Traffic / Network listings show the user's own saved values.\n  Settings changed by the app (2):\n    routingRules: []   (user: [{\"domain\":\"example.com\",\"outboundTag\":\"proxy\",\"enabled\":true,\"remarks\":\"Rule one\"},{\"ip\":\"geoip:private\",\"port\":\"53\",\"network\":\"tcp,udp\",\"outboundTag\":\"direct\",\"enabled\":false},{\"sourceIP\":\"192.168.0.0/16\",\"sourcePort\":\"1-65535\",\"protocol\":\"bittorrent\",\"outboundTag\":\"block\",\"remarks\":\"\",\"enabled\":t)\n    policyGroups: []   (user: [{\"id\":\"g1\"},{\"id\":\"g2\"}])\n\n== App ==\n  Root mode: YES - Root (iptables / policy routing)\n  Engine status: running (running)\n  Module version: 7.1.6\n  UI language: vi\n  Theme: dark, primary color: custom (#6750A4)\n  Professional mode (custom config.json): OFF\n  Saved nodes: 6 in 2 categories (vless x2, trojan x2, vmess x1, ss x1)\n\n== Traffic settings == (user's own saved values - see \"External session\" above for what the app changed)\n[Traffic settings]\n  Level logging: Info [info]\n  Enable sniffing: ON\n  Enable RouteOnly: OFF [disabled]\n  Domain strategy <set-ds>: AsIs (default) [AsIs]\n  Domain strategy <radio-a>: selected\n\n[Level logging]\n  Fallback label: line1 / line2 / line3 [hidden]\n  Maximum Transmission Unit (MTU): (empty)\n  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...\n  (unnamed): abc\n  named-2 <named-2>: z\n\n== Network settings == (user's own saved values)\n[General]\n  Enable IPv6: OFF\n  MTU label: 1350 [hidden]\n  Ports <p1>: 1080\n  Ports <p2>: 1081\n\n[Bypass LAN]\n  Ranges sent through Xray instead of bypassed: 10.0.0.0/8  192.168.0.0/16\n\n== Exclude apps ==\n  Enable: ON\n  (effective list for the session: app override + packages the app asked to exclude)\n  Apply changes automatically: OFF\n  Excluded packages (2):\n    com.user.one\n    com.user.two\n\n== Routing settings ==\n  Rules: 0 (0 enabled)\n  Policy groups: 0\n\n== Custom hosts ==\n  28 chars, 3 lines (content not exported)\n\n== Raw settings (customHosts / routingRules omitted) ==\n{\n  \"2\": \"two\",\n  \"10\": \"ten\",\n  \"loglevel\": \"info\",\n  \"sniffing\": true,\n  \"routeOnly\": false,\n  \"queryStrategy\": \"UseIPv4\",\n  \"localDns\": true,\n  \"networkMode\": 0,\n  \"allowTether\": true,\n  \"rootEngine\": \"tun\",\n  \"mtu\": 1350,\n  \"lanProxyCidrs\": \" 10.0.0.0/8  192.168.0.0/16 \",\n  \"excludeApps\": true,\n  \"excludeAutoApply\": false,\n  \"proMode\": false,\n  \"policyGroups\": [],\n  \"lang\": \"vi\",\n  \"policyX\": 1,\n  \"flag\": true,\n  \"nested\": {\n    \"b\": 2,\n    \"a\": [\n      1,\n      2\n    ]\n  }\n}\n"
+  },
+  {
+   "nonRoot": false,
+   "advSettings": {
+    "2": "two",
+    "10": "ten",
+    "loglevel": "info",
+    "sniffing": true,
+    "routeOnly": false,
+    "queryStrategy": "UseIPv4",
+    "localDns": true,
+    "networkMode": 0,
+    "allowTether": true,
+    "rootEngine": "tun",
+    "mtu": 1350,
+    "lanProxyCidrs": " 10.0.0.0/8  192.168.0.0/16 ",
+    "excludeApps": true,
+    "excludeAutoApply": false,
+    "proMode": false,
+    "routingRules": [
+     {
+      "domain": "example.com",
+      "outboundTag": "proxy",
+      "enabled": true,
+      "remarks": "Rule one"
+     },
+     {
+      "ip": "geoip:private",
+      "port": "53",
+      "network": "tcp,udp",
+      "outboundTag": "direct",
+      "enabled": false
+     },
+     {
+      "sourceIP": "192.168.0.0/16",
+      "sourcePort": "1-65535",
+      "protocol": "bittorrent",
+      "outboundTag": "block",
+      "remarks": "",
+      "enabled": true
+     },
+     {
+      "domain": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,b",
+      "enabled": true
+     },
+     {
+      "enabled": true,
+      "remarks": null,
+      "outboundTag": ""
+     },
+     {
+      "domain": "x",
+      "enabled": 0
+     },
+     null,
+     "truthy-string-rule"
+    ],
+    "policyGroups": [
+     {
+      "id": "g1"
+     },
+     {
+      "id": "g2"
+     }
+    ],
+    "customHosts": "1.2.3.4 a.com\n5.6.7.8 b.com\n",
+    "lang": "vi",
+    "policyX": 1,
+    "flag": true,
+    "nested": {
+     "b": 2,
+     "a": [
+      1,
+      2
+     ]
+    }
+   },
+   "theme": {
+    "theme": "light",
+    "color": "default"
+   },
+   "moduleVersion": "7.1.6",
+   "uiLanguage": "vi",
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "rawUri": "vless://a@b:1"
+      },
+      {
+       "rawUri": "vless://x@y:2"
+      },
+      {
+       "rawUri": "trojan://p@h:3"
+      },
+      {
+       "rawUri": "trojan://q@h:4"
+      }
+     ]
+    },
+    "Sub": {
+     "nodes": [
+      {
+       "rawUri": "vmess://abc"
+      },
+      {
+       "rawUri": "ss://def"
+      }
+     ]
+    }
+   },
+   "engineStatus": "",
+   "excludeList": [
+    "com.user.one",
+    "com.user.two"
+   ],
+   "sess": {
+    "state": {
+     "active": true,
+     "name": "Sess5"
+    },
+    "meta": {},
+    "settings": null,
+    "overrideExclude": [],
+    "sessionExclude": []
+   },
+   "generatedAt": "Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+   "sessionStarted": "(unknown)",
+   "trafficTab": [
+    "[Traffic settings]",
+    "  Level logging: Info [info]",
+    "  Enable sniffing: ON",
+    "  Enable RouteOnly: OFF [disabled]",
+    "  Domain strategy <set-ds>: AsIs (default) [AsIs]",
+    "  Domain strategy <radio-a>: selected",
+    "",
+    "[Level logging]",
+    "  Fallback label: line1 / line2 / line3 [hidden]",
+    "  Maximum Transmission Unit (MTU): (empty)",
+    "  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...",
+    "  (unnamed): abc",
+    "  named-2 <named-2>: z"
+   ],
+   "networkTab": [
+    "[General]",
+    "  Enable IPv6: OFF",
+    "  MTU label: 1350 [hidden]",
+    "  Ports <p1>: 1080",
+    "  Ports <p2>: 1081"
+   ],
+   "expected": "Magic V2Ray - settings snapshot\nGenerated: Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)\nLabels are in English; values are what the UI shows now (unsaved edits included).\n\n== External session (another app is driving the connection) ==\n  Requested by: (unknown / not verified)\n  Session name: Sess5\n  Node: the user's selected node (the app only overrode settings)\n  Overridden sections: (none)\n  Started: (unknown)\n  Engine was running before the session: OFF\n  NOTE: the settings below are the ones in effect for the app's session. Values the app changed are listed here\n  with the user's own value in brackets; the form-based Traffic / Network listings show the user's own saved values.\n  Settings changed by the app (0):\n\n== App ==\n  Root mode: YES - Root (iptables / policy routing)\n  Engine status: (unknown)\n  Module version: 7.1.6\n  UI language: vi\n  Theme: light, primary color: default\n  Professional mode (custom config.json): OFF\n  Saved nodes: 6 in 2 categories (vless x2, trojan x2, vmess x1, ss x1)\n\n== Traffic settings == (user's own saved values - see \"External session\" above for what the app changed)\n[Traffic settings]\n  Level logging: Info [info]\n  Enable sniffing: ON\n  Enable RouteOnly: OFF [disabled]\n  Domain strategy <set-ds>: AsIs (default) [AsIs]\n  Domain strategy <radio-a>: selected\n\n[Level logging]\n  Fallback label: line1 / line2 / line3 [hidden]\n  Maximum Transmission Unit (MTU): (empty)\n  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...\n  (unnamed): abc\n  named-2 <named-2>: z\n\n== Network settings == (user's own saved values)\n[General]\n  Enable IPv6: OFF\n  MTU label: 1350 [hidden]\n  Ports <p1>: 1080\n  Ports <p2>: 1081\n\n[Bypass LAN]\n  Ranges sent through Xray instead of bypassed: 10.0.0.0/8  192.168.0.0/16\n\n== Exclude apps ==\n  Enable: ON\n  (effective list for the session: app override + packages the app asked to exclude)\n  Apply changes automatically: OFF\n  Excluded packages (2):\n    com.user.one\n    com.user.two\n\n== Routing settings ==\n  Rules: 8 (6 enabled)\n    1. [on] Rule one | domain=example.com -> proxy\n    2. [off]  | ip=geoip:private port=53 network=tcp,udp -> direct\n    3. [on]  | sourceIP=192.168.0.0/16 sourcePort=1-65535 protocol=bittorrent -> block\n    4. [on]  | domain=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa... -> ?\n    5. [on]  | (match all) -> ?\n    6. [on]  | domain=x -> ?\n    8. [on]  | (match all) -> ?\n  Policy groups: 2\n\n== Custom hosts ==\n  28 chars, 3 lines (content not exported)\n\n== Raw settings (customHosts / routingRules omitted) ==\n{\n  \"2\": \"two\",\n  \"10\": \"ten\",\n  \"loglevel\": \"info\",\n  \"sniffing\": true,\n  \"routeOnly\": false,\n  \"queryStrategy\": \"UseIPv4\",\n  \"localDns\": true,\n  \"networkMode\": 0,\n  \"allowTether\": true,\n  \"rootEngine\": \"tun\",\n  \"mtu\": 1350,\n  \"lanProxyCidrs\": \" 10.0.0.0/8  192.168.0.0/16 \",\n  \"excludeApps\": true,\n  \"excludeAutoApply\": false,\n  \"proMode\": false,\n  \"policyGroups\": [\n    {\n      \"id\": \"g1\"\n    },\n    {\n      \"id\": \"g2\"\n    }\n  ],\n  \"lang\": \"vi\",\n  \"policyX\": 1,\n  \"flag\": true,\n  \"nested\": {\n    \"b\": 2,\n    \"a\": [\n      1,\n      2\n    ]\n  }\n}\n"
+  },
+  {
+   "nonRoot": false,
+   "advSettings": {
+    "2": "two",
+    "10": "ten",
+    "loglevel": "info",
+    "sniffing": true,
+    "routeOnly": false,
+    "queryStrategy": "UseIPv4",
+    "localDns": true,
+    "networkMode": 0,
+    "allowTether": true,
+    "rootEngine": "tun",
+    "mtu": 1350,
+    "lanProxyCidrs": "",
+    "excludeApps": false,
+    "excludeAutoApply": true,
+    "proMode": true,
+    "routingRules": [],
+    "policyGroups": [],
+    "customHosts": "",
+    "lang": "vi",
+    "policyX": 1,
+    "flag": true,
+    "nested": {
+     "b": 2,
+     "a": [
+      1,
+      2
+     ]
+    }
+   },
+   "theme": {
+    "theme": "light",
+    "color": "default"
+   },
+   "moduleVersion": "7.1.6",
+   "uiLanguage": "vi",
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "rawUri": "vless://a@b:1"
+      },
+      {
+       "rawUri": "vless://x@y:2"
+      },
+      {
+       "rawUri": "trojan://p@h:3"
+      },
+      {
+       "rawUri": "trojan://q@h:4"
+      }
+     ]
+    },
+    "Sub": {
+     "nodes": [
+      {
+       "rawUri": "vmess://abc"
+      },
+      {
+       "rawUri": "ss://def"
+      }
+     ]
+    }
+   },
+   "engineStatus": "running (running)",
+   "excludeList": [
+    "com.user.one",
+    "com.user.two"
+   ],
+   "sess": null,
+   "generatedAt": "Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+   "sessionStarted": "(unknown)",
+   "trafficTab": [
+    "[Traffic settings]",
+    "  Level logging: Info [info]",
+    "  Enable sniffing: ON",
+    "  Enable RouteOnly: OFF [disabled]",
+    "  Domain strategy <set-ds>: AsIs (default) [AsIs]",
+    "  Domain strategy <radio-a>: selected",
+    "",
+    "[Level logging]",
+    "  Fallback label: line1 / line2 / line3 [hidden]",
+    "  Maximum Transmission Unit (MTU): (empty)",
+    "  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...",
+    "  (unnamed): abc",
+    "  named-2 <named-2>: z"
+   ],
+   "networkTab": [
+    "[General]",
+    "  Enable IPv6: OFF",
+    "  MTU label: 1350 [hidden]",
+    "  Ports <p1>: 1080",
+    "  Ports <p2>: 1081"
+   ],
+   "expected": "Magic V2Ray - settings snapshot\nGenerated: Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)\nLabels are in English; values are what the UI shows now (unsaved edits included).\n\n== App ==\n  Root mode: YES - Root (iptables / policy routing)\n  Engine status: running (running)\n  Module version: 7.1.6\n  UI language: vi\n  Theme: light, primary color: default\n  Professional mode (custom config.json): ON\n  Saved nodes: 6 in 2 categories (vless x2, trojan x2, vmess x1, ss x1)\n\n== Traffic settings ==\n[Traffic settings]\n  Level logging: Info [info]\n  Enable sniffing: ON\n  Enable RouteOnly: OFF [disabled]\n  Domain strategy <set-ds>: AsIs (default) [AsIs]\n  Domain strategy <radio-a>: selected\n\n[Level logging]\n  Fallback label: line1 / line2 / line3 [hidden]\n  Maximum Transmission Unit (MTU): (empty)\n  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...\n  (unnamed): abc\n  named-2 <named-2>: z\n\n== Network settings ==\n[General]\n  Enable IPv6: OFF\n  MTU label: 1350 [hidden]\n  Ports <p1>: 1080\n  Ports <p2>: 1081\n\n[Bypass LAN]\n  Ranges sent through Xray instead of bypassed: (none - every listed LAN range bypasses Xray)\n\n== Exclude apps ==\n  Enable: OFF\n  Apply changes automatically: ON\n  Excluded packages (2):\n    com.user.one\n    com.user.two\n\n== Routing settings ==\n  Rules: 0 (0 enabled)\n  Policy groups: 0\n\n== Custom hosts ==\n  (empty)\n\n== Raw settings (customHosts / routingRules omitted) ==\n{\n  \"2\": \"two\",\n  \"10\": \"ten\",\n  \"loglevel\": \"info\",\n  \"sniffing\": true,\n  \"routeOnly\": false,\n  \"queryStrategy\": \"UseIPv4\",\n  \"localDns\": true,\n  \"networkMode\": 0,\n  \"allowTether\": true,\n  \"rootEngine\": \"tun\",\n  \"mtu\": 1350,\n  \"lanProxyCidrs\": \"\",\n  \"excludeApps\": false,\n  \"excludeAutoApply\": true,\n  \"proMode\": true,\n  \"policyGroups\": [],\n  \"lang\": \"vi\",\n  \"policyX\": 1,\n  \"flag\": true,\n  \"nested\": {\n    \"b\": 2,\n    \"a\": [\n      1,\n      2\n    ]\n  }\n}\n"
+  },
+  {
+   "nonRoot": false,
+   "advSettings": {
+    "2": "two",
+    "10": "ten",
+    "loglevel": "info",
+    "sniffing": true,
+    "routeOnly": false,
+    "queryStrategy": "UseIPv4",
+    "localDns": true,
+    "networkMode": 0,
+    "allowTether": true,
+    "rootEngine": "tun",
+    "mtu": 1350,
+    "lanProxyCidrs": 123,
+    "excludeApps": true,
+    "excludeAutoApply": false,
+    "proMode": false,
+    "routingRules": "not-array",
+    "policyGroups": {},
+    "customHosts": 456,
+    "lang": "en",
+    "policyX": 1,
+    "flag": true,
+    "nested": {
+     "b": 2,
+     "a": [
+      1,
+      2
+     ]
+    }
+   },
+   "theme": {
+    "theme": "system",
+    "color": "system",
+    "seed": "#006E1C"
+   },
+   "moduleVersion": "7.1.6",
+   "uiLanguage": "vi",
+   "profiles": {
+    "Manual": {
+     "nodes": [
+      {
+       "rawUri": "vless://a@b:1"
+      },
+      {
+       "rawUri": "vless://x@y:2"
+      },
+      {
+       "rawUri": "trojan://p@h:3"
+      },
+      {
+       "rawUri": "trojan://q@h:4"
+      }
+     ]
+    },
+    "Sub": {
+     "nodes": [
+      {
+       "rawUri": "vmess://abc"
+      },
+      {
+       "rawUri": "ss://def"
+      }
+     ]
+    }
+   },
+   "engineStatus": "running (running)",
+   "excludeList": [
+    "com.user.one",
+    "com.user.two"
+   ],
+   "sess": null,
+   "generatedAt": "Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)",
+   "sessionStarted": "(unknown)",
+   "trafficTab": [
+    "[Traffic settings]",
+    "  Level logging: Info [info]",
+    "  Enable sniffing: ON",
+    "  Enable RouteOnly: OFF [disabled]",
+    "  Domain strategy <set-ds>: AsIs (default) [AsIs]",
+    "  Domain strategy <radio-a>: selected",
+    "",
+    "[Level logging]",
+    "  Fallback label: line1 / line2 / line3 [hidden]",
+    "  Maximum Transmission Unit (MTU): (empty)",
+    "  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...",
+    "  (unnamed): abc",
+    "  named-2 <named-2>: z"
+   ],
+   "networkTab": [
+    "[General]",
+    "  Enable IPv6: OFF",
+    "  MTU label: 1350 [hidden]",
+    "  Ports <p1>: 1080",
+    "  Ports <p2>: 1081"
+   ],
+   "expected": "Magic V2Ray - settings snapshot\nGenerated: Mon Dec 21 2026 12:00:00 GMT+0000 (UTC)\nLabels are in English; values are what the UI shows now (unsaved edits included).\n\n== App ==\n  Root mode: YES - Root (iptables / policy routing)\n  Engine status: running (running)\n  Module version: 7.1.6\n  UI language: vi\n  Theme: system, primary color: system\n  Professional mode (custom config.json): OFF\n  Saved nodes: 6 in 2 categories (vless x2, trojan x2, vmess x1, ss x1)\n\n== Traffic settings ==\n[Traffic settings]\n  Level logging: Info [info]\n  Enable sniffing: ON\n  Enable RouteOnly: OFF [disabled]\n  Domain strategy <set-ds>: AsIs (default) [AsIs]\n  Domain strategy <radio-a>: selected\n\n[Level logging]\n  Fallback label: line1 / line2 / line3 [hidden]\n  Maximum Transmission Unit (MTU): (empty)\n  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...\n  (unnamed): abc\n  named-2 <named-2>: z\n\n== Network settings ==\n[General]\n  Enable IPv6: OFF\n  MTU label: 1350 [hidden]\n  Ports <p1>: 1080\n  Ports <p2>: 1081\n\n[Bypass LAN]\n  Ranges sent through Xray instead of bypassed: 123\n\n== Exclude apps ==\n  Enable: ON\n  Apply changes automatically: OFF\n  Excluded packages (2):\n    com.user.one\n    com.user.two\n\n== Routing settings ==\n  Rules: 0 (0 enabled)\n  Policy groups: 0\n\n== Custom hosts ==\n  3 chars, 1 lines (content not exported)\n\n== Raw settings (customHosts / routingRules omitted) ==\n{\n  \"2\": \"two\",\n  \"10\": \"ten\",\n  \"loglevel\": \"info\",\n  \"sniffing\": true,\n  \"routeOnly\": false,\n  \"queryStrategy\": \"UseIPv4\",\n  \"localDns\": true,\n  \"networkMode\": 0,\n  \"allowTether\": true,\n  \"rootEngine\": \"tun\",\n  \"mtu\": 1350,\n  \"lanProxyCidrs\": 123,\n  \"excludeApps\": true,\n  \"excludeAutoApply\": false,\n  \"proMode\": false,\n  \"policyGroups\": {},\n  \"lang\": \"en\",\n  \"policyX\": 1,\n  \"flag\": true,\n  \"nested\": {\n    \"b\": 2,\n    \"a\": [\n      1,\n      2\n    ]\n  }\n}\n"
+  }
+ ],
+ "describeTab": {
+  "trafficTab": [
+   "[Traffic settings]",
+   "  Level logging: Info [info]",
+   "  Enable sniffing: ON",
+   "  Enable RouteOnly: OFF [disabled]",
+   "  Domain strategy <set-ds>: AsIs (default) [AsIs]",
+   "  Domain strategy <radio-a>: selected",
+   "",
+   "[Level logging]",
+   "  Fallback label: line1 / line2 / line3 [hidden]",
+   "  Maximum Transmission Unit (MTU): (empty)",
+   "  (unnamed): 317 chars, 2 lines: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ...",
+   "  (unnamed): abc",
+   "  named-2 <named-2>: z"
+  ],
+  "networkTab": [
+   "[General]",
+   "  Enable IPv6: OFF",
+   "  MTU label: 1350 [hidden]",
+   "  Ports <p1>: 1080",
+   "  Ports <p2>: 1081"
+  ]
+ }
+}

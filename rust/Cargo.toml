@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/mv2r-core", "crates/mv2r-helper", "crates/mv2r-webui", "crates/mv2r-desktop", "crates/mv2r-android"]
+members = ["crates/mv2r-core", "crates/mv2r-helper", "crates/mv2r-webui", "crates/mv2r-desktop", "crates/mv2r-android", "xtask"]
 
 [workspace.package]
 version = "7.1.6"
@@ -12,7 +12,7 @@ authors = ["Magic V2Rust contributors"]
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 indexmap = { version = "2", features = ["serde"] }
 base64 = "0.22"
 url = "2"

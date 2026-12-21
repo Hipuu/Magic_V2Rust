@@ -26,3 +26,4 @@ native/.build-busybox/
 
 # Rust build output
 /rust/target/
+/rust/crates/mv2r-webui/pkg/

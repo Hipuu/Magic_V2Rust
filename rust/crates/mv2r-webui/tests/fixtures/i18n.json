@@ -1,0 +1,1271 @@
+{
+ "translate": [
+  {
+   "lang": "en",
+   "key": "tab_dashboard",
+   "vars": [],
+   "expected": "Dashboard"
+  },
+  {
+   "lang": "en",
+   "key": "update_available",
+   "vars": [
+    [
+     "version",
+     "7.1.7"
+    ],
+    [
+     "current",
+     "7.1.6"
+    ]
+   ],
+   "expected": "New version 7.1.7 is available (installed: 7.1.6)."
+  },
+  {
+   "lang": "en",
+   "key": "update_modal_sub",
+   "vars": [
+    [
+     "version",
+     "7.1.7"
+    ],
+    [
+     "code",
+     177
+    ]
+   ],
+   "expected": "Version 7.1.7 (build 177)"
+  },
+  {
+   "lang": "en",
+   "key": "sio_confirm_import",
+   "vars": [
+    [
+     "scopes",
+     "DNS, Hosts"
+    ]
+   ],
+   "expected": "Replace the current DNS, Hosts with the imported data?"
+  },
+  {
+   "lang": "en",
+   "key": "exclude_count",
+   "vars": [
+    [
+     "count",
+     3
+    ]
+   ],
+   "expected": "3 excluded"
+  },
+  {
+   "lang": "en",
+   "key": "toast_export_logs_ok",
+   "vars": [
+    [
+     "path",
+     "/sdcard/x.zip"
+    ]
+   ],
+   "expected": "Logs saved to /sdcard/x.zip"
+  },
+  {
+   "lang": "en",
+   "key": "apk_dl_progress",
+   "vars": [
+    [
+     "percent",
+     42
+    ]
+   ],
+   "expected": "Downloading… 42%"
+  },
+  {
+   "lang": "en",
+   "key": "no_such_key_{v}",
+   "vars": [
+    [
+     "v",
+     "X"
+    ]
+   ],
+   "expected": "no_such_key_X"
+  },
+  {
+   "lang": "en",
+   "key": "",
+   "vars": [],
+   "expected": ""
+  },
+  {
+   "lang": "en",
+   "key": "warn_plain_vless",
+   "vars": [
+    [
+     "name",
+     "N"
+    ]
+   ],
+   "expected": "⚠ Node N uses VLESS without TLS or encryption.\nTraffic between this device and the server is sent in plaintext: anyone on the path (ISP, Wi-Fi, carrier) can read it, including destinations and the UUID, and the protocol is easy to fingerprint and block. Only continue if the link is trusted (LAN / private network)."
+  },
+  {
+   "lang": "zh",
+   "key": "tab_dashboard",
+   "vars": [],
+   "expected": "仪表盘"
+  },
+  {
+   "lang": "zh",
+   "key": "update_available",
+   "vars": [
+    [
+     "version",
+     "7.1.7"
+    ],
+    [
+     "current",
+     "7.1.6"
+    ]
+   ],
+   "expected": "发现新版本 7.1.7（当前：7.1.6）。"
+  },
+  {
+   "lang": "zh",
+   "key": "update_modal_sub",
+   "vars": [
+    [
+     "version",
+     "7.1.7"
+    ],
+    [
+     "code",
+     177
+    ]
+   ],
+   "expected": "版本 7.1.7（build 177）"
+  },
+  {
+   "lang": "zh",
+   "key": "sio_confirm_import",
+   "vars": [
+    [
+     "scopes",
+     "DNS, Hosts"
+    ]
+   ],
+   "expected": "用导入的数据替换当前的 DNS, Hosts？"
+  },
+  {
+   "lang": "zh",
+   "key": "exclude_count",
+   "vars": [
+    [
+     "count",
+     3
+    ]
+   ],
+   "expected": "已排除 3 个"
+  },
+  {
+   "lang": "zh",
+   "key": "toast_export_logs_ok",
+   "vars": [
+    [
+     "path",
+     "/sdcard/x.zip"
+    ]
+   ],
+   "expected": "日志已保存到 /sdcard/x.zip"
+  },
+  {
+   "lang": "zh",
+   "key": "apk_dl_progress",
+   "vars": [
+    [
+     "percent",
+     42
+    ]
+   ],
+   "expected": "正在下载… 42%"
+  },
+  {
+   "lang": "zh",
+   "key": "no_such_key_{v}",
+   "vars": [
+    [
+     "v",
+     "X"
+    ]
+   ],
+   "expected": "no_such_key_X"
+  },
+  {
+   "lang": "zh",
+   "key": "",
+   "vars": [],
+   "expected": ""
+  },
+  {
+   "lang": "zh",
+   "key": "warn_plain_vless",
+   "vars": [
+    [
+     "name",
+     "N"
+    ]
+   ],
+   "expected": "⚠ 节点 N 使用的是未启用 TLS 或加密的 VLESS。\n本机与服务器之间的流量以明文传输：路径上的任何人（运营商、Wi-Fi、网络提供商）都能读取，包括访问目标和 UUID，且该协议特征明显、容易被识别和封锁。仅在链路可信（局域网/专用网络）时继续。"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "tab_dashboard",
+   "vars": [],
+   "expected": "儀表板"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "update_available",
+   "vars": [
+    [
+     "version",
+     "7.1.7"
+    ],
+    [
+     "current",
+     "7.1.6"
+    ]
+   ],
+   "expected": "發現新版本 7.1.7（目前：7.1.6）。"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "update_modal_sub",
+   "vars": [
+    [
+     "version",
+     "7.1.7"
+    ],
+    [
+     "code",
+     177
+    ]
+   ],
+   "expected": "版本 7.1.7（build 177）"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "sio_confirm_import",
+   "vars": [
+    [
+     "scopes",
+     "DNS, Hosts"
+    ]
+   ],
+   "expected": "以匯入的資料取代目前的 DNS, Hosts？"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "exclude_count",
+   "vars": [
+    [
+     "count",
+     3
+    ]
+   ],
+   "expected": "已排除 3 個"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "toast_export_logs_ok",
+   "vars": [
+    [
+     "path",
+     "/sdcard/x.zip"
+    ]
+   ],
+   "expected": "日誌已儲存到 /sdcard/x.zip"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "apk_dl_progress",
+   "vars": [
+    [
+     "percent",
+     42
+    ]
+   ],
+   "expected": "正在下載… 42%"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "no_such_key_{v}",
+   "vars": [
+    [
+     "v",
+     "X"
+    ]
+   ],
+   "expected": "no_such_key_X"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "",
+   "vars": [],
+   "expected": ""
+  },
+  {
+   "lang": "zh-tw",
+   "key": "warn_plain_vless",
+   "vars": [
+    [
+     "name",
+     "N"
+    ]
+   ],
+   "expected": "⚠ 節點 N 使用的是未啟用 TLS 或加密的 VLESS。\n本機與伺服器之間的流量以明文傳輸：路徑上的任何人（電信業者、Wi-Fi、網路供應商）都能讀取，包括存取目標與 UUID，且此協定特徵明顯、容易被辨識與封鎖。僅在連線可信（區域網路／專用網路）時繼續。"
+  },
+  {
+   "lang": "vi",
+   "key": "tab_dashboard",
+   "vars": [],
+   "expected": "Bảng điều khiển"
+  },
+  {
+   "lang": "vi",
+   "key": "update_available",
+   "vars": [
+    [
+     "version",
+     "7.1.7"
+    ],
+    [
+     "current",
+     "7.1.6"
+    ]
+   ],
+   "expected": "Đã có phiên bản mới 7.1.7 (đang dùng: 7.1.6)."
+  },
+  {
+   "lang": "vi",
+   "key": "update_modal_sub",
+   "vars": [
+    [
+     "version",
+     "7.1.7"
+    ],
+    [
+     "code",
+     177
+    ]
+   ],
+   "expected": "Phiên bản 7.1.7 (build 177)"
+  },
+  {
+   "lang": "vi",
+   "key": "sio_confirm_import",
+   "vars": [
+    [
+     "scopes",
+     "DNS, Hosts"
+    ]
+   ],
+   "expected": "Thay thế DNS, Hosts hiện tại bằng dữ liệu đã nhập?"
+  },
+  {
+   "lang": "vi",
+   "key": "exclude_count",
+   "vars": [
+    [
+     "count",
+     3
+    ]
+   ],
+   "expected": "Đã loại trừ 3 ứng dụng"
+  },
+  {
+   "lang": "vi",
+   "key": "toast_export_logs_ok",
+   "vars": [
+    [
+     "path",
+     "/sdcard/x.zip"
+    ]
+   ],
+   "expected": "Đã lưu log vào /sdcard/x.zip"
+  },
+  {
+   "lang": "vi",
+   "key": "apk_dl_progress",
+   "vars": [
+    [
+     "percent",
+     42
+    ]
+   ],
+   "expected": "Đang tải… 42%"
+  },
+  {
+   "lang": "vi",
+   "key": "no_such_key_{v}",
+   "vars": [
+    [
+     "v",
+     "X"
+    ]
+   ],
+   "expected": "no_such_key_X"
+  },
+  {
+   "lang": "vi",
+   "key": "",
+   "vars": [],
+   "expected": ""
+  },
+  {
+   "lang": "vi",
+   "key": "warn_plain_vless",
+   "vars": [
+    [
+     "name",
+     "N"
+    ]
+   ],
+   "expected": "⚠ Node N dùng VLESS không có TLS hay mã hóa.\nLưu lượng giữa thiết bị và server được gửi dạng plaintext: bất kỳ ai trên đường đi (nhà mạng, Wi-Fi, ISP) đều đọc được, kể cả đích truy cập và UUID, và giao thức này rất dễ bị nhận diện, chặn. Chỉ tiếp tục nếu đường truyền đáng tin (mạng LAN / mạng riêng)."
+  },
+  {
+   "lang": "ru",
+   "key": "tab_dashboard",
+   "vars": [],
+   "expected": "Панель управления"
+  },
+  {
+   "lang": "ru",
+   "key": "update_available",
+   "vars": [
+    [
+     "version",
+     "7.1.7"
+    ],
+    [
+     "current",
+     "7.1.6"
+    ]
+   ],
+   "expected": "Доступна новая версия 7.1.7 (установлена: 7.1.6)."
+  },
+  {
+   "lang": "ru",
+   "key": "update_modal_sub",
+   "vars": [
+    [
+     "version",
+     "7.1.7"
+    ],
+    [
+     "code",
+     177
+    ]
+   ],
+   "expected": "Версия 7.1.7 (build 177)"
+  },
+  {
+   "lang": "ru",
+   "key": "sio_confirm_import",
+   "vars": [
+    [
+     "scopes",
+     "DNS, Hosts"
+    ]
+   ],
+   "expected": "Заменить текущие DNS, Hosts импортированными данными?"
+  },
+  {
+   "lang": "ru",
+   "key": "exclude_count",
+   "vars": [
+    [
+     "count",
+     3
+    ]
+   ],
+   "expected": "Исключено 3"
+  },
+  {
+   "lang": "ru",
+   "key": "toast_export_logs_ok",
+   "vars": [
+    [
+     "path",
+     "/sdcard/x.zip"
+    ]
+   ],
+   "expected": "Журналы сохранены: /sdcard/x.zip"
+  },
+  {
+   "lang": "ru",
+   "key": "apk_dl_progress",
+   "vars": [
+    [
+     "percent",
+     42
+    ]
+   ],
+   "expected": "Загрузка… 42%"
+  },
+  {
+   "lang": "ru",
+   "key": "no_such_key_{v}",
+   "vars": [
+    [
+     "v",
+     "X"
+    ]
+   ],
+   "expected": "no_such_key_X"
+  },
+  {
+   "lang": "ru",
+   "key": "",
+   "vars": [],
+   "expected": ""
+  },
+  {
+   "lang": "ru",
+   "key": "warn_plain_vless",
+   "vars": [
+    [
+     "name",
+     "N"
+    ]
+   ],
+   "expected": "⚠ Узел N использует VLESS без TLS или шифрования.\nТрафик между этим устройством и сервером передаётся в открытом виде: любой на пути (провайдер, Wi-Fi, оператор) может его прочитать, включая назначения и UUID, а протокол легко распознать и заблокировать. Продолжайте только если канал доверенный (LAN / частная сеть)."
+  },
+  {
+   "lang": "en",
+   "key": "update_failed",
+   "vars": [
+    [
+     "error",
+     "cost $$5 $& $1 $<x> $"
+    ]
+   ],
+   "expected": "Could not check for updates: cost $5 {error} $1 $<x> $"
+  },
+  {
+   "lang": "en",
+   "key": "update_failed",
+   "vars": [
+    [
+     "error",
+     "A$`|$'"
+    ]
+   ],
+   "expected": "Could not check for updates: ACould not check for updates: |"
+  },
+  {
+   "lang": "en",
+   "key": "update_failed",
+   "vars": [
+    [
+     "error",
+     "{error}"
+    ]
+   ],
+   "expected": "Could not check for updates: {error}"
+  },
+  {
+   "lang": "en",
+   "key": "update_failed",
+   "vars": [
+    [
+     "error",
+     "second"
+    ]
+   ],
+   "expected": "Could not check for updates: second"
+  },
+  {
+   "lang": "en",
+   "key": "warn_plain_vless",
+   "vars": [
+    [
+     "name",
+     "a'b\"c"
+    ]
+   ],
+   "expected": "⚠ Node a'b\"c uses VLESS without TLS or encryption.\nTraffic between this device and the server is sent in plaintext: anyone on the path (ISP, Wi-Fi, carrier) can read it, including destinations and the UUID, and the protocol is easy to fingerprint and block. Only continue if the link is trusted (LAN / private network)."
+  },
+  {
+   "lang": "en",
+   "key": "exclude_count",
+   "vars": [
+    [
+     "count",
+     0
+    ]
+   ],
+   "expected": "0 excluded"
+  },
+  {
+   "lang": "en",
+   "key": "exclude_count",
+   "vars": [
+    [
+     "count",
+     "3"
+    ]
+   ],
+   "expected": "3 excluded"
+  },
+  {
+   "lang": "en",
+   "key": "exclude_count",
+   "vars": [
+    [
+     "count",
+     null
+    ]
+   ],
+   "expected": "null excluded"
+  },
+  {
+   "lang": "en",
+   "key": "exclude_count",
+   "vars": [
+    [
+     "count",
+     true
+    ]
+   ],
+   "expected": "true excluded"
+  },
+  {
+   "lang": "en",
+   "key": "exclude_count",
+   "vars": [
+    [
+     "zzz",
+     "x"
+    ]
+   ],
+   "expected": "{count} excluded"
+  },
+  {
+   "lang": "en",
+   "key": "toast_export_logs_ok",
+   "vars": [
+    [
+     "path",
+     "a\nb\tc"
+    ]
+   ],
+   "expected": "Logs saved to a\nb\tc"
+  },
+  {
+   "lang": "en",
+   "key": "confirm_ok",
+   "vars": [],
+   "expected": "OK"
+  },
+  {
+   "lang": "zh",
+   "key": "confirm_ok",
+   "vars": [],
+   "expected": "确定"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "confirm_ok",
+   "vars": [],
+   "expected": "確定"
+  },
+  {
+   "lang": "vi",
+   "key": "confirm_ok",
+   "vars": [],
+   "expected": "Đồng ý"
+  },
+  {
+   "lang": "ru",
+   "key": "confirm_ok",
+   "vars": [],
+   "expected": "ОК"
+  },
+  {
+   "lang": "en",
+   "key": "tab_about",
+   "vars": [],
+   "expected": "About"
+  },
+  {
+   "lang": "zh",
+   "key": "tab_about",
+   "vars": [],
+   "expected": "关于"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "tab_about",
+   "vars": [],
+   "expected": "關於"
+  },
+  {
+   "lang": "vi",
+   "key": "tab_about",
+   "vars": [],
+   "expected": "Giới thiệu"
+  },
+  {
+   "lang": "ru",
+   "key": "tab_about",
+   "vars": [],
+   "expected": "О программе"
+  },
+  {
+   "lang": "en",
+   "key": "about_tagline",
+   "vars": [],
+   "expected": "System-wide proxy for rooted Android, powered by Xray-core."
+  },
+  {
+   "lang": "zh",
+   "key": "about_tagline",
+   "vars": [],
+   "expected": "面向已 root Android 的系统级代理，基于 Xray-core。"
+  },
+  {
+   "lang": "zh-tw",
+   "key": "about_tagline",
+   "vars": [],
+   "expected": "面向已 root Android 的系統級代理，基於 Xray-core。"
+  },
+  {
+   "lang": "vi",
+   "key": "about_tagline",
+   "vars": [],
+   "expected": "Proxy toàn hệ thống cho Android đã root, chạy trên nhân Xray-core."
+  },
+  {
+   "lang": "ru",
+   "key": "about_tagline",
+   "vars": [],
+   "expected": "Системный прокси для root-устройств Android на базе Xray-core."
+  }
+ ],
+ "detect": [
+  {
+   "list": [
+    "vi-VN",
+    "en-US"
+   ],
+   "detected": "vi",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "vi"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "system",
+     "resolved": "vi"
+    }
+   ],
+   "resolved": "vi",
+   "explicit": null
+  },
+  {
+   "list": [
+    "de-DE",
+    "ru-RU",
+    "en"
+   ],
+   "detected": "ru",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "ru"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "ru"
+    },
+    {
+     "explicit": "",
+     "resolved": "ru"
+    },
+    {
+     "explicit": "system",
+     "resolved": "ru"
+    }
+   ],
+   "resolved": "ru",
+   "explicit": null
+  },
+  {
+   "list": [
+    "zh-TW",
+    "en"
+   ],
+   "detected": "zh-tw",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "system",
+     "resolved": "zh-tw"
+    }
+   ],
+   "resolved": "zh-tw",
+   "explicit": null
+  },
+  {
+   "list": [
+    "zh_HK"
+   ],
+   "detected": "zh-tw",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "system",
+     "resolved": "zh-tw"
+    }
+   ],
+   "resolved": "zh-tw",
+   "explicit": null
+  },
+  {
+   "list": [
+    "zh-MO"
+   ],
+   "detected": "zh-tw",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "system",
+     "resolved": "zh-tw"
+    }
+   ],
+   "resolved": "zh-tw",
+   "explicit": null
+  },
+  {
+   "list": [
+    "zh-Hant-CN"
+   ],
+   "detected": "zh-tw",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "system",
+     "resolved": "zh-tw"
+    }
+   ],
+   "resolved": "zh-tw",
+   "explicit": null
+  },
+  {
+   "list": [
+    "zh-CN",
+    "zh-TW"
+   ],
+   "detected": "zh",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "zh"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "zh"
+    },
+    {
+     "explicit": "",
+     "resolved": "zh"
+    },
+    {
+     "explicit": "system",
+     "resolved": "zh"
+    }
+   ],
+   "resolved": "zh",
+   "explicit": null
+  },
+  {
+   "list": [
+    "zh-SG"
+   ],
+   "detected": "zh",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "zh"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "zh"
+    },
+    {
+     "explicit": "",
+     "resolved": "zh"
+    },
+    {
+     "explicit": "system",
+     "resolved": "zh"
+    }
+   ],
+   "resolved": "zh",
+   "explicit": null
+  },
+  {
+   "list": [
+    "zh"
+   ],
+   "detected": "zh",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "zh"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "zh"
+    },
+    {
+     "explicit": "",
+     "resolved": "zh"
+    },
+    {
+     "explicit": "system",
+     "resolved": "zh"
+    }
+   ],
+   "resolved": "zh",
+   "explicit": null
+  },
+  {
+   "list": [
+    "zh-Hans-TW"
+   ],
+   "detected": "zh-tw",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "system",
+     "resolved": "zh-tw"
+    }
+   ],
+   "resolved": "zh-tw",
+   "explicit": null
+  },
+  {
+   "list": [
+    "zh-Hans-CN"
+   ],
+   "detected": "zh",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "zh"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "zh"
+    },
+    {
+     "explicit": "",
+     "resolved": "zh"
+    },
+    {
+     "explicit": "system",
+     "resolved": "zh"
+    }
+   ],
+   "resolved": "zh",
+   "explicit": null
+  },
+  {
+   "list": [
+    "ja-JP",
+    ""
+   ],
+   "detected": "en",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "en"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "en"
+    },
+    {
+     "explicit": "",
+     "resolved": "en"
+    },
+    {
+     "explicit": "system",
+     "resolved": "en"
+    }
+   ],
+   "resolved": "en",
+   "explicit": null
+  },
+  {
+   "list": [],
+   "detected": "en",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "en"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "en"
+    },
+    {
+     "explicit": "",
+     "resolved": "en"
+    },
+    {
+     "explicit": "system",
+     "resolved": "en"
+    }
+   ],
+   "resolved": "en",
+   "explicit": null
+  },
+  {
+   "list": [
+    "EN-us"
+   ],
+   "detected": "en",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "en"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "en"
+    },
+    {
+     "explicit": "",
+     "resolved": "en"
+    },
+    {
+     "explicit": "system",
+     "resolved": "en"
+    }
+   ],
+   "resolved": "en",
+   "explicit": null
+  },
+  {
+   "list": [
+    "ru"
+   ],
+   "detected": "ru",
+   "resolvers": [
+    {
+     "explicit": null,
+     "resolved": "ru"
+    },
+    {
+     "explicit": "vi",
+     "resolved": "vi"
+    },
+    {
+     "explicit": "zh-tw",
+     "resolved": "zh-tw"
+    },
+    {
+     "explicit": "de",
+     "resolved": "ru"
+    },
+    {
+     "explicit": "",
+     "resolved": "ru"
+    },
+    {
+     "explicit": "system",
+     "resolved": "ru"
+    }
+   ],
+   "resolved": "ru",
+   "explicit": null
+  }
+ ]
+}

@@ -1,0 +1,128 @@
+// Smoke test for the built WASM package: loads crates/mv2r-webui/pkg in Node
+// and compares the exported WASM functions with the reference JS (theme.js,
+// i18n.js) evaluated in a vm. Run after `cargo xtask webui`:
+//
+//   node rust/tools/webui-wasm-smoke.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, '..', '..');
+const webroot = path.join(repo, 'app', 'src', 'main', 'assets', 'webroot');
+const pkg = path.join(repo, 'rust', 'crates', 'mv2r-webui', 'pkg');
+const jsPath = path.join(pkg, 'mv2r-webui.js');
+const wasmPath = path.join(pkg, 'mv2r-webui_bg.wasm');
+if (!fs.existsSync(jsPath) || !fs.existsSync(wasmPath)) {
+  throw new Error('pkg not built: run `cargo xtask webui` first');
+}
+
+const wasm = await import(pathToFileURL(jsPath).href);
+await wasm.default({ module_or_path: fs.readFileSync(wasmPath) });
+
+function assertEq(actual, expected, what) {
+  const a = JSON.stringify(actual), e = JSON.stringify(expected);
+  if (a !== e) throw new Error(`${what}: got ${a}, want ${e}`);
+}
+function assert(cond, what) { if (!cond) throw new Error(what); }
+
+// ---- theme.js oracle in a vm
+const style = { setProperty() {}, removeProperty() {} };
+const ctx = {
+  console, JSON, Math, RegExp, Object, Array, String, Number, Boolean, Error, TypeError, RangeError,
+  parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent,
+  document: {
+    documentElement: { style, classList: { toggle() {} }, setAttribute() {} },
+    addEventListener() {}, hidden: false, getElementById() { return null; },
+    querySelector() { return null; }, querySelectorAll() { return []; }, createElement() { return {}; }, body: {},
+  },
+  matchMedia: () => ({ matches: false, addEventListener() {} }),
+  addEventListener() {},
+};
+ctx.window = ctx; ctx.globalThis = ctx; ctx.self = ctx;
+const store = {};
+ctx.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(webroot, 'theme.js'), 'utf8'), ctx);
+const T = ctx.MVTheme;
+
+// ---- MVTheme pure exports
+assertEq(wasm.MVTheme.lch(40, 0, 0), T.lch(40, 0, 0), 'lch neutral');
+for (const [l, c, h] of [[80, 5, 140], [80, 90, 140], [50, 48, 300], [70, 120, 30], [25, 30, 200], [100, 10, 10], [0, 10, 10]]) {
+  assertEq(wasm.MVTheme.lch(l, c, h), T.lch(l, c, h), `lch(${l},${c},${h})`);
+}
+for (const rgb of [[0, 110, 28], [-5, 300, 15.4], [15.5, 16, 255], [127.5, 127.49999999999999, -0.4], [NaN, NaN, NaN]]) {
+  assertEq(wasm.MVTheme.rgbToHex(rgb), T.rgbToHex(rgb), `rgbToHex(${rgb})`);
+}
+assertEq(wasm.MVTheme.hexToRgb('#006E1C'), T.hexToRgb('#006E1C'), 'hexToRgb');
+const l1 = wasm.MVTheme.hexToLch('#6750A4'), l2 = T.hexToLch('#6750A4');
+for (const k of ['L', 'C', 'h']) assert(Math.abs(l1[k] - l2[k]) < 1e-9, `hexToLch ${k}`);
+for (const seed of ['#006E1C', '#6750A4', '#808080', '#607D8B']) {
+  const wp = wasm.MVTheme.paletteFromSeed(seed), jp = T.paletteFromSeed(seed);
+  for (const fn of ['a1', 'a2', 'a3', 'n1', 'n2']) {
+    for (const t of [0, 6, 10, 20, 40, 50, 70, 80, 90, 98, 100]) {
+      assertEq(wp[fn](t), jp[fn](t), `palette ${seed}.${fn}(${t})`);
+    }
+  }
+  for (const dark of [false, true]) {
+    assertEq(JSON.stringify(wasm.MVTheme.buildScheme(wp, dark)), JSON.stringify(T.buildScheme(jp, dark)), `scheme ${seed} dark=${dark}`);
+  }
+}
+const sys = { a1: { 0: '#FFFFFF', 100: '#808080', 500: '#800000', 1000: '#000000' }, n1: { 0: '#FFFFFF', 1000: '#000000' } };
+const wsp = wasm.MVTheme.paletteFromSystem(sys), jsp = T.paletteFromSystem(sys);
+for (const fn of ['a1', 'a2', 'a3', 'n1', 'n2']) for (const t of [0, 5, 70, 90, 100]) assertEq(wsp[fn](t), jsp[fn](t), `sys.${fn}(${t})`);
+assert(!wasm.MVTheme.paletteFromSystem(null), 'paletteFromSystem(null) is falsy');
+assertEq(JSON.stringify(wasm.MVTheme.get()), JSON.stringify(T.get()), 'MVTheme.get() default prefs');
+
+// ---- i18n
+const i18nCtx = {};
+vm.createContext(i18nCtx);
+vm.runInContext(fs.readFileSync(path.join(webroot, 'i18n.js'), 'utf8') + ';this.i18n = i18n;', i18nCtx);
+const table = i18nCtx.i18n;
+assertEq(wasm.t('tab_dashboard'), table.en.tab_dashboard, 't en');
+wasm.setCurrentLang('vi');
+assertEq(wasm.t('tab_dashboard'), table.vi.tab_dashboard, 't vi');
+assertEq(wasm.t('update_available', { version: '7.1.7', current: '7.1.6' }), table.vi.update_available.replace('{version}', '7.1.7').replace('{current}', '7.1.6'), 't interpolate');
+assertEq(wasm.getCurrentLang(), 'vi', 'getCurrentLang');
+wasm.setCurrentLang('en');
+assertEq(wasm.t('update_failed', { error: 'cost $$5 $& $1 $' }), 'Could not check for updates: cost $5 {error} $1 $', 't replacement-pattern quirks');
+assertEq(wasm.t('no_such_key_{v}', { v: 'X' }), 'no_such_key_X', 't missing key + interpolation');
+wasm.resetCurrentLang();
+assertEq(wasm.getCurrentLang(), 'en', 'resetCurrentLang');
+// detectSystemLanguage: override Node's read-only navigator for the check.
+const navDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+Object.defineProperty(globalThis, 'navigator', { value: { languages: ['zh-HK', 'en-US'] }, configurable: true, writable: true });
+assertEq(wasm.detectSystemLanguage(), 'zh-tw', 'detectSystemLanguage zh-HK');
+assertEq(wasm.resolveLanguage('vi'), 'vi', 'resolveLanguage explicit');
+assertEq(wasm.resolveLanguage('de'), 'zh-tw', 'resolveLanguage unsupported explicit');
+if (navDesc) Object.defineProperty(globalThis, 'navigator', navDesc); else delete globalThis.navigator;
+
+// ---- exported globals that only touch the DOM when present: calling them
+// without a document must be a harmless no-op (the loader calls them later in
+// a real WebView).
+wasm.mvApkInstall('{"state":"verifying"}');
+wasm.mvApkInstall('not json');
+wasm.exportLogs();
+wasm.sioToggleAll(false);
+wasm.closeSettingsIoModal();
+wasm.openSettingsImport();
+assert(typeof wasm.webuiInit === 'function' && typeof wasm.onUpdateInfo === 'function', 'bootstrap exports present');
+
+// helper.js exports still present alongside the new ones.
+assertEq(wasm.isPlainVlessUri('vless://u@h:80'), true, 'helper.js isPlainVlessUri');
+assertEq(wasm.setSocksTestEndpoint('127.0.0.1:1080'), true, 'helper.js setSocksTestEndpoint');
+assertEq(wasm.setSocksTestEndpoint('bad'), false, 'helper.js setSocksTestEndpoint invalid');
+// helper.js object/array results must be plain JS objects/arrays, not JS Maps.
+const dataLine = wasm.parseStandardHostsDataLine('1.2.3.4 a.com b.com');
+assertEq(Array.isArray(dataLine.hostnames), true, 'parseStandardHostsDataLine returns plain object');
+assertEq(dataLine.hostnames, ['a.com', 'b.com'], 'parseStandardHostsDataLine values');
+const custom = wasm.parseCustomHosts('1.2.3.4 a.com\n!blocked.com');
+assertEq(custom.hosts, { 'a.com': ['1.2.3.4'], 'blocked.com': null }, 'parseCustomHosts returns plain hosts object');
+const merged = wasm.mergeDnsHosts({ a: '1.2.3.4' }, { b: '5.6.7.8' });
+assertEq(merged, { a: ['1.2.3.4'], b: ['5.6.7.8'] }, 'mergeDnsHosts returns plain object');
+const parsedVless = wasm.convert_uri_to_xray_json('vless://11111111-2222-3333-4444-555555555555@example.com:80?type=tcp#x', { mtu: 1400, loglevel: 'debug' }, false);
+assert(JSON.parse(parsedVless).log.loglevel === 'debug', 'convert_uri_to_xray_json reads plain settings object');
+
+console.log('webui-wasm-smoke: OK');
+

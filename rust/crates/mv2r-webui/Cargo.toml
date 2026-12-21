@@ -15,6 +15,7 @@ crate-type = ["cdylib", "rlib"]
 mv2r-core = { path = "../mv2r-core" }
 serde_json.workspace = true
 base64.workspace = true
+regex.workspace = true
 wasm-bindgen = "0.2"
 
 [dependencies.js-sys]
@@ -22,3 +23,37 @@ version = "0.3"
 
 [dependencies.serde-wasm-bindgen]
 version = "0.6"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies.web-sys]
+version = "0.3"
+features = [
+    "Blob",
+    "CanvasRenderingContext2d",
+    "CssStyleDeclaration",
+    "Document",
+    "DomTokenList",
+    "Element",
+    "Event",
+    "EventTarget",
+    "File",
+    "FileReader",
+    "History",
+    "HtmlButtonElement",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "HtmlImageElement",
+    "HtmlInputElement",
+    "HtmlOptionElement",
+    "HtmlSelectElement",
+    "HtmlTextAreaElement",
+    "ImageData",
+    "MediaQueryList",
+    "MutationObserver",
+    "MutationObserverInit",
+    "MutationRecord",
+    "Node",
+    "NodeList",
+    "Storage",
+    "Url",
+    "Window",
+]

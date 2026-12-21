@@ -1,0 +1,336 @@
+{
+ "markdown": [
+  {
+   "input": "",
+   "expected": ""
+  },
+  {
+   "input": "plain text",
+   "expected": "<p>plain text</p>"
+  },
+  {
+   "input": "# Title\n\nHello **world**.\nline two",
+   "expected": "<h2>Title</h2><p>Hello <strong>world</strong>. line two</p>"
+  },
+  {
+   "input": "### H3\n#### H4\n##### H5\n###### H6\n####### H7",
+   "expected": "<h4>H3</h4><h4>H4</h4><h4>H5</h4><h4>H6</h4><p>####### H7</p>"
+  },
+  {
+   "input": "- one\n- two\n  * nested\n1. first\n2. second\n- back",
+   "expected": "<ul><li>one</li><li>two</li><li>nested</li></ul><ol><li>first</li><li>second</li></ol><ul><li>back</li></ul>"
+  },
+  {
+   "input": "para\n- item\npara2\n\n1. a\n\n  2. b\nend",
+   "expected": "<p>para</p><ul><li>item</li></ul><p>para2</p><ol><li>a</li></ol><ol><li>b</li></ol><p>end</p>"
+  },
+  {
+   "input": "line\r\nwith crlf\r\n\r\n- item\r\n",
+   "expected": "<p>line with crlf</p><ul><li>item</li></ul>"
+  },
+  {
+   "input": "#NoSpace\n#\tTab\n#   \n# trail  ",
+   "expected": "<p>#NoSpace</p><h2>Tab</h2><h2></h2><h2>trail  </h2>"
+  },
+  {
+   "input": "1.x\n- \n+ y",
+   "expected": "<p>1.x</p><ul><li></li><li>y</li></ul>"
+  },
+  {
+   "input": "## **Bold** `code` [link](https://x) ![img](https://x/i.png)",
+   "expected": "<h3><strong>Bold</strong> <code>code</code> link img</h3>"
+  },
+  {
+   "input": "<script>alert(\"x\")</script> & <b>raw</b>",
+   "expected": "<p>&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &lt;b&gt;raw&lt;/b&gt;</p>"
+  },
+  {
+   "input": "> quote? not special\n---\n3.14 is not a list",
+   "expected": "<p>&gt; quote? not special --- 3.14 is not a list</p>"
+  },
+  {
+   "input": "10. ten\n11. eleven\n- bullet\nno space\n*em*",
+   "expected": "<ol><li>ten</li><li>eleven</li></ol><ul><li>bullet</li></ul><p>no space *em*</p>"
+  },
+  {
+   "input": "`` empty code``\n`a` `b`\n**x**__y__**z**",
+   "expected": "<p>`<code> empty code</code><code> </code>a<code> </code>b` <strong>x</strong><strong>y</strong><strong>z</strong></p>"
+  },
+  {
+   "input": "![alt](http://a/b(c))\n[a [b]](u)\n**[l](u)**",
+   "expected": "<p>alt) [a [b]](u) <strong>l</strong></p>"
+  },
+  {
+   "input": "  indented\n\t- tab bullet\n\t\t1. tab ordered",
+   "expected": "<p>indented</p><ul><li>tab bullet</li></ul><ol><li>tab ordered</li></ol>"
+  },
+  {
+   "input": "a\rb\n---\r\n- c",
+   "expected": "<p>ab ---</p><ul><li>c</li></ul>"
+  },
+  {
+   "input": "|table|row|\n|--|--|",
+   "expected": "<p>|table|row| |--|--|</p>"
+  },
+  {
+   "input": "https://example.com/__init__/a_b_c",
+   "expected": "<p>https://example.com/<strong>init</strong>/a_b_c</p>"
+  }
+ ],
+ "inline": [
+  {
+   "input": "`code`",
+   "expected": "<code>code</code>"
+  },
+  {
+   "input": "`a < b` and **bold** or __bold2__",
+   "expected": "<code>a &lt; b</code> and <strong>bold</strong> or <strong>bold2</strong>"
+  },
+  {
+   "input": "see [docs](https://x.y) and ![img](https://x/i.png)",
+   "expected": "see docs and img"
+  },
+  {
+   "input": "<script>alert(1)</script>",
+   "expected": "&lt;script&gt;alert(1)&lt;/script&gt;"
+  },
+  {
+   "input": "**[link](https://x)**",
+   "expected": "<strong>link</strong>"
+  },
+  {
+   "input": "`**x**`",
+   "expected": "<code><strong>x</strong></code>"
+  },
+  {
+   "input": "**a*",
+   "expected": "**a*"
+  },
+  {
+   "input": "``",
+   "expected": "``"
+  },
+  {
+   "input": "[a](b",
+   "expected": "[a](b"
+  },
+  {
+   "input": "**$& $1**",
+   "expected": "<strong>$&amp; $1</strong>"
+  },
+  {
+   "input": "`` empty``",
+   "expected": "`<code> empty</code>`"
+  },
+  {
+   "input": "`a``b`",
+   "expected": "<code>a</code><code>b</code>"
+  },
+  {
+   "input": "__a_b__",
+   "expected": "__a_b__"
+  },
+  {
+   "input": "***triple***",
+   "expected": "*<strong>triple</strong>*"
+  },
+  {
+   "input": "**a** **b**",
+   "expected": "<strong>a</strong> <strong>b</strong>"
+  },
+  {
+   "input": "x__y__z",
+   "expected": "x<strong>y</strong>z"
+  },
+  {
+   "input": "[a](b)(c)",
+   "expected": "a(c)"
+  },
+  {
+   "input": "![]()",
+   "expected": ""
+  },
+  {
+   "input": "a & b < c > d \" e",
+   "expected": "a &amp; b &lt; c &gt; d &quot; e"
+  },
+  {
+   "input": "'single'",
+   "expected": "'single'"
+  },
+  {
+   "input": "`unclosed",
+   "expected": "`unclosed"
+  },
+  {
+   "input": "**unclosed",
+   "expected": "**unclosed"
+  },
+  {
+   "input": "a**b**c",
+   "expected": "a<strong>b</strong>c"
+  },
+  {
+   "input": " esc &amp; ",
+   "expected": " esc &amp;amp; "
+  }
+ ],
+ "esc": [
+  {
+   "input": "",
+   "expected": ""
+  },
+  {
+   "input": "plain",
+   "expected": "plain"
+  },
+  {
+   "input": "a&b<c>d\"e",
+   "expected": "a&amp;b&lt;c&gt;d&quot;e"
+  },
+  {
+   "input": "'",
+   "expected": "'"
+  },
+  {
+   "input": "&lt;",
+   "expected": "&amp;lt;"
+  },
+  {
+   "input": "&",
+   "expected": "&amp;"
+  },
+  {
+   "input": "<",
+   "expected": "&lt;"
+  },
+  {
+   "input": ">",
+   "expected": "&gt;"
+  },
+  {
+   "input": "\"",
+   "expected": "&quot;"
+  },
+  {
+   "input": "a&amp;b",
+   "expected": "a&amp;amp;b"
+  }
+ ],
+ "safeUrl": [
+  {
+   "input": "https://example.com/a.apk",
+   "expected": "https://example.com/a.apk"
+  },
+  {
+   "input": "HTTPS://EXAMPLE.COM/x",
+   "expected": "HTTPS://EXAMPLE.COM/x"
+  },
+  {
+   "input": "http://example.com",
+   "expected": ""
+  },
+  {
+   "input": "https://",
+   "expected": ""
+  },
+  {
+   "input": "https://a b",
+   "expected": ""
+  },
+  {
+   "input": "https://a'b",
+   "expected": ""
+  },
+  {
+   "input": "https://a\"b",
+   "expected": ""
+  },
+  {
+   "input": " https://a",
+   "expected": ""
+  },
+  {
+   "input": "https://a\nb",
+   "expected": ""
+  },
+  {
+   "input": "https://a\tb",
+   "expected": ""
+  },
+  {
+   "input": "javascript:alert(1)",
+   "expected": ""
+  },
+  {
+   "input": "",
+   "expected": ""
+  },
+  {
+   "input": "https://example.com/path?x=1&y=2#frag",
+   "expected": "https://example.com/path?x=1&y=2#frag"
+  },
+  {
+   "input": "https://例子.测试/路径",
+   "expected": "https://例子.测试/路径"
+  },
+  {
+   "input": "https://a b",
+   "expected": ""
+  },
+  {
+   "input": "https://a b",
+   "expected": ""
+  },
+  {
+   "input": "ftp://x",
+   "expected": ""
+  }
+ ],
+ "tok": [
+  {
+   "input": {
+    "versionCode": 176,
+    "version": "7.1.7"
+   },
+   "expected": "176:7.1.7"
+  },
+  {
+   "input": {
+    "versionCode": 176
+   },
+   "expected": "176:undefined"
+  },
+  {
+   "input": {
+    "version": "x"
+   },
+   "expected": "undefined:x"
+  },
+  {
+   "input": {
+    "versionCode": null,
+    "version": false
+   },
+   "expected": "null:false"
+  },
+  {
+   "input": {
+    "versionCode": 1.5,
+    "version": true
+   },
+   "expected": "1.5:true"
+  },
+  {
+   "input": {
+    "versionCode": "176",
+    "version": "a:b"
+   },
+   "expected": "176:a:b"
+  },
+  {
+   "input": {},
+   "expected": "undefined:undefined"
+  }
+ ]
+}

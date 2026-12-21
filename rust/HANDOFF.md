@@ -85,10 +85,21 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `--compressed`, curl exit codes. Covers subupdate direct+SOCKS argv exactly. 299 helper
   tests pass, clippy + aarch64-linux-android check clean. Also fixed a sysdns detach
   deadlock. Caveat: RustCrypto TLS provider not formally audited.
-- In flight at 2026-12-21 02:15: WebUI DOM modules → WASM + `cargo xtask webui`
-  (mv2r-webui / xtask; files in progress). Verify, gate, document, push when it reports.
-- Next after that: ExternalSession/KsuBridge/VpnService pure cores, generated Android shim
-  + APK build, main.js port, bpf2socks eBPF rewrite (fork ready).
+- **WebUI batch 1 + WASM pipeline: done 2026-12-21 02:40.** `wasm-bindgen` 0.2.130 CLI
+  installed in `~/.cargo/bin`; `rust/xtask` (`cargo run -p xtask -- webui`) builds
+  `mv2r-webui` to `pkg/mv2r-webui.js` + `pkg/mv2r-webui_bg.wasm` (loader demo in
+  `mv2r-webui/demo/loader.js`, smoke test `rust/tools/webui-wasm-smoke.mjs`). Ported to Rust:
+  `i18n` (`t`, detection/resolution, `data/i18n.json` via `dump-i18n.mjs`), `updatecheck`,
+  `exportlogs`, `settingsio`, `theme`, `appsettings` helpers, `backnav`, `native_shim`,
+  `paths`; `to_js` fixed to return plain JS objects. 49 unit + 14 Node-oracle tests pass.
+  Remaining JS: `main.js`, `external.js`, `excludeapps.js`, `geoassets.js`, `helper.js` DOM
+  glue, remote shims, `index.html` wiring (transitional bridges to JS globals documented in
+  `mv2r-webui/README.md`).
+- Workspace gate at 2026-12-21 02:45: clippy clean, **686 tests pass**, wasm32 +
+  aarch64-linux-android checks clean.
+- Next: `main.js`/remaining DOM port + index.html cut-over, ExternalSession/KsuBridge/
+  VpnService pure cores + generated Android shim + APK build (`xtask android`), bpf2socks
+  eBPF rewrite (fork ready).
 
 ## Tools available on this machine
 
