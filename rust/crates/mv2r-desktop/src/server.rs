@@ -1182,17 +1182,13 @@ async fn handle_http_fetch(req: Request) -> Response {
 // ---------------------------------------------------------------------------
 // Static files and index injection
 
-/// Inject the remote shim and override scripts into index.html exactly like
-/// `serveIndex`.
-pub fn inject_index_html(mut s: String) -> String {
-    if let Some(i) = s.find("<script") {
-        s.insert_str(i, "<script src=\"remote-shim.js\"></script>\n    ");
-    }
-    s.replacen(
-        "<script src=\"main.js\"></script>",
-        "<script src=\"main.js\"></script>\n    <script src=\"remote-override.js\"></script>",
-        1,
-    )
+/// Historically injected the remote shim/override scripts into index.html.
+/// After the WebUI WASM cut-over the bundle's `webuiInit()` installs both
+/// (`remote_shim::install` / `remote_override::init`), so the page is served
+/// unchanged; the function stays as the single place `serve_index` passes
+/// through.
+pub fn inject_index_html(s: String) -> String {
+    s
 }
 
 fn serve_index(state: &Arc<AppState>) -> Response {
@@ -1495,18 +1491,11 @@ mod tests {
 
     #[test]
     fn index_injection_matches_serve_index() {
-        let html = "<html>\n<script src=\"theme.js\"></script>\n<script src=\"main.js\"></script>\n<script src=\"main.js\"></script>\n</html>";
-        let out = inject_index_html(html.to_string());
-        assert_eq!(
-            out,
-            "<html>\n<script src=\"remote-shim.js\"></script>\n    <script src=\"theme.js\"></script>\n<script src=\"main.js\"></script>\n    <script src=\"remote-override.js\"></script>\n<script src=\"main.js\"></script>\n</html>"
-        );
+        // After the WASM cut-over the page is served unchanged: the bundle's
+        // webuiInit installs the remote shim and override itself.
+        let html = "<html>\n<script type=\"module\" src=\"loader.js\"></script>\n</html>";
+        assert_eq!(inject_index_html(html.to_string()), html);
         assert_eq!(inject_index_html("no scripts".into()), "no scripts");
-        let once = inject_index_html("<script src=\"main.js\"></script>".into());
-        assert_eq!(
-            once,
-            "<script src=\"remote-shim.js\"></script>\n    <script src=\"main.js\"></script>\n    <script src=\"remote-override.js\"></script>"
-        );
     }
 
     #[test]

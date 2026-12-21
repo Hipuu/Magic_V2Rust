@@ -91,7 +91,10 @@ async fn guard_token_query_sets_cookie_and_redirects() {
 #[tokio::test]
 async fn guard_requires_mv_cookie_and_matching_value() {
     let env = TestEnv::new();
-    write_index(&env, "<html><script src=\"main.js\"></script></html>");
+    write_index(
+        &env,
+        "<html><script type=\"module\" src=\"loader.js\"></script></html>",
+    );
     let router = env.guarded_router(HOST);
 
     let req = guarded_request("GET", "/index.html", HOST, &[], None::<Body>);
@@ -113,10 +116,10 @@ async fn guard_requires_mv_cookie_and_matching_value() {
     let req = guarded_request("GET", "/", HOST, &[("cookie", &cookie)], None::<Body>);
     let r = send(&router, req).await;
     assert_eq!(r.status, 200);
-    assert!(r.text.contains("<script src=\"remote-shim.js\"></script>"));
-    assert!(r
-        .text
-        .contains("<script src=\"remote-override.js\"></script>"));
+    // After the WASM cut-over the page is served as-is; the bundle's webuiInit
+    // installs the remote shim/override itself.
+    assert!(r.text.contains("src=\"loader.js\""), "{}", r.text);
+    assert!(!r.text.contains("remote-shim.js"));
 }
 
 #[tokio::test]

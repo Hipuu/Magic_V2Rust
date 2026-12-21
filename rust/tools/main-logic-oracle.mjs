@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');
 const ref = path.join(repo, 'rust', 'references', 'webroot');
-const webroot = path.join(repo, 'app', 'src', 'main', 'assets', 'webroot');
+const webroot = path.join(repo, 'rust', 'references', 'webroot');
 const outDir = path.join(repo, 'rust', 'crates', 'mv2r-core', 'tests', 'fixtures');
 fs.mkdirSync(outDir, { recursive: true });
 

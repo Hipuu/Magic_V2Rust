@@ -152,6 +152,32 @@ fn cmd_webui(args: &[String]) -> Result<(), String> {
             .map_err(|e| format!("missing wasm-bindgen output {}: {e}", path.display()))?;
         println!("xtask: {} ({} bytes)", path.display(), meta.len());
     }
+
+    // 3. Stage the bundle into the shipped webroot (`webroot/loader.js` imports
+    //    `./pkg/mv2r-webui.js`). The folder is generated and gitignored.
+    let repo = root
+        .parent()
+        .ok_or_else(|| format!("workspace root {} has no parent", root.display()))?;
+    let stage_dir = repo
+        .join("app")
+        .join("src")
+        .join("main")
+        .join("assets")
+        .join("webroot")
+        .join("pkg");
+    if stage_dir.exists() {
+        fs::remove_dir_all(&stage_dir)
+            .map_err(|e| format!("cannot clear {}: {e}", stage_dir.display()))?;
+    }
+    fs::create_dir_all(&stage_dir)
+        .map_err(|e| format!("cannot create {}: {e}", stage_dir.display()))?;
+    for name in ["mv2r-webui.js", "mv2r-webui_bg.wasm"] {
+        let src = pkg_dir.join(name);
+        let dst = stage_dir.join(name);
+        fs::copy(&src, &dst)
+            .map_err(|e| format!("cannot copy {} -> {}: {e}", src.display(), dst.display()))?;
+    }
+    println!("xtask: staged wasm bundle -> {}", stage_dir.display());
     Ok(())
 }
 

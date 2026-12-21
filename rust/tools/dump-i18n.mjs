@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const source = path.join(root, 'app', 'src', 'main', 'assets', 'webroot', 'i18n.js');
+const source = path.join(root, 'rust', 'references', 'webroot', 'i18n.js');
 const out = path.join(here, '..', 'crates', 'mv2r-webui', 'data', 'i18n.json');
 
 const code = fs.readFileSync(source, 'utf8');

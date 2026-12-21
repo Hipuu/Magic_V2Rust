@@ -483,7 +483,7 @@ mod tests {
         std::fs::create_dir_all(&data).unwrap();
         std::fs::write(
             webroot.join("index.html"),
-            "<html>\n<script src=\"main.js\"></script>\n</html>\n",
+            "<html>\n<script type=\"module\" src=\"loader.js\"></script>\n</html>\n",
         )
         .unwrap();
         let paths = crate::paths::Paths::new(&webroot, &data, dir.path().join("xray-rs"));
@@ -507,7 +507,8 @@ mod tests {
             "text/html; charset=utf-8"
         );
         let body = String::from_utf8(res.into_body()).unwrap();
-        assert!(body.contains("remote-shim.js"));
+        assert!(body.contains("loader.js"));
+        assert!(!body.contains("remote-shim.js"));
 
         // Non-GET without X-MV-CSRF -> 403, empty body, no content type.
         let req = wry::http::Request::builder()

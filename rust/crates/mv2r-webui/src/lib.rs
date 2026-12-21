@@ -78,6 +78,13 @@ pub(crate) mod web_common;
 pub fn webui_init() {
     #[cfg(target_arch = "wasm32")]
     {
+        // The remote login page (login.html) only wires the login form: none of
+        // the main app bootstrap (remote shim XHR, loadState, pollers) may run
+        // there.
+        if remote_login::web::is_login_page() {
+            remote_login::init();
+            return;
+        }
         // Remote mode first: the shim must be installed before anything reads
         // `window.ksu`; remote-override replaces `writeFileB64` before the
         // external-session overlay guard wraps it (same order as the scripts

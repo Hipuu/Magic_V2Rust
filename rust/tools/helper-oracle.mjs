@@ -349,7 +349,7 @@ function extractFunction(source, name) {
 
 function makeProfilesContext() {
   const ctx = makeContext();
-  const mainSrc = fs.readFileSync(path.join(repo, 'app', 'src', 'main', 'assets', 'webroot', 'main.js'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(ref, 'main.js'), 'utf8');
   const names = ['parseProxyUri', 'extractUrisFromText', 'parseSubUserinfo', 'buildNodeKey', '_cyrb53', '_hashNodeId', '_isGroupNode'];
   const code = names.map(n => extractFunction(mainSrc, n)).join('\n')
     + '\nglobalThis.extractUrisFromText = extractUrisFromText;';

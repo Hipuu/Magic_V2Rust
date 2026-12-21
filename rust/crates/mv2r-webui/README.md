@@ -48,23 +48,28 @@ works as soon as the directory is copied into the APK assets
 (`.wasm` is served as `application/octet-stream`; wasm-bindgen's loader falls
 back to `arrayBuffer` instantiation automatically).
 
-## Loading it (experiment)
+## Loading it (page cut-over)
 
-`demo/loader.js` is the loader experiment. In a page served next to `pkg/`:
+The shipped pages (`app/src/main/assets/webroot/index.html` and
+`login.html`) load the bundle through `webroot/loader.js`:
 
 ```html
-<script type="module" src="demo/loader.js"></script>
+<script type="module" src="loader.js"></script>
 ```
 
-It awaits `init()`, copies every export onto `window` under its original JS
-global name (`t`, `MVTheme`, `openSettingsExport`, ...), and calls
-`webuiInit()` to attach the DOM listeners of the ported modules. A module
-script is deferred, so the DOM is parsed before `webuiInit()` runs; the
-reference `index.html` keeps its classic script tags until each JS file is
-deleted at cut-over.
+It awaits `init()` (importing `./pkg/mv2r-webui.js`), copies every export onto
+`window` under its original JS global name (`t`, `MVTheme`,
+`openSettingsExport`, ...), and calls `webuiInit()` to attach the DOM
+listeners of the ported modules (or only the login form wiring on
+`login.html`). A module script is deferred, so the DOM is parsed before
+`webuiInit()` runs. `cargo run -p xtask -- webui` stages `pkg/` into
+`app/src/main/assets/webroot/pkg/` (gitignored); the original JS files are
+frozen in `rust/references/webroot` and no longer loaded by the pages.
+`demo/loader.js` is the equivalent loader when serving a page next to `pkg/`
+from the crate itself.
 
-Transition notes while the reference `vars.js` / `main.js` are still on the
-page:
+Transition notes from the port phase (the reference `vars.js` / `main.js` are
+no longer on the page, so the Rust state paths are the only ones now):
 
 - `t()` / `resolveLanguage()` prefer the Rust language state
   (`setCurrentLang` / `resolveLanguage(explicitLang)`), and until that state is
@@ -253,21 +258,16 @@ exactly like the original script's load-time replacement.
 
 ## Known gaps / not done in this pass
 
-- Cut-over still to do: every `main.js` global function (403 function /
-  const-arrow names, plus `_DNS_SVG` and helper.js `rememberUserUid`) now has
-  a wasm export, and every identifier called from inline `on*` handlers in
-  `index.html` resolves to a wasm export (or DOM builtin). `index.html` and
-  `login.html` still load the reference classic scripts and have no inline
-  `<script>` blocks; the remaining cut-over step is replacing those script
-  tags with a module loader (like `demo/loader.js`, which copies all exports
-  onto `window`, sets `window.MVTheme` before `webuiInit()`), shipping `pkg/`
-  with the WebUI assets, deleting the reference JS files, and running a
-  WebView/device pass. `state_flow::init` now detects the reference `main.js`
-  by its `<script src="...main.js">` tag, so with the tag removed it owns
-  the DOMContentLoaded → `loadState(callback)` startup and the
-  visibility/pagehide suspend/resume hooks; `main.js`'s own listener is
-  deferred to while present. `vars.js`, `helper.js` (logic already in
-  `mv2r-core`), `i18n.js` stay in JS only until that cut-over.
+- Cut-over done: `index.html`/`login.html` load `loader.js` + `pkg/`; the 18
+  reference JS files are deleted from the shipped webroot (frozen copies in
+  `rust/references/webroot` for the oracle tools). Every `main.js` global
+  function (403 names) plus `_DNS_SVG`/`rememberUserUid` is a wasm export, and
+  every inline `on*` handler identifier resolves. `webuiInit` runs only the
+  login wiring on `login.html` (`#go/#user/#pass`); on the app page
+  `state_flow::init` owns DOMContentLoaded → `loadState(callback)` and the
+  visibility/pagehide hooks. Still open: a real WebView/device pass (including
+  theme application before the wasm bundle finishes loading, and module/wasm
+  loading over the Android asset origin); desktop packaging must ship `pkg/`.
 - The new `state_flow`/`dashboard`/`node_modal` DOM glue compiles for wasm32
   and mirrors the reference DOM/flow, but is only covered by host/oracle tests
   on the pure state/view-model half and by DOM-less WASM smoke calls (including

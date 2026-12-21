@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');
-const webroot = path.join(repo, 'app', 'src', 'main', 'assets', 'webroot');
+const webroot = path.join(repo, 'rust', 'references', 'webroot');
 const pkg = path.join(repo, 'rust', 'crates', 'mv2r-webui', 'pkg');
 const jsPath = path.join(pkg, 'mv2r-webui.js');
 const wasmPath = path.join(pkg, 'mv2r-webui_bg.wasm');

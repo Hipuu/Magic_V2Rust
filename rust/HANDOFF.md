@@ -212,10 +212,23 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   **403/403 `main.js` functions exported**, all index.html inline handlers resolve.
   202 mv2r-webui tests (155 unit + 9 batch5 + 38 oracle), clippy + wasm check + `xtask webui`
   + wasm smoke OK.
-- Next: WebUI `index.html`/`login.html` cut-over to the WASM loader + delete old JS (run
-  reference JS kept in git history; `rust/references/webroot`); MagicVpnService xray/helper
-  start hand-off; emulator/device run; BusyBox replacement; replace module scripts; release
-  signing; delete reference trees.
+- **WebUI page cut-over: done 2026-12-21 22:40.** `app/src/main/assets/webroot/index.html`
+  and `login.html` now load only `loader.js` (module: `init()` → copy wasm exports onto
+  `window` → `webuiInit()`); the 18 original JS files are deleted from the shipped webroot
+  and frozen under `rust/references/webroot` (with reference index/login/css);
+  `tools/{webui-oracle,webui-wasm-smoke,main-logic-oracle,dump-i18n,helper-oracle}.mjs`
+  read the references. `xtask webui` stages `pkg/{mv2r-webui.js,mv2r-webui_bg.wasm}` into
+  `app/src/main/assets/webroot/pkg/` (gitignored via root `.gitignore`).
+  `webuiInit` runs only `remote_login::init` on `login.html` (guarded by `#go/#user/#pass`)
+  so the main bootstrap/shim/loadState never starts there. `remote_http`: ANON allowlist now
+  `/login.html`, `/loader.js`, `/pkg/mv2r-webui.js`, `/pkg/mv2r-webui_bg.wasm`,
+  `/remote-login.css`, favicons; `mime()` serves `.wasm` as `application/wasm`. Desktop
+  `inject_index_html` is a pass-through (Rust remote shim/override install themselves in
+  `webuiInit`). Tests updated (remote_http integration, desktop api/webview/windows/bin_cli).
+  Remaining: real WebView/device pass, desktop packaging ships `pkg/`, theme flash before
+  wasm loads.
+- Next: MagicVpnService xray/helper start hand-off; emulator/device run; BusyBox
+  replacement; replace module scripts; release signing; delete reference trees.
 
 ## Tools available on this machine
 

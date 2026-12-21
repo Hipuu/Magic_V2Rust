@@ -1,8 +1,9 @@
 // Behavioral oracle for the Rust WebUI port (mv2r-webui, unit U8/U9).
 //
-// Evaluates the reference scripts in app/src/main/assets/webroot (never edited)
-// in Node vm contexts, calls the original functions on a corpus of inputs and
-// writes golden fixtures consumed by
+// Evaluates the reference scripts in rust/references/webroot (the frozen copy
+// of the original app/src/main/assets/webroot JS, taken before the WASM page
+// cut-over) in Node vm contexts, calls the original functions on a corpus of
+// inputs and writes golden fixtures consumed by
 // `rust/crates/mv2r-webui/tests/oracle_fixtures.rs`.
 //
 // Run:  node rust/tools/webui-oracle.mjs
@@ -18,7 +19,7 @@ process.env.TZ = 'UTC';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');
-const webroot = path.join(repo, 'app', 'src', 'main', 'assets', 'webroot');
+const webroot = path.join(repo, 'rust', 'references', 'webroot');
 const outDir = path.join(repo, 'rust', 'crates', 'mv2r-webui', 'tests', 'fixtures');
 fs.mkdirSync(outDir, { recursive: true });
 

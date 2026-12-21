@@ -232,8 +232,15 @@ pub mod web {
         }
     }
 
+    /// True on `login.html` (the remote login form is the page's only content).
+    /// `webuiInit` runs only the login wiring there so the main app bootstrap
+    /// (shims, `loadState`, pollers) never starts on the login screen.
+    pub(crate) fn is_login_page() -> bool {
+        dom::el("go").is_some() && dom::el("user").is_some() && dom::el("pass").is_some()
+    }
+
     pub fn init() {
-        if dom::el("go").is_none() || dom::el("user").is_none() || dom::el("pass").is_none() {
+        if !is_login_page() {
             return;
         }
         let lang = detect_login_lang(&navigator_language());

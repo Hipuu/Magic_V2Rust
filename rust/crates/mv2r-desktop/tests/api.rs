@@ -562,7 +562,7 @@ async fn unknown_api_and_method_fallthrough() {
 async fn static_files_index_injection_and_directory_behaviour() {
     let env = TestEnv::new();
     let webroot = env.webroot();
-    let html = "<!doctype html>\n<html>\n<script src=\"theme.js\"></script>\n<script src=\"main.js\"></script>\n</html>\n";
+    let html = "<!doctype html>\n<html>\n<script type=\"module\" src=\"loader.js\"></script>\n<script src=\"main.js\"></script>\n</html>\n";
     std::fs::write(webroot.join("index.html"), html).unwrap();
     std::fs::write(webroot.join("main.js"), "console.log('hi');").unwrap();
     std::fs::write(webroot.join("style.css"), "body{}").unwrap();
@@ -573,7 +573,9 @@ async fn static_files_index_injection_and_directory_behaviour() {
     std::fs::write(env.dir.path().join("secret.txt"), "outside").unwrap();
     let router = env.app_router();
 
-    let want_index = "<!doctype html>\n<html>\n<script src=\"remote-shim.js\"></script>\n    <script src=\"theme.js\"></script>\n<script src=\"main.js\"></script>\n    <script src=\"remote-override.js\"></script>\n</html>\n";
+    // After the WASM cut-over the remote shim/override are installed by the
+    // bundle's webuiInit(), so index.html is served unchanged.
+    let want_index = html;
     for path in ["/", "/index.html"] {
         let r = send(&router, request("GET", path)).await;
         assert_eq!(r.status, 200, "{path}");

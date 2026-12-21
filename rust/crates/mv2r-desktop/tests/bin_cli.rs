@@ -116,7 +116,7 @@ fn server_smoke_guarded_browser_flow_with_single_dash_flags() {
     std::fs::create_dir_all(&webroot).unwrap();
     std::fs::write(
         webroot.join("index.html"),
-        "<html>\n<script src=\"main.js\"></script>\n</html>\n",
+        "<html>\n<script type=\"module\" src=\"loader.js\"></script>\n</html>\n",
     )
     .unwrap();
     let probe_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -174,7 +174,9 @@ fn server_smoke_guarded_browser_flow_with_single_dash_flags() {
     assert!(resp.starts_with("HTTP/1.1 403"), "{resp}");
     assert!(resp.ends_with("bad host\n"), "{resp}");
 
-    // No cookie is 401; cookie + GET /index.html returns the injected page.
+    // No cookie is 401; cookie + GET /index.html returns the page, which loads
+    // the WASM bootstrap (`loader.js`); the bundle's webuiInit installs the
+    // remote shim/override itself after the cut-over.
     let resp = raw_get(port, "/index.html", &host, "");
     assert!(resp.starts_with("HTTP/1.1 401"), "{resp}");
     let resp = raw_get(
@@ -184,8 +186,8 @@ fn server_smoke_guarded_browser_flow_with_single_dash_flags() {
         &format!("Cookie: mv={token}\r\n"),
     );
     assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
-    assert!(resp.contains("<script src=\"remote-shim.js\"></script>"));
-    assert!(resp.contains("<script src=\"remote-override.js\"></script>"));
+    assert!(resp.contains("src=\"loader.js\""), "{resp}");
+    assert!(!resp.contains("remote-shim.js"));
 
     // API session with cookie returns the CSRF token; without it 401.
     let resp = raw_get(

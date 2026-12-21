@@ -7,6 +7,9 @@
 /module/bin/*/bpf2socks
 /module/bin/*/busybox.version
 
+# Generated WebUI WASM bundle staged into the shipped webroot by `cargo xtask webui`
+/app/src/main/assets/webroot/pkg/
+
 # Android app
 /app/src/main/jniLibs/
 /app/build/

@@ -119,9 +119,17 @@ decision because the original relies on a non-Rust third-party binary.
       `index.html` inline handler and transitional-bridge lookup resolves. 202 tests in
       mv2r-webui (155 unit + 9 batch5 + 38 oracle), wasm smoke OK. DOM glue is oracle/
       smoke-tested but not yet exercised in a real WebView.
-- [ ] Page cut-over: switch `index.html`/`login.html` from the classic script tags to the
-      WASM loader (`pkg/`), delete reference JS files, verify desktop/Android static serving
-      of `pkg/` (MIME for `.wasm`/module JS), then a real WebView/device pass.
+- [x] Page cut-over: `index.html`/`login.html` load `loader.js` (module) which initializes
+      the WASM bundle, publishes exports on `window` and calls `webuiInit`; all 18 original
+      JS files removed from `app/src/main/assets/webroot` (frozen copies in
+      `rust/references/webroot`; oracle/smoke tools read them there). `xtask webui` stages
+      `pkg/` into the shipped webroot (gitignored); `webuiInit` runs only the login wiring on
+      `login.html`; remote server serves `/loader.js` + `/pkg/` to anonymous visitors with
+      `application/wasm`; desktop shim/override script injection retired (bundle installs
+      them). Checked by workspace tests + wasm smoke + remote_http/desktop server tests.
+- [ ] Real WebView/device pass of the cut-over pages (DOM flows, module/wasm loading from
+      `https://appassets.local/webroot/`, theme application timing before wasm loads);
+      desktop packaging must ship `pkg/` next to the webroot.
 
 ## 4. Native root daemon & applets (U3–U7, `mv2r-helper`)
 

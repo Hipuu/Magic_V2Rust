@@ -16,7 +16,9 @@ fn assets() -> Arc<MemoryAssets> {
     let mut a = MemoryAssets::new();
     a.insert("index.html", INDEX_HTML)
         .insert("login.html", "<html>login</html>")
-        .insert("remote-login.js", "//login")
+        .insert("loader.js", "//loader")
+        .insert("pkg/mv2r-webui.js", "//pkg")
+        .insert("pkg/mv2r-webui_bg.wasm", [0u8, 0x61, 0x73, 0x6d])
         .insert("remote-login.css", "body{}")
         .insert("favicon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>")
         .insert("favicon.png", vec![0x89, b'P', b'N', b'G'])
@@ -154,7 +156,12 @@ fn static_serving_redirects_anon_page_shim_and_traversal() {
     // anonymous public files: login screen, scripts, styles, icons
     for (path, mime) in [
         ("/login.html", "text/html; charset=utf-8"),
-        ("/remote-login.js", "application/javascript; charset=utf-8"),
+        ("/loader.js", "application/javascript; charset=utf-8"),
+        (
+            "/pkg/mv2r-webui.js",
+            "application/javascript; charset=utf-8",
+        ),
+        ("/pkg/mv2r-webui_bg.wasm", "application/wasm"),
         ("/remote-login.css", "text/css; charset=utf-8"),
         ("/favicon.svg", "image/svg+xml"),
         ("/favicon.png", "image/png"),
@@ -1031,7 +1038,9 @@ fn dir_assets_serve_real_webroot_like_apk_assets() {
 #[test]
 fn real_repository_webroot_serves_index_login_and_shim() {
     // The repository's real WebUI assets, when present next to the crate:
-    // verifies the actual index.html anchor injection and the login files.
+    // after the WASM cut-over index.html loads `loader.js` (which imports
+    // `pkg/mv2r-webui.js`), all three are anonymously fetchable for the login
+    // screen, and the rest of the webroot stays behind the session cookie.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../app/src/main/assets/webroot");
     if !root.join("index.html").is_file() {
@@ -1048,12 +1057,13 @@ fn real_repository_webroot_serves_index_login_and_shim() {
     .unwrap();
     assert_eq!(w.status, 200, "{}", w.text());
     let idx = w.text();
-    assert!(idx.find("remote-shim.js").unwrap() < idx.find("theme.js").unwrap());
-    assert!(idx.find("main.js").unwrap() < idx.find("remote-override.js").unwrap());
-    // the anonymous login page and its scripts are served
+    assert!(idx.contains("src=\"loader.js\""), "{idx}");
+    assert!(!idx.contains("src=\"remote-shim.js\""));
+    assert!(!idx.contains("src=\"main.js\""));
+    // the anonymous login page, its stylesheet/icon and the WASM bootstrap are served
     for (path, mime) in [
         ("/login.html", "text/html; charset=utf-8"),
-        ("/remote-login.js", "application/javascript; charset=utf-8"),
+        ("/loader.js", "application/javascript; charset=utf-8"),
         ("/remote-login.css", "text/css; charset=utf-8"),
         ("/favicon.svg", "image/svg+xml"),
     ] {
@@ -1061,20 +1071,30 @@ fn real_repository_webroot_serves_index_login_and_shim() {
         assert_eq!(w.status, 200, "{path}");
         assert_eq!(w.header("content-type"), Some(mime), "{path}");
     }
-    // main.js stays behind login
-    let w = send(&srv, req_raw("GET", "/main.js", &[], ""), "127.0.0.1").unwrap();
+    if root.join("pkg/mv2r-webui.js").is_file() {
+        for (path, mime) in [
+            (
+                "/pkg/mv2r-webui.js",
+                "application/javascript; charset=utf-8",
+            ),
+            ("/pkg/mv2r-webui_bg.wasm", "application/wasm"),
+        ] {
+            let w = send(&srv, req_raw("GET", path, &[], ""), "127.0.0.1").unwrap();
+            assert_eq!(w.status, 200, "{path}");
+            assert_eq!(w.header("content-type"), Some(mime), "{path}");
+        }
+    }
+    // the stylesheet stays behind login
+    let w = send(&srv, req_raw("GET", "/style.css", &[], ""), "127.0.0.1").unwrap();
     assert_eq!(w.status, 401);
     let w = send(
         &srv,
-        req_raw("GET", "/main.js", &[("Cookie", &cookie)], ""),
+        req_raw("GET", "/style.css", &[("Cookie", &cookie)], ""),
         "127.0.0.1",
     )
     .unwrap();
     assert_eq!(w.status, 200);
-    assert_eq!(
-        w.header("content-type"),
-        Some("application/javascript; charset=utf-8")
-    );
+    assert_eq!(w.header("content-type"), Some("text/css; charset=utf-8"));
     // webui_remote.json is never part of the webroot
     let w = send(
         &srv,
@@ -1092,12 +1112,14 @@ fn memory_assets_and_inject_helpers() {
     use mv2r_android::remote_http::AssetSource;
     assert_eq!(a.read("x.js"), Some(b"x".to_vec()));
     assert_eq!(a.read("y.js"), None);
-    // ANON list matches the Java allowlist
+    // ANON list: login screen + its stylesheet/icons + the WASM bootstrap bundle
     assert_eq!(
         ANON,
         [
             "/login.html",
-            "/remote-login.js",
+            "/loader.js",
+            "/pkg/mv2r-webui.js",
+            "/pkg/mv2r-webui_bg.wasm",
             "/remote-login.css",
             "/favicon.svg",
             "/favicon.png"

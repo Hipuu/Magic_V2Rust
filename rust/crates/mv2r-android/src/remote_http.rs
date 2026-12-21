@@ -50,11 +50,14 @@ pub const SOCKET_TIMEOUT_SECS: u64 = 15;
 const PLAIN_TYPE: &str = "text/plain; charset=utf-8";
 pub const CSP: &str = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
 script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
-/// Pages and scripts an anonymous visitor may fetch (the login screen and its
-/// icon, nothing else).
-pub const ANON: [&str; 5] = [
+/// Pages and scripts an anonymous visitor may fetch: the login screen, its
+/// stylesheet/icon and the WebUI WASM bootstrap it loads (`loader.js` +
+/// `pkg/` bundle), nothing else.
+pub const ANON: [&str; 7] = [
     "/login.html",
-    "/remote-login.js",
+    "/loader.js",
+    "/pkg/mv2r-webui.js",
+    "/pkg/mv2r-webui_bg.wasm",
     "/remote-login.css",
     "/favicon.svg",
     "/favicon.png",
@@ -536,6 +539,8 @@ pub fn mime(path: &str) -> &'static str {
         "text/html; charset=utf-8"
     } else if p.ends_with(".js") {
         "application/javascript; charset=utf-8"
+    } else if p.ends_with(".wasm") {
+        "application/wasm"
     } else if p.ends_with(".css") {
         "text/css; charset=utf-8"
     } else if p.ends_with(".json") {
@@ -1087,6 +1092,7 @@ mod tests {
 
         assert_eq!(mime("/a/index.HTML"), "text/html; charset=utf-8");
         assert_eq!(mime("/a.js"), "application/javascript; charset=utf-8");
+        assert_eq!(mime("/a.wasm"), "application/wasm");
         assert_eq!(mime("/a.css"), "text/css; charset=utf-8");
         assert_eq!(mime("/a.json"), "application/json; charset=utf-8");
         assert_eq!(mime("/a.png"), "image/png");

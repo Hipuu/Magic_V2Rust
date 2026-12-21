@@ -89,7 +89,7 @@ mod tests {
         std::fs::create_dir_all(&data).unwrap();
         std::fs::write(
             webroot.join("index.html"),
-            "<html>\n<script src=\"main.js\"></script>\n</html>\n",
+            "<html>\n<script type=\"module\" src=\"loader.js\"></script>\n</html>\n",
         )
         .unwrap();
         let paths = Paths::new(&webroot, &data, PathBuf::from("xray-rs"));
@@ -131,8 +131,8 @@ mod tests {
             "text/html; charset=utf-8"
         );
         let body = String::from_utf8(res.into_body()).unwrap();
-        assert!(body.contains("<script src=\"remote-shim.js\"></script>"));
-        assert!(body.contains("<script src=\"remote-override.js\"></script>"));
+        assert!(body.contains("<script type=\"module\" src=\"loader.js\"></script>"));
+        assert!(!body.contains("remote-shim.js"));
     }
 
     #[tokio::test]
