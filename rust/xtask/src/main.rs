@@ -7,8 +7,12 @@
 //!   android [opts]    Generate the logic-free Android shim, compile it,
 //!                     build `mv2r-android` with the NDK and package/sign an
 //!                     APK into `rust/dist/` (`cargo xtask android --help`).
+//!   native [opts]     Build the Rust Android payload binaries
+//!                     (`xhuskydg_helper`, `bpf2socks`, `xray-rust`) with the
+//!                     NDK into `rust/prebuilt/<abi>/` (`cargo xtask native --help`).
 
 mod android;
+mod native;
 
 use std::env;
 use std::ffi::OsString;
@@ -23,6 +27,8 @@ commands:
   webui [--debug]     build mv2r-webui for wasm32-unknown-unknown + wasm-bindgen glue into crates/mv2r-webui/pkg
   android [options]   build a Rust-driven APK into rust/dist/magic_v2rust-<abi>.apk
                       (run `cargo xtask android --help` for options)
+  native [options]    build the Rust Android payload binaries into rust/prebuilt/<abi>/
+                      (run `cargo xtask native --help` for options)
   help                show this message
 ";
 
@@ -36,6 +42,7 @@ fn main() -> ExitCode {
     let result = match command.as_str() {
         "webui" => cmd_webui(&rest),
         "android" => android::cmd_android(&rest),
+        "native" => native::cmd_native(&rest),
         "help" | "--help" | "-h" => {
             print!("{USAGE}");
             Ok(())
