@@ -114,9 +114,9 @@ decision because the original relies on a non-Rust third-party binary.
       socket (`MV_DNS_SYSTEM_FD` framing + bridge), log daemon.
 - [~] `bpf2socks` root engine: all Rust-side glue is ported (token/config JSON, token-prefix
       routes, bridge probe/spawn/stop/track, tether selectors/reply rules/routes/forward guard,
-      TC clsact attach/detach, fake-ICMP rules). The pinned eBPF programs themselves still come
-      from the C `native/bpf2socks` project — needs a Rust eBPF rewrite or an explicit decision
-      to retire the engine.
+      TC clsact attach/detach, fake-ICMP rules). The pinned eBPF programs themselves are still
+      the C upstream: forked to `https://github.com/Hipuu/bpf2socks` (ADR-010); the Rust eBPF
+      rewrite is queued and must be validated on a rooted device.
 - [ ] Stub/module scripts: `module/{customize,service,action,uninstall}.sh` + `module.prop`
       (or Rust replacements), `stub/` installer, `build.sh`/`build-stub.sh` → `cargo xtask`.
 

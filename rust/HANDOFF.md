@@ -66,9 +66,10 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   277 helper tests. Whole workspace gate at 2026-12-21 01:30: clippy clean, **508 tests
   pass**, `cargo check -p mv2r-helper --target aarch64-linux-android` clean. Real-device
   syscalls (rtnetlink, tun, privdrop, TC, app_process) are compile-checked only.
-  Remaining parity items: `curl` applet stub (subupdate downloads), bpf2socks eBPF programs,
-  WebUI DOM modules + wasm-bindgen page wiring (U9), Android Java layer/JNI + component
-  shim + VpnService/etc. (U10–U15), `cargo xtask` build/module scripts (U16).
+  Remaining parity items: `curl` applet stub (subupdate downloads), bpf2socks eBPF programs
+  (upstream forked to `Hipuu/bpf2socks`, ADR-010 — Rust eBPF rewrite queued, needs rooted-device
+  validation), WebUI DOM modules + wasm-bindgen page wiring (U9), Android Java layer/JNI +
+  component shim + VpnService/etc. (U10–U15), `cargo xtask` build/module scripts (U16).
 - Next: WebUI DOM modules → WASM; Android JNI host + component shim; `curl` applet; `cargo
   xtask`; bpf2socks decision.
 

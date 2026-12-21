@@ -116,3 +116,19 @@ Consequences: Golden corpus grew from 760 to 1 126 fixtures. Regexp-validity for
 keys uses `fancy-regex` plus a JS group-syntax scan and Annex-B sanitizer; exotic JS regex corners
 may still be accepted/rejected differently.
 
+## ADR-010: Fork bpf2socks and rewrite its eBPF half in Rust
+Status: accepted (2026-12-21)
+Context: `bpf2socks` is the experimental root engine. Its Rust-side glue (`bpf.c`, tether/TC
+rules, fake-ICMP rules, token/config, process supervision) is already ported in `mv2r-helper`,
+but the kernel eBPF programs come from the C upstream `Asterisk4Magisk/bpf2socks` submodule.
+The user wants every feature kept and everything in Rust. eBPF programs are kernel-version
+sensitive and cannot be executed in this Windows-only environment.
+Decision: Fork the upstream under the user's account (`https://github.com/Hipuu/bpf2socks`,
+2026-12-21) and rewrite its eBPF loader/programs in Rust (e.g. Aya or equivalent) to plug into
+the existing `mv2r-helper` glue. The rewrite is queued after the WebUI and Android app-layer
+work; it must be validated on a rooted Android device before being marked complete in
+`PARITY.md`.
+Consequences: The fork is the reference and, if needed, the place for upstreamable fixes. Until
+the Rust eBPF port lands, the engine builds on the C bridge and `PARITY.md` marks the item
+partially done rather than retired.
+
