@@ -227,8 +227,23 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `webuiInit`). Tests updated (remote_http integration, desktop api/webview/windows/bin_cli).
   Remaining: real WebView/device pass, desktop packaging ships `pkg/`, theme flash before
   wasm loads.
-- Next: MagicVpnService xray/helper start hand-off; emulator/device run; BusyBox
-  replacement; replace module scripts; release signing; delete reference trees.
+- **Module scripts + BusyBox in Rust: done 2026-12-22.** `xtask/src/modscripts.rs`:
+  `cargo xtask module-scripts [--regen|--stub-zip]` rewrites checked-in `module/{customize,
+  service,action,uninstall}.sh`, `module.prop`, `stub/action.sh` (thin platform shells;
+  inventory in `module/README-RUST.md`). Logic moved to `xhuskydg_helper module
+  <install|action|uninstall|restore>` (`mv2r-helper::applets::module`, zip-based install,
+  fake-runner uninstall/action tests); external-session restore at daemon start. New
+  `mv2r-busybox` crate (43 tests): multicall Rust BusyBox replacement (~60 native applets,
+  grep/sed/awk subsets, toybox fallback), Android-built via `cargo xtask native --only
+  busybox --abi all` → `rust/prebuilt/<abi>/{busybox,libbusybox.so}` (1.81/2.01 MB).
+  `xtask build-all` added. Prebuilt helper rebuilt (sha changed). Still open: stage
+  `libbusybox.so`/`busybox` in `xtask android` payload (Android session notified), 32-bit
+  prebuilts, sed/awk gaps, device test.
+- In flight 2026-12-22: Android glue batch 4 (MagicVpnService xray/helper hand-off,
+  notifications, applog, LogExporter, hotspot/Shizuku transports, plus busybox payload
+  staging + `--module-zip` geo duplicate fix).
+- Next: verify/gate Android batch 4; emulator/device run; release signing; desktop
+  packaging; delete reference trees.
 
 ## Tools available on this machine
 

@@ -8,10 +8,16 @@
 //!                     build `mv2r-android` with the NDK and package/sign an
 //!                     APK into `rust/dist/` (`cargo xtask android --help`).
 //!   native [opts]     Build the Rust Android payload binaries
-//!                     (`xhuskydg_helper`, `bpf2socks`, `xray-rust`) with the
-//!                     NDK into `rust/prebuilt/<abi>/` (`cargo xtask native --help`).
+//!                     (`xhuskydg_helper`, `bpf2socks`, `xray-rust`, `busybox`)
+//!                     with the NDK into `rust/prebuilt/<abi>/` (`cargo xtask native --help`).
+//!   module-scripts [--regen|--stub-zip]
+//!                     Generate/check the Magisk/KernelSU module entry scripts
+//!                     from Rust source-of-truth, or build the installer stub zip.
+//!   build-all [opts]  Run the whole Rust packaging flow (module-scripts --regen,
+//!                     webui, native, android --module-zip).
 
 mod android;
+mod modscripts;
 mod native;
 
 use std::env;
@@ -29,6 +35,13 @@ commands:
                       (run `cargo xtask android --help` for options)
   native [options]    build the Rust Android payload binaries into rust/prebuilt/<abi>/
                       (run `cargo xtask native --help` for options)
+  module-scripts [options]
+                      generate/check module/{customize,service,action,uninstall}.sh,
+                      module/module.prop and stub/action.sh from Rust
+                      (`--regen` rewrites, `--stub-zip` builds dist/*-stub.zip)
+  build-all [options] run module-scripts --regen, webui, native, android --module-zip
+                      (options: --abi <name> --debug --skip-native --skip-webui
+                       --no-sign --stub-zip)
   help                show this message
 ";
 
@@ -43,6 +56,8 @@ fn main() -> ExitCode {
         "webui" => cmd_webui(&rest),
         "android" => android::cmd_android(&rest),
         "native" => native::cmd_native(&rest),
+        "module-scripts" => modscripts::cmd_module_scripts(&rest),
+        "build-all" => cmd_build_all(&rest),
         "help" | "--help" | "-h" => {
             print!("{USAGE}");
             Ok(())
@@ -178,6 +193,148 @@ fn cmd_webui(args: &[String]) -> Result<(), String> {
             .map_err(|e| format!("cannot copy {} -> {}: {e}", src.display(), dst.display()))?;
     }
     println!("xtask: staged wasm bundle -> {}", stage_dir.display());
+    Ok(())
+}
+
+const BUILD_ALL_USAGE: &str = "\
+usage: cargo xtask build-all [options]
+
+Runs the Rust packaging flow end to end:
+  1. module-scripts --regen   (module/*.sh, module.prop, stub/action.sh)
+  2. webui                    (WASM bundle staged into the webroot)
+  3. native                   (xray-rust, xhuskydg_helper, bpf2socks, busybox)
+  4. android --module-zip     (APK that also doubles as the module zip)
+  5. optional --stub-zip      (stage rust/dist APKs into dist/ and build the stub zip;
+                               needs all four ABIs, i.e. arm64-v8a + x86_64 from
+                               the Rust flow plus any legacy armeabi-v7a/x86 APKs)
+
+options:
+  --abi <name>        arm64-v8a, x86_64, or all (default: all)
+  --debug             use dev profiles for webui/native/android
+  --skip-webui        skip step 2
+  --skip-native       skip step 3 and pass --skip-native to xtask android
+  --no-sign           pass --no-sign to xtask android
+  --stub-zip          also build dist/<id>-<version>-stub.zip
+  -h, --help          show this help
+";
+
+fn cmd_build_all(args: &[String]) -> Result<(), String> {
+    let mut abi = "all".to_string();
+    let mut debug = false;
+    let mut skip_webui = false;
+    let mut skip_native = false;
+    let mut no_sign = false;
+    let mut stub_zip = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-h" | "--help" => {
+                print!("{BUILD_ALL_USAGE}");
+                return Ok(());
+            }
+            "--debug" | "--dev" => debug = true,
+            "--release" => debug = false,
+            "--skip-webui" => skip_webui = true,
+            "--skip-native" => skip_native = true,
+            "--no-sign" => no_sign = true,
+            "--stub-zip" => stub_zip = true,
+            "--abi" => {
+                i += 1;
+                abi = args
+                    .get(i)
+                    .cloned()
+                    .ok_or_else(|| "build-all: `--abi` needs a value".to_string())?;
+            }
+            other if other.starts_with("--abi=") => {
+                abi = other["--abi=".len()..].to_string();
+            }
+            other => {
+                return Err(format!(
+                    "build-all: unknown option `{other}`\n\n{BUILD_ALL_USAGE}"
+                ))
+            }
+        }
+        i += 1;
+    }
+    // Validate the ABI selector early using the shared parser.
+    native::Abi::parse_selector(&abi).map_err(|e| format!("build-all: {e}"))?;
+    let root = workspace_root()?;
+    let repo = root
+        .parent()
+        .ok_or_else(|| "cannot locate repository root".to_string())?
+        .to_path_buf();
+
+    println!("==> [1/5] module-scripts --regen");
+    let written = modscripts::regen_generated(&repo)?;
+    for p in &written {
+        println!("    {}", p.display());
+    }
+
+    if skip_webui {
+        println!("==> [2/5] webui skipped (--skip-webui)");
+    } else {
+        println!("==> [2/5] webui");
+        let wargs: Vec<String> = if debug {
+            vec!["--debug".to_string()]
+        } else {
+            Vec::new()
+        };
+        cmd_webui(&wargs)?;
+    }
+
+    if skip_native {
+        println!("==> [3/5] native skipped (--skip-native)");
+    } else {
+        println!("==> [3/5] native (abi {abi})");
+        let mut nargs: Vec<String> = vec!["--abi".to_string(), abi.clone()];
+        if debug {
+            nargs.push("--debug".to_string());
+        }
+        native::cmd_native(&nargs)?;
+    }
+
+    println!("==> [4/5] android --module-zip (abi {abi})");
+    let mut aargs: Vec<String> = vec!["--abi".to_string(), abi.clone(), "--module-zip".to_string()];
+    if debug {
+        aargs.push("--debug".to_string());
+    }
+    if skip_native {
+        aargs.push("--skip-native".to_string());
+    }
+    if no_sign {
+        aargs.push("--no-sign".to_string());
+    }
+    android::cmd_android(&aargs)?;
+
+    if stub_zip {
+        println!("==> [5/5] stub zip");
+        // Stage the built APKs under the release file names build.sh uses.
+        let dist_dir = repo.join("dist");
+        let _ = fs::create_dir_all(&dist_dir);
+        let prop = fs::read_to_string(repo.join("module").join("module.prop"))
+            .map_err(|e| format!("cannot read module/module.prop: {e}"))?;
+        let id = modscripts::prop_value_pub(&prop, "id");
+        let version = modscripts::file_version(&modscripts::prop_value_pub(&prop, "version"));
+        let abis: Vec<native::Abi> = native::Abi::parse_selector(&abi)?;
+        for a in abis {
+            let src = root
+                .join("dist")
+                .join(format!("magic_v2rust-{}.apk", a.android_name()));
+            if src.is_file() {
+                let dst = dist_dir.join(format!("{id}-{version}-{}.apk", a.android_name()));
+                fs::copy(&src, &dst).map_err(|e| format!("cannot stage {}: {e}", dst.display()))?;
+                println!("    staged {}", dst.display());
+            }
+        }
+        let slug = env::var("GITHUB_REPOSITORY")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| modscripts::DEFAULT_REPO.to_string());
+        modscripts::build_stub_zip(&repo, Path::new("dist"), &slug, None)?;
+    } else {
+        println!("==> [5/5] stub zip skipped (pass --stub-zip to build it)");
+    }
+    println!("xtask: build-all complete");
     Ok(())
 }
 

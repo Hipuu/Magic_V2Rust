@@ -192,8 +192,27 @@ decision because the original relies on a non-Rust third-party binary.
       bridge vs C, unported interface-policy/network-selection watchers, and bundling the
       built `bpf2socks` (now cross-built for Android by `xtask native` into
       `rust/prebuilt/<abi>/bpf2socks`) into the Magic V2Rust APK/module payload.
-- [ ] Stub/module scripts: `module/{customize,service,action,uninstall}.sh` + `module.prop`
-      (or Rust replacements), `stub/` installer, `build.sh`/`build-stub.sh` → `cargo xtask`.
+- [x] Module/stub scripts generated from Rust (`xtask/src/modscripts.rs`;
+      `cargo xtask module-scripts [--regen|--stub-zip]`, checked-in and idempotent):
+      `module/{customize,service,action,uninstall}.sh`, `module/module.prop`, `stub/action.sh`
+      are thin platform-mandated shells; install/action/uninstall/restore logic lives in the
+      Rust helper applet `xhuskydg_helper module <install|action|uninstall|restore>`
+      (`mv2r-helper::applets::module`, host-tested with real zip fixtures + fake runner),
+      external-session restore runs at daemon start. `stub/build-stub.sh` equivalent is
+      `module-scripts --stub-zip` (prop parsing, version/tag, SHA-256 pinning, zip). Inventory
+      + rationale in `module/README-RUST.md`.
+- [x] BusyBox replaced by Rust `mv2r-busybox` crate: multicall binary dispatching by argv[0]
+      or `busybox <applet>`, `--list/--help/--version`; ~60 native applets (file ops, grep/
+      sed/awk subset, tr/cut/sort/uniq/head/tail/wc/seq/expr/tee/base64/od/hexdump/dd,
+      sha256sum/md5sum, sleep/date/uname/id/whoami/env/test/xargs/ps/kill/pidof/pgrep/pkill/
+      timeout/df/du, find, stat, cmp, mktemp, nproc, printf…), toybox delegation for
+      chcon/restorecon/getprop/setprop/tar/unzip/gzip/zcat/unknown; 43 tests. Android builds
+      via `cargo xtask native --only busybox --abi all` → `rust/prebuilt/<abi>/{busybox,
+      libbusybox.so}` (1.81/2.01 MB, 16 KB-aligned). No `sh` (platform shell stays).
+      Remaining: 32-bit ABIs have no prebuilt binaries; sed/awk gaps documented; no device
+      test; `xtask android` payload staging of `libbusybox.so` pending (Android session).
+- [x] `cargo xtask build-all` orchestrates webui + native + android; reference `build.sh` /
+      `stub/build-stub.sh` left as comparison/CI scripts (Rust equivalents exist).
 
 ## 5. Android app (U10–U15, `mv2r-android`)
 

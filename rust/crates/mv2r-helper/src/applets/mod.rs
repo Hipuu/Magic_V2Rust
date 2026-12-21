@@ -8,6 +8,7 @@
 
 pub mod curl;
 pub mod dnsjson;
+pub mod module;
 pub mod obsprobe;
 pub mod openxtun;
 pub mod proxy_control;
@@ -79,6 +80,7 @@ const APPLET_NAMES: &[&str] = &[
     "proxy_control",
     "service",
     "get_randport",
+    "module",
 ];
 
 /// `is_applet_name` from `main.cpp`: applets reachable through a symlink
@@ -123,6 +125,9 @@ pub fn print_usage(prog: &str, out: &mut Output) {
     out.err(&format!(
         "  {prog} curl [curl args...]   (full curl tool: HTTP/1-3, TLS via BoringSSL)\n"
     ));
+    out.err(&format!(
+        "  {prog} module <install|action|uninstall|restore> [options]   (module scripts logic)\n"
+    ));
 }
 
 /// Multi-call dispatch (`main.cpp`): rebuilds argv for symlink invocation and
@@ -160,6 +165,7 @@ pub fn dispatch(argv: &[String], out: &mut Output) -> i32 {
         "proxy_control" => proxy_control::run_real(&sub_args, out),
         "service" => crate::service::daemon::run_service_real(&sub_args, out),
         "curl" => curl::run_real(&sub_args, out),
+        "module" => module::run_real(&sub_args, out),
         _ => {
             out.err(&format!("Unknown subcommand: {subcmd}\n"));
             print_usage(&program, out);

@@ -2167,6 +2167,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mv2r-busybox"
+version = "7.1.6"
+dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "regex",
+ "tempfile",
+]
+
+[[package]]
 name = "mv2r-core"
 version = "7.1.6"
 dependencies = [
@@ -2217,7 +2227,9 @@ dependencies = [
  "libc",
  "rustls",
  "rustls-rustcrypto-azul",
+ "tempfile",
  "ureq",
+ "zip",
 ]
 
 [[package]]

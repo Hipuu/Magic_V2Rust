@@ -4,6 +4,8 @@
 //!   * `helper`    -> `mv2r-helper`'s `xhuskydg_helper` binary (module `bin/xhuskydg_helper`)
 //!   * `bpf2socks` -> the Rust `bpf2socks` fork's userspace binary (module `bin/bpf2socks`)
 //!   * `xray`      -> `core/xray-rs`'s `xray-cli` engine binary (module `bin/xray`)
+//!   * `busybox`   -> `mv2r-busybox`'s `busybox` multicall utility (module
+//!     `bin/busybox`, APK native-lib alias `libbusybox.so`)
 //!
 //! Every binary is cross-compiled for Android with the NDK LLVM toolchain
 //! (clang linker + cc-rs style `CC_*` / `AR_*` env vars + 16 KB page-size link
@@ -30,12 +32,13 @@ Builds the Rust Android payload binaries into rust/prebuilt/<abi>/:
   xhuskydg_helper (+ libxhuskydg_helper.so)  from the mv2r-helper workspace
   bpf2socks       (+ libbpf2socks.so)        from the sibling bpf2socks checkout
   xray-rust       (+ libxray.so)             from core/xray-rs (xray-cli)
+  busybox         (+ libbusybox.so)          from the mv2r-busybox workspace crate
 
 options:
   --release           build with cargo profile release (default)
   --debug             build with cargo profile dev (faster, bigger)
   --abi <name>        arm64-v8a, x86_64, or all (default: all)
-  --only <component>  only build helper, bpf2socks, or xray
+  --only <component>  only build helper, bpf2socks, xray, or busybox
   -h, --help          show this help
 
 environment:
@@ -110,20 +113,27 @@ pub enum Component {
     Helper,
     Bpf2Socks,
     Xray,
+    Busybox,
 }
 
 impl Component {
     /// Default build order: the engine first, then helper (it embeds the
-    /// engine's SHA-256), then bpf2socks.
-    pub const ALL: [Component; 3] = [Component::Xray, Component::Helper, Component::Bpf2Socks];
+    /// engine's SHA-256), then bpf2socks and busybox.
+    pub const ALL: [Component; 4] = [
+        Component::Xray,
+        Component::Helper,
+        Component::Bpf2Socks,
+        Component::Busybox,
+    ];
 
     pub fn parse(value: &str) -> Result<Component, String> {
         match value.trim() {
             "helper" => Ok(Component::Helper),
             "bpf2socks" => Ok(Component::Bpf2Socks),
             "xray" => Ok(Component::Xray),
+            "busybox" => Ok(Component::Busybox),
             other => Err(format!(
-                "unknown component `{other}` (expected helper, bpf2socks, or xray)"
+                "unknown component `{other}` (expected helper, bpf2socks, xray, or busybox)"
             )),
         }
     }
@@ -133,6 +143,7 @@ impl Component {
             Component::Helper => "helper",
             Component::Bpf2Socks => "bpf2socks",
             Component::Xray => "xray",
+            Component::Busybox => "busybox",
         }
     }
 
@@ -142,6 +153,7 @@ impl Component {
             Component::Helper => "xhuskydg_helper",
             Component::Bpf2Socks => "bpf2socks",
             Component::Xray => "xray-rust",
+            Component::Busybox => "busybox",
         }
     }
 
@@ -151,6 +163,7 @@ impl Component {
             Component::Helper => "libxhuskydg_helper.so",
             Component::Bpf2Socks => "libbpf2socks.so",
             Component::Xray => "libxray.so",
+            Component::Busybox => "libbusybox.so",
         }
     }
 }
@@ -742,6 +755,28 @@ pub fn build_component(
                 .join("xray-rust");
             require_artifact(&artifact)
         }
+        Component::Busybox => {
+            let mut cmd = Command::new(&cargo);
+            cmd.current_dir(root).args([
+                "build",
+                "-p",
+                "mv2r-busybox",
+                "--bin",
+                "busybox",
+                "--target",
+                abi.rust_target(),
+            ]);
+            if release {
+                cmd.arg("--release");
+            }
+            apply_plan(&mut cmd, plan);
+            run(cmd, &format!("build busybox ({})", abi.android_name()))?;
+            let artifact = target_dir(root)
+                .join(abi.rust_target())
+                .join(profile_dir(release))
+                .join(component.exec_name());
+            require_artifact(&artifact)
+        }
     }
 }
 
@@ -1017,6 +1052,7 @@ mod tests {
         assert_eq!(Component::parse("helper").unwrap(), Component::Helper);
         assert_eq!(Component::parse("bpf2socks").unwrap(), Component::Bpf2Socks);
         assert_eq!(Component::parse("xray").unwrap(), Component::Xray);
+        assert_eq!(Component::parse("busybox").unwrap(), Component::Busybox);
         assert!(Component::parse("webui").is_err());
         assert_eq!(Component::Helper.exec_name(), "xhuskydg_helper");
         assert_eq!(Component::Helper.lib_name(), "libxhuskydg_helper.so");
@@ -1024,6 +1060,8 @@ mod tests {
         assert_eq!(Component::Bpf2Socks.lib_name(), "libbpf2socks.so");
         assert_eq!(Component::Xray.exec_name(), "xray-rust");
         assert_eq!(Component::Xray.lib_name(), "libxray.so");
+        assert_eq!(Component::Busybox.exec_name(), "busybox");
+        assert_eq!(Component::Busybox.lib_name(), "libbusybox.so");
     }
 
     #[test]

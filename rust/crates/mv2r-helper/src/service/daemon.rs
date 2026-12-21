@@ -1001,6 +1001,12 @@ pub fn run_service_real(args: &[String], out: &mut Output) -> i32 {
         service_usage(prog, out);
         return 2;
     };
+    // External-app session cleanup (was the first lines of module/service.sh):
+    // put the user's config back and drop the session's exclude list before
+    // the daemon starts.
+    let _ = crate::applets::module::restore_external_session(std::path::Path::new(
+        crate::paths::DATADIR,
+    ));
     let mut env = RealEnv::new();
     if opts.probe {
         run_probe_with(&mut RealProbeHooks, out);
