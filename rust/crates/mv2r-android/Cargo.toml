@@ -23,6 +23,13 @@ pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 # AdbCert.java: self-signed X.509 v3 certificate, SHA256withRSA over hand-written DER
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 tokio = { version = "1", features = ["net", "rt", "rt-multi-thread", "sync", "time"] }
+# Real HTTP(S)/SOCKS5 client behind HttpBridge / update check / APK download
+# (same pure-Rust TLS stack as mv2r-helper's curl applet).
+ureq = { version = "3.6", default-features = false, features = ["brotli", "gzip", "rustls-no-provider", "rustls-webpki-roots", "socks-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-rustcrypto-azul = "0.1.5"
+# Remote WebUI serves the WebUI assets out of the app's APK (RemoteWebServer.ApkAssets).
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

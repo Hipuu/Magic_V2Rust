@@ -3,48 +3,207 @@
 package com.huskydg.magicv2ray;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONObject;
 
-/** Translucent external-API prompt (U12). Request validation lives in Rust; this is the minimal prompt UI. */
+/**
+ * External API level 2 node access prompt (U12): lets the caller app's user
+ * pick anonymous (ids only) or full (real node links) access, once (10 min)
+ * or always. The grant itself is decided and stored in Rust
+ * (`externalNodeAccessOnAction`); this class only renders the dialog and
+ * returns the activity result extras.
+ */
 public class ExternalNodeAccessActivity extends Activity {
+    private JSONObject plan;
+    private String caller = "";
+    private String requested = "anonymous";
+    private boolean done = false;
+    private RadioGroup group;
+    private RadioButton anon;
+    private RadioButton full;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         NativeBridge.attach(this);
-        String plan = NativeBridge.externalNodeAccessOnCreate(NativeBridge.intentJson(getIntent(), this), null);
-        JSONObject p = NativeBridge.executePlan(this, null, plan);
-        String text = "Node access request";
-        if (p != null) {
-            String who = p.optString("label", p.optString("caller", ""));
-            if (!who.isEmpty()) text = "Allow " + who + " to read your nodes?";
+        Intent in = getIntent();
+        if (savedInstanceState != null || in == null
+                || (in.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            finish();
+            return;
         }
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(48, 48, 48, 48);
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextSize(16);
-        box.addView(tv);
-        Button close = new Button(this);
-        close.setText("Close");
-        close.setOnClickListener(new View.OnClickListener() {
+        String calling = null;
+        try {
+            calling = getCallingPackage();
+        } catch (Throwable ignored) {
+        }
+        plan = NativeBridge.executePlan(this, null,
+                NativeBridge.externalNodeAccessOnCreate(NativeBridge.intentJson(in, this), calling));
+        if (plan == null) {
+            finish();
+            return;
+        }
+        caller = plan.optString("caller", "");
+        requested = plan.optString("requestedLevel", "anonymous");
+        if (plan.optBoolean("done", false)) {
+            reply(plan);
+            return;
+        }
+        build();
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void build() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x99000000);
+        root.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                act("cancel", false, "");
             }
         });
-        box.addView(close);
-        setContentView(box);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+            }
+        });
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(20), dp(20), dp(16));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF1B1B1F);
+        bg.setCornerRadius(dp(20));
+        card.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(16), dp(24), dp(16), dp(24));
+        root.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scroll.addView(card, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        String label = plan.optString("label", caller);
+        TextView title = new TextView(this);
+        title.setText("Allow " + (label.isEmpty() ? "this app" : label) + " to read your nodes?");
+        title.setTextColor(0xFFE6E1E5);
+        title.setTextSize(19);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+
+        group = new RadioGroup(this);
+        group.setOrientation(RadioGroup.VERTICAL);
+        anon = option("Anonymous", "Name, protocol and node ids only (nodeid://<id>)");
+        full = option("Full access", "The real node links including address and port");
+        group.addView(anon);
+        group.addView(full);
+        group.check("full".equals(requested) ? full.getId() : anon.getId());
+        card.addView(group);
+
+        TextView hint = new TextView(this);
+        hint.setText("Allow once lasts 10 minutes or until the app restarts. Always allow stays until revoked in Access & logs.");
+        hint.setTextColor(0xFF938F99);
+        hint.setTextSize(12);
+        hint.setPadding(0, dp(8), 0, dp(8));
+        card.addView(hint);
+
+        card.addView(button("Allow once", 0xFF6750A4, 0xFFFFFFFF, new Runnable() {
+            @Override
+            public void run() {
+                act("grant", false, chosen());
+            }
+        }));
+        card.addView(button("Always allow", 0xFF4A4458, 0xFFE6E1E5, new Runnable() {
+            @Override
+            public void run() {
+                act("grant", true, chosen());
+            }
+        }));
+        card.addView(button("Cancel", 0x00000000, 0xFFD0BCFF, new Runnable() {
+            @Override
+            public void run() {
+                act("cancel", false, "");
+            }
+        }));
+        setContentView(root);
+    }
+
+    private RadioButton option(String label, String desc) {
+        RadioButton rb = new RadioButton(this);
+        rb.setId(View.generateViewId());
+        rb.setText(label + "\n" + desc);
+        rb.setTextColor(0xFFE6E1E5);
+        rb.setTextSize(14);
+        rb.setPadding(dp(4), dp(8), dp(4), dp(8));
+        return rb;
+    }
+
+    private Button button(String text, int bgColor, int fgColor, final Runnable onClick) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(fgColor);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bgColor);
+        g.setCornerRadius(dp(24));
+        b.setBackground(g);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onClick.run();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(4), 0, dp(4));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private String chosen() {
+        return full != null && full.isChecked() ? "full" : "anonymous";
+    }
+
+    private void act(String action, boolean always, String level) {
+        if (done) return;
+        done = true;
+        JSONObject r = NativeBridge.executePlan(this, null,
+                NativeBridge.externalNodeAccessOnAction(action, always, level, caller));
+        reply(r == null ? plan : r);
+    }
+
+    private void reply(JSONObject r) {
+        if (r == null) r = new JSONObject();
+        Intent out = new Intent();
+        JSONObject extras = r.optJSONObject("resultExtras");
+        if (extras != null) out.putExtras(NativeBridge.bundleFromJson(extras));
+        boolean granted = r.optBoolean("granted", false);
+        setResult(granted ? RESULT_OK : RESULT_CANCELED, out);
+        finish();
     }
 
     @Override
-    protected void onDestroy() {
-        super.onDestroy();
+    public void finish() {
+        super.finish();
+        overridePendingTransition(0, 0);
     }
 }

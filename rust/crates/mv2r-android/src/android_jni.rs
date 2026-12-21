@@ -1,4 +1,4 @@
-//! Android JNI boundary and component handler engine (ADR-007, U10–U15).
+//! Android JNI boundary and component handler engine (ADR-007, U10â€“U15).
 //!
 //! ADR-007 keeps only framework entry points (`Activity`, `Service`,
 //! `VpnService`, `TileService`, `ContentProvider`, receivers, `JobService`) as
@@ -28,13 +28,16 @@ use crate::android_host::{
     apk_receiver_event, external_api_info, intent_from_json, AndroidBridgeHost, AndroidHotspotHost,
     AndroidSessionHost, AndroidVpnHost, AppEnv, HostState, PlatformOps, ROOT_MODDIR, ROOT_STUB_DIR,
 };
+use crate::external_app_log;
 use crate::external_nodes;
 use crate::external_session::{self, SessionHost};
 use crate::ksu_bridge;
 use crate::org_json;
 use crate::remote_config::RemoteConfig;
+use crate::remote_runtime;
 use crate::shizuku_hotspot::{self, HotspotStartHost};
 use crate::update_check;
+use crate::update_runtime;
 use crate::vpn_plan::{self, ApplyAction, NetChange, ServiceUpdate, VpnResult};
 use regex::Regex;
 use serde_json::{json, Map, Value};
@@ -319,6 +322,10 @@ fn bundle_map(pairs: Vec<(&str, Value)>) -> Value {
 pub struct Engine {
     pub env: AppEnv,
     pub state: HostState,
+    /// Running remote WebUI server (`RemoteWebService`, non-root mode).
+    pub remote_server: Option<remote_runtime::RemoteServerHandle>,
+    /// Last error of starting the remote WebUI server (bind failure, ...).
+    pub remote_error: String,
 }
 
 impl Default for Engine {
@@ -332,6 +339,8 @@ impl Engine {
         Self {
             env: AppEnv::default(),
             state: HostState::default(),
+            remote_server: None,
+            remote_error: String::new(),
         }
     }
 
@@ -367,7 +376,10 @@ impl Engine {
 
     // ---------------------------------------------------------- MainActivity
 
-    fn process_external(
+    /// Validates the request carried by an external intent without queueing
+    /// it. A disconnect ends the active session immediately and comes back as
+    /// `{"action":"disconnect","had":bool}`.
+    fn request_external(
         &mut self,
         ops: &mut dyn PlatformOps,
         intent_v: &Value,
@@ -383,6 +395,23 @@ impl Engine {
                 &self.env.package_name,
             ),
         };
+        // ClipData / data URIs the caller granted to this intent, for asset staging.
+        let mut grants: Vec<String> = Vec::new();
+        if let Some(Value::Array(a)) = intent_v.get("clipData") {
+            for x in a {
+                if let Some(s) = x.as_str() {
+                    if !grants.iter().any(|g| g == s) {
+                        grants.push(s.to_string());
+                    }
+                }
+            }
+        }
+        if let Some(d) = intent_v.get("data").and_then(Value::as_str) {
+            if !grants.iter().any(|g| g == d) {
+                grants.push(d.to_string());
+            }
+        }
+        ops.set_external_grants(grants);
         let req = {
             let mut sh = AndroidSessionHost { ops: &mut *ops };
             self.state
@@ -399,6 +428,20 @@ impl Engine {
                 self.state.external.end(&mut sh);
             }
             return Some(json!({"action": "disconnect", "had": had}));
+        }
+        Some(req)
+    }
+
+    fn process_external(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        intent_v: &Value,
+        caller_override: Option<&str>,
+        broadcast: bool,
+    ) -> Option<Value> {
+        let req = self.request_external(ops, intent_v, caller_override, broadcast)?;
+        if req.get("action").and_then(Value::as_str) == Some("disconnect") {
+            return Some(req);
         }
         {
             let mut sh = AndroidSessionHost { ops: &mut *ops };
@@ -475,11 +518,13 @@ impl Engine {
     ) -> String {
         self.state.activity_alive = true;
         self.state.activity_resumed = true;
-        // best-effort stale session sweep
+        // best-effort stale session sweep + leftover updater/asset caches
         {
             let mut sh = AndroidSessionHost { ops: &mut *ops };
             self.state.external.sweep_stale(&mut sh);
         }
+        let _ = update_runtime::cleanup_cache_platform(ops, update_runtime::now_ms());
+        crate::external_assets::sweep_all(std::path::Path::new(&ops.env().cache_dir));
         self.state.pending.remove("link");
         self.state.pending.remove("provider_add");
         let intent = json_opt(intent_json);
@@ -494,7 +539,17 @@ impl Engine {
 
     pub fn activity_on_resume(&mut self, ops: &mut dyn PlatformOps) -> String {
         self.state.activity_resumed = true;
-        plan(ops, json!({"resumed": true}))
+        // `ApkInstaller.resumeAfterPermission`: the user came back from the
+        // "install unknown apps" screen and allowed it -> start the updater again.
+        let mut resumed_install = false;
+        if update_runtime::resume_after_permission(ops) {
+            ops.action(json!({"op": "installUpdate"}));
+            resumed_install = true;
+        }
+        plan(
+            ops,
+            json!({"resumed": true, "resumeInstall": resumed_install}),
+        )
     }
 
     pub fn activity_on_pause(&mut self, ops: &mut dyn PlatformOps) -> String {
@@ -1095,22 +1150,8 @@ impl Engine {
                 return plan(ops, json!({"bundle": bundle_map(fields)}));
             }
             if method == "getNodes" {
-                let list = ops.call("nodes.list", &json!({"level": level}));
-                let active = ops
-                    .call("nodes.active_id", &json!({"level": level}))
-                    .as_str()
-                    .unwrap_or("")
-                    .to_string();
-                let nodes = if list.is_array() {
-                    list
-                } else if let Some(s) = list.as_str() {
-                    crate::remote_json::parse(s)
-                        .ok()
-                        .filter(Value::is_array)
-                        .unwrap_or_else(|| json!([]))
-                } else {
-                    json!([])
-                };
+                let nodes = crate::android_host::platform_nodes_list(ops, &level);
+                let active = crate::android_host::platform_nodes_active_id(ops);
                 let count = nodes.as_array().map(|a| a.len()).unwrap_or(0) as i32;
                 let j = org_json::to_string(&json!({"nodes": nodes, "activeId": active}));
                 fields.push(("status", typed_string("ok")));
@@ -1119,7 +1160,7 @@ impl Engine {
                 fields.push(("activeId", typed_string(active)));
                 return plan(ops, json!({"bundle": bundle_map(fields)}));
             }
-            let active = ops.call("nodes.active", &json!({"level": level}));
+            let active = crate::android_host::platform_nodes_active(&mut self.state, ops, &level);
             if !active.is_object() {
                 fields.push(("status", typed_string("unavailable")));
                 return plan(ops, json!({"bundle": bundle_map(fields)}));
@@ -1296,7 +1337,9 @@ impl Engine {
         caller_package: Option<&str>,
     ) -> String {
         let intent = json_opt(intent_json);
-        let req = self.process_external(ops, &intent, caller_package, true);
+        // Prompt: validate only; the request is queued when the user approves
+        // (`external_prompt_on_action`), so a denied request never reaches the WebUI.
+        let req = self.request_external(ops, &intent, caller_package, true);
         plan(
             ops,
             json!({
@@ -1306,6 +1349,124 @@ impl Engine {
         )
     }
 
+    /// `ExternalPromptActivity` buttons -> Rust: `"allow"` (once), `"trust"`
+    /// (always allow) or `"deny"`/`"cancel"` with the request from
+    /// [`Self::external_prompt_on_create`] as JSON. Approving marks the request
+    /// `approved` and queues it for the WebUI (or the headless service); denying
+    /// drops its staged assets and writes the app log.
+    pub fn external_prompt_on_action(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        action: Option<&str>,
+        request_json: Option<&str>,
+    ) -> String {
+        let action = action.unwrap_or("");
+        let mut req = json_opt(request_json);
+        if !req.is_object() {
+            return error_plan("no request", ops);
+        }
+        let caller = req
+            .get("caller")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let browser = org_json::opt_bool(&req, "browser", false);
+        let stage_id = org_json::opt_string(&req, "stageId", "");
+        match action {
+            "allow" | "trust" | "auto" => {
+                let trust = action == "trust";
+                let auto = action == "auto";
+                if trust {
+                    let mut sh = AndroidSessionHost { ops: &mut *ops };
+                    self.state.external.trust_approved(&mut sh, Some(&req));
+                }
+                if !browser && !caller.is_empty() {
+                    let kind = if auto {
+                        external_app_log::K_CONNECT_AUTO
+                    } else if trust {
+                        external_app_log::K_CONNECT_ALWAYS
+                    } else {
+                        external_app_log::K_CONNECT_ONCE
+                    };
+                    let _ = ops.call(
+                        "applog.add",
+                        &json!({"pkg": caller, "kind": kind, "detail": ""}),
+                    );
+                }
+                if let Some(obj) = req.as_object_mut() {
+                    obj.insert("approved".into(), Value::Bool(true));
+                    obj.insert("cold".into(), Value::Bool(!self.state.activity_alive));
+                }
+                let mut sh = AndroidSessionHost { ops: &mut *ops };
+                self.state.external.queue(&mut sh, &req);
+                if self.state.activity_alive {
+                    ops.action(json!({
+                        "op": "evalJs",
+                        "js": "window.checkExternalRequest&&window.checkExternalRequest()"
+                    }));
+                } else {
+                    self.state.external.notify_pending(&mut sh, &req);
+                    ops.action(json!({"op": "openMainReview"}));
+                }
+                plan(
+                    ops,
+                    json!({
+                        "action": "allow",
+                        "approved": true,
+                        "queued": true,
+                        "cold": !self.state.activity_alive,
+                    }),
+                )
+            }
+            "deny" | "cancel" => {
+                if !stage_id.is_empty() {
+                    let mut sh = AndroidSessionHost { ops: &mut *ops };
+                    self.state.external.discard_stage(&mut sh, &stage_id);
+                }
+                if action == "deny" && !browser && !caller.is_empty() {
+                    let _ = ops.call(
+                        "applog.add",
+                        &json!({"pkg": caller, "kind": external_app_log::K_CONNECT_DENIED, "detail": ""}),
+                    );
+                }
+                plan(
+                    ops,
+                    json!({"action": "deny", "approved": false, "cancelled": true}),
+                )
+            }
+            _ => error_plan("bad action", ops),
+        }
+    }
+
+    fn node_access_reply_fields(
+        granted: bool,
+        level: &str,
+        persistent: bool,
+        error: Option<&str>,
+    ) -> Map<String, Value> {
+        let mut extras = vec![
+            ("granted", typed_bool(granted)),
+            ("level", typed_string(level)),
+            ("persistent", typed_bool(persistent)),
+        ];
+        if let Some(e) = error {
+            extras.push(("error", typed_string(e)));
+        }
+        let mut m = Map::new();
+        m.insert("granted".into(), Value::Bool(granted));
+        m.insert("level".into(), Value::String(level.to_string()));
+        m.insert("persistent".into(), Value::Bool(persistent));
+        m.insert(
+            "error".into(),
+            match error {
+                Some(e) => Value::String(e.to_string()),
+                None => Value::Null,
+            },
+        );
+        m.insert("resultExtras".into(), bundle_map(extras));
+        m
+    }
+
     pub fn external_node_access_on_create(
         &mut self,
         ops: &mut dyn PlatformOps,
@@ -1313,6 +1474,7 @@ impl Engine {
         caller_package: Option<&str>,
     ) -> String {
         let intent = json_opt(intent_json);
+        let extras = intent.get("extras").cloned().unwrap_or(Value::Null);
         let caller = caller_package
             .map(str::to_string)
             .or_else(|| opt_str(&intent, "caller").map(str::to_string))
@@ -1325,17 +1487,122 @@ impl Engine {
                 sh.label_of(&caller)
             }
         };
-        let level = opt_str(&intent, "level").unwrap_or(external_nodes::LEVEL_ANONYMOUS);
+        let level = opt_str(&extras, external_nodes::EXTRA_LEVEL)
+            .or_else(|| opt_str(&intent, "level"))
+            .unwrap_or(external_nodes::LEVEL_ANONYMOUS);
+        let requested: &str = external_nodes::clean_level(level);
+        if caller.is_empty() {
+            let mut m = Self::node_access_reply_fields(false, "", false, Some("unknown_caller"));
+            m.insert("done".into(), Value::Bool(true));
+            m.insert("caller".into(), Value::String(caller));
+            m.insert("label".into(), Value::String(label));
+            m.insert(
+                "requestedLevel".into(),
+                Value::String(requested.to_string()),
+            );
+            return plan(ops, Value::Object(m));
+        }
+        // Already allowed for what was asked? Reply at once (reference
+        // ExternalNodeAccessActivity.onCreate).
+        let (have, _sig, persistent) = self.node_access(ops, Some(&caller));
+        let sufficient = !have.is_empty()
+            && !(requested == external_nodes::LEVEL_FULL
+                && have == external_nodes::LEVEL_ANONYMOUS);
+        if sufficient {
+            let mut m = Self::node_access_reply_fields(true, &have, persistent, None);
+            m.insert("done".into(), Value::Bool(true));
+            m.insert("caller".into(), Value::String(caller));
+            m.insert("label".into(), Value::String(label));
+            m.insert(
+                "requestedLevel".into(),
+                Value::String(requested.to_string()),
+            );
+            return plan(ops, Value::Object(m));
+        }
         plan(
             ops,
             json!({
+                "done": false,
                 "caller": caller,
                 "label": label,
-                "requestedLevel": external_nodes::clean_level(level),
+                "requestedLevel": requested,
                 "levels": [external_nodes::LEVEL_ANONYMOUS, external_nodes::LEVEL_FULL],
                 "requestAction": external_nodes::ACTION_REQUEST_ACCESS,
             }),
         )
+    }
+
+    /// `ExternalNodeAccessActivity` buttons -> Rust: `"grant"` (with `always`
+    /// and the chosen `level`) or `"cancel"` for `caller_package`. Writes the
+    /// permanent grant preference or records a 10-minute once grant in memory
+    /// and returns the activity result extras.
+    pub fn external_node_access_on_action(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        action: Option<&str>,
+        always: bool,
+        level: Option<&str>,
+        caller_package: Option<&str>,
+    ) -> String {
+        let action = action.unwrap_or("");
+        let caller = caller_package.unwrap_or("");
+        let level = external_nodes::clean_level(level.unwrap_or(""));
+        if action == "cancel" {
+            let mut m = Self::node_access_reply_fields(false, "", false, None);
+            m.insert("action".into(), Value::String("cancel".into()));
+            return plan(ops, Value::Object(m));
+        }
+        if action != "grant" {
+            let mut m = Self::node_access_reply_fields(false, "", false, Some("bad_request"));
+            m.insert("action".into(), Value::String("cancel".into()));
+            return plan(ops, Value::Object(m));
+        }
+        if caller.is_empty() {
+            let mut m = Self::node_access_reply_fields(false, "", false, Some("unknown_caller"));
+            m.insert("action".into(), Value::String("grant".into()));
+            return plan(ops, Value::Object(m));
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let sig = {
+            let mut sh = AndroidSessionHost { ops: &mut *ops };
+            external_session::ExternalSession::signature(&mut sh, caller)
+        };
+        let mut ok = !sig.is_empty();
+        if ok && always {
+            let old = {
+                let mut sh = AndroidSessionHost { ops: &mut *ops };
+                sh.pref_get(external_nodes::PREFS, caller)
+            };
+            match external_nodes::grant_permanent(old.as_deref(), &sig, level, now) {
+                Some(value) => {
+                    let mut sh = AndroidSessionHost { ops: &mut *ops };
+                    sh.pref_put(external_nodes::PREFS, caller, &value);
+                }
+                None => ok = false,
+            }
+        } else if ok && !level.is_empty() {
+            self.state.once_grants.grant(caller, level, &sig, now);
+        }
+        if ok {
+            let kind = if always {
+                external_app_log::K_NODES_ALWAYS
+            } else {
+                external_app_log::K_NODES_ONCE
+            };
+            let _ = ops.call(
+                "applog.add",
+                &json!({"pkg": caller, "kind": kind, "detail": level}),
+            );
+        }
+        let out_level = if ok { level } else { "" };
+        let persistent = ok && always;
+        let err = if ok { None } else { Some("grant_failed") };
+        let mut m = Self::node_access_reply_fields(ok, out_level, persistent, err);
+        m.insert("action".into(), Value::String("grant".into()));
+        plan(ops, Value::Object(m))
     }
 
     pub fn provider_browser_on_create(
@@ -1353,31 +1620,77 @@ impl Engine {
     // ---------------------------------------------------------- RemoteWebService
 
     pub fn remote_web_on_start(&mut self, ops: &mut dyn PlatformOps) -> String {
-        let text = match ops.call("remote.config", &json!({})) {
-            Value::String(s) => s,
-            _ => String::new(),
-        };
+        let text = remote_runtime::read_datadir_file(ops, crate::remote_config::FILE_NAME)
+            .unwrap_or_default();
         let cfg = RemoteConfig::from_json(&text);
         if !cfg.is_usable() {
+            self.stop_remote_server();
             self.state.remote_listening = false;
+            self.remote_error.clear();
             ops.action(json!({"op": "stopSelf"}));
             return plan(ops, json!({"usable": false, "ret": 2, "error": ""}));
         }
-        self.state.remote_listening = true;
+        self.stop_remote_server();
+        self.remote_error.clear();
+        let mut listening = false;
+        if let Some(platform) = ops.remote_platform() {
+            let env = platform.env();
+            let cfg_file =
+                std::path::PathBuf::from(env.datadir()).join(crate::remote_config::FILE_NAME);
+            let apk = match platform.call("app.source_dir", &json!({})) {
+                Value::String(s) if !s.is_empty() => s,
+                _ => format!("{}/app.apk", env.moddir()),
+            };
+            let engine =
+                std::sync::Arc::new(remote_runtime::AndroidRemoteEngine::new(platform.clone()));
+            let assets = std::sync::Arc::new(remote_runtime::ApkAssets::new(apk));
+            let log_platform = platform.clone();
+            let log: crate::remote_http::LogFn = std::sync::Arc::new(move |m| {
+                let _ = log_platform.call("remote.log", &json!({"msg": m}));
+            });
+            match remote_runtime::start_server(engine, cfg.clone(), cfg_file, assets, log) {
+                Ok(handle) => {
+                    self.remote_server = Some(handle);
+                    listening = true;
+                }
+                Err(e) => {
+                    self.remote_error = e;
+                }
+            }
+        } else {
+            // Non-Android stub / host tests: plan only, no socket is bound.
+            listening = true;
+        }
+        self.state.remote_listening = listening;
         ops.action(json!({"op": "startForegroundRemote"}));
         ops.action(json!({
             "op": "remoteWebStart",
             "port": cfg.port,
             "bind": cfg.bind,
             "enabled": cfg.enabled,
+            "listening": listening,
         }));
         plan(
             ops,
-            json!({"usable": true, "ret": 1, "port": cfg.port, "bind": cfg.bind}),
+            json!({
+                "usable": true,
+                "ret": 1,
+                "port": cfg.port,
+                "bind": cfg.bind,
+                "listening": listening,
+                "error": self.remote_error.clone(),
+            }),
         )
     }
 
+    fn stop_remote_server(&mut self) {
+        if let Some(mut handle) = self.remote_server.take() {
+            handle.stop();
+        }
+    }
+
     pub fn remote_web_on_destroy(&mut self, ops: &mut dyn PlatformOps) -> String {
+        self.stop_remote_server();
         self.state.remote_listening = false;
         ops.action(json!({"op": "remoteWebStop"}));
         plan(ops, json!({"listening": false}))
@@ -1451,9 +1764,16 @@ impl Engine {
             .as_str()
             .unwrap_or("")
             .to_string();
-        let has_update =
-            org_json::opt_bool(&v, "ok", false) && org_json::opt_bool(&v, "hasUpdate", false);
-        let code = org_json::opt_long(&v, "code", 0);
+        // real `UpdateChecker.check` results use `available` / `versionCode`; the
+        // older fake/contract spelling (`hasUpdate` / `code`) stays accepted.
+        let has_update = org_json::opt_bool(&v, "ok", false)
+            && (org_json::opt_bool(&v, "available", false)
+                || org_json::opt_bool(&v, "hasUpdate", false));
+        let code = if v.get("versionCode").is_some() {
+            org_json::opt_long(&v, "versionCode", 0)
+        } else {
+            org_json::opt_long(&v, "code", 0)
+        };
         let version = org_json::opt_string(&v, "version", "");
         let notify = has_update
             && update_check::should_notify(
@@ -1544,6 +1864,57 @@ impl Engine {
         let _ = ops.call("hotspot.destroy", &json!({}));
         self.state.hotspot_session = shizuku_hotspot::HotspotSession::new();
         plan(ops, json!({"destroyed": true}))
+    }
+
+    /// `ksu.hotspotStart(options, callback)` worker (run off the UI thread):
+    /// drives [`shizuku_hotspot::HotspotSession::do_start`] over the platform
+    /// adapters and delivers `(code, out, err)` to the JS callback. Without a
+    /// bundled Shizuku/ADB transport this fails cleanly with the matching code
+    /// (`adb_not_paired` / `failed`).
+    pub fn hotspot_bridge_start(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        options: Option<&str>,
+        callback: Option<&str>,
+    ) -> String {
+        let reply = {
+            let mut host = AndroidHotspotHost { ops: &mut *ops };
+            self.state.hotspot_session.do_start(&mut host, options)
+        };
+        let cb = callback.unwrap_or("");
+        if ksu_bridge::valid_callback(Some(cb)) {
+            ops.action(json!({
+                "op": "evalJs",
+                "js": ksu_bridge::deliver_js(cb, reply.code, &reply.out, &reply.err),
+            }));
+        }
+        plan(
+            ops,
+            json!({"code": reply.code, "out": reply.out, "err": reply.err}),
+        )
+    }
+
+    /// `ksu.hotspotStop(callback)` worker.
+    pub fn hotspot_bridge_stop(
+        &mut self,
+        ops: &mut dyn PlatformOps,
+        callback: Option<&str>,
+    ) -> String {
+        let reply = {
+            let mut host = AndroidHotspotHost { ops: &mut *ops };
+            self.state.hotspot_session.stop(&mut host)
+        };
+        let cb = callback.unwrap_or("");
+        if ksu_bridge::valid_callback(Some(cb)) {
+            ops.action(json!({
+                "op": "evalJs",
+                "js": ksu_bridge::deliver_js(cb, reply.code, &reply.out, &reply.err),
+            }));
+        }
+        plan(
+            ops,
+            json!({"code": reply.code, "out": reply.out, "err": reply.err}),
+        )
     }
 
     // ---------------------------------------------------------- ADB pairing
@@ -1867,6 +2238,19 @@ pub mod stub {
     ) -> String {
         with_engine(|e, ops| e.external_node_access_on_create(ops, intent_json, caller_package))
     }
+    pub fn external_prompt_on_action(action: Option<&str>, request_json: Option<&str>) -> String {
+        with_engine(|e, ops| e.external_prompt_on_action(ops, action, request_json))
+    }
+    pub fn external_node_access_on_action(
+        action: Option<&str>,
+        always: bool,
+        level: Option<&str>,
+        caller_package: Option<&str>,
+    ) -> String {
+        with_engine(|e, ops| {
+            e.external_node_access_on_action(ops, action, always, level, caller_package)
+        })
+    }
     pub fn provider_browser_on_create(intent_json: Option<&str>) -> String {
         with_engine(|e, ops| e.provider_browser_on_create(ops, intent_json))
     }
@@ -1884,6 +2268,17 @@ pub mod stub {
     }
     pub fn update_job_on_stop() -> String {
         with_engine(|e, ops| e.update_job_on_stop(ops))
+    }
+    pub fn apk_install_run() -> String {
+        let mut ops = crate::android_host::StubOps::new();
+        let mut events: Vec<String> = Vec::new();
+        crate::update_runtime::install_update_platform(&mut ops, &mut |e| {
+            events.push(e.to_string())
+        })
+    }
+    pub fn apk_install_cancel() -> String {
+        crate::update_runtime::cancel_install();
+        r#"{"ok":true}"#.to_string()
     }
     pub fn hotspot_contract_version() -> i32 {
         static ENGINE: OnceLock<Mutex<Engine>> = OnceLock::new();
@@ -1910,6 +2305,12 @@ pub mod stub {
     }
     pub fn hotspot_destroy() -> String {
         with_engine(|e, ops| e.hotspot_destroy(ops))
+    }
+    pub fn hotspot_start_run(options: Option<&str>, callback: Option<&str>) -> String {
+        with_engine(|e, ops| e.hotspot_bridge_start(ops, options, callback))
+    }
+    pub fn hotspot_stop_run(callback: Option<&str>) -> String {
+        with_engine(|e, ops| e.hotspot_bridge_stop(ops, callback))
     }
     pub fn adb_pairing_on_start(action: Option<&str>, code: Option<&str>) -> String {
         with_engine(|e, ops| e.adb_pairing_on_start(ops, action, code))
@@ -2637,8 +3038,15 @@ mod tests {
 
     #[test]
     fn remote_web_service_plan() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut env = FakeOps::ops_with_env(true);
+        env.files_dir = dir.path().join("files").to_string_lossy().into_owned();
+        env.cache_dir = dir.path().join("cache").to_string_lossy().into_owned();
+        let data = dir.path().join("files/data");
+        std::fs::create_dir_all(&data).unwrap();
         let mut engine = Engine::new();
-        let mut ops = ops_nonroot().respond("remote.config", json!(""));
+        // missing / empty config -> not usable, service stops itself
+        let mut ops = FakeOps::new().with_env(env);
         let out = engine.remote_web_on_start(&mut ops);
         let v = crate::remote_json::parse(&out).unwrap();
         assert_eq!(v["usable"], false);
@@ -2648,18 +3056,19 @@ mod tests {
             .iter()
             .any(|a| a["op"] == "stopSelf"));
 
-        // usable config requires enabled + credentials; build JSON via set_credentials
+        // usable config requires enabled + credentials
         let mut cfg = RemoteConfig {
             enabled: true,
             ..RemoteConfig::default()
         };
         assert!(cfg.set_credentials("admin", "password123").is_none());
-        ops.responses
-            .insert("remote.config".into(), json!(cfg.to_json()));
+        std::fs::write(data.join("webui_remote.json"), cfg.to_json()).unwrap();
         let out = engine.remote_web_on_start(&mut ops);
         let v = crate::remote_json::parse(&out).unwrap();
         assert_eq!(v["usable"], true);
         assert_eq!(v["port"], 8080);
+        assert_eq!(v["listening"], true);
+        assert_eq!(v["error"], "");
         assert!(v["actions"]
             .as_array()
             .unwrap()
@@ -2668,6 +3077,54 @@ mod tests {
         assert!(engine.state.remote_listening);
         let out = engine.remote_web_on_destroy(&mut ops);
         assert!(out.contains("\"listening\":false"));
+        assert!(!engine.state.remote_listening);
+
+        // ksu.remoteWebGet / remoteWebApply now run over Rust (remote_settings + files)
+        ops.responses.insert(
+            "remote.state".into(),
+            json!({"listening": true, "log": "last line"}),
+        );
+        let out = engine.ksu_call(
+            &mut ops,
+            "remoteWebGet",
+            Some(&json!({"callback": "cbGet"}).to_string()),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        let js = v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["js"].as_str().unwrap_or("").contains("cbGet"))
+            .unwrap()["js"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(js.contains("enabled"), "{js}");
+        assert!(js.contains("listening"), "{js}");
+        assert!(js.contains("nonroot"), "{js}");
+        assert!(js.contains("last line"), "{js}");
+        let apply = json!({"enabled":true,"bind":"127.0.0.1","port":18081,"user":"admin"});
+        let out = engine.ksu_call(
+            &mut ops,
+            "remoteWebApply",
+            Some(&json!({"json": apply.to_string(), "callback": "cbApply"}).to_string()),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        let js = v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["js"].as_str().unwrap_or("").contains("cbApply"))
+            .unwrap()["js"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(js.contains("\\\"ok\\\":true"), "{js}");
+        assert!(ops.called("remote.ensure"));
+        let saved = std::fs::read_to_string(data.join("webui_remote.json")).unwrap();
+        let saved_cfg = RemoteConfig::from_json(&saved);
+        assert_eq!(saved_cfg.port, 18081);
+        assert!(saved_cfg.verify(Some("admin"), Some("password123")));
     }
 
     #[test]
@@ -2856,6 +3313,285 @@ mod tests {
         assert!(ops.called("hotspot.binder_received"));
         let _ = engine.hotspot_binder_on_call(&mut ops, Some("getStatus"), None);
         assert!(ops.called("hotspot.binder_call"));
+    }
+
+    #[test]
+    fn external_nodes_from_profiles_and_prompt_actions() {
+        use base64::Engine as _;
+        let dir = tempfile::tempdir().unwrap();
+        let files = dir.path().join("files");
+        let cache = dir.path().join("cache");
+        let data = files.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let profiles = json!({
+            "main": [{
+                "id": "n1",
+                "name": "Node 1",
+                "rawUri": "vless://uuid@example.com:443?type=tcp#Node%201",
+                "protocol": "vless",
+                "address": "example.com",
+                "port": "443"
+            }, {
+                "id": "group",
+                "name": "Group",
+                "rawUri": "pgroup://localhost/?type=random&members=[]"
+            }]
+        })
+        .to_string();
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(profiles.as_bytes());
+        std::fs::write(data.join("profiles.base64"), b64).unwrap();
+        std::fs::write(data.join("active_config.txt"), "main:n1\n").unwrap();
+
+        let cert_b64 = base64::engine::general_purpose::STANDARD.encode(b"cert");
+        let sig = crate::external_session::sha256_hex(b"cert");
+        let stored = json!({
+            "com.caller": json!({"sig": sig, "level": "full", "since": 5}).to_string()
+        });
+        let patch = |s: &str| s.replace('\\', "/");
+        let env_json = json!({
+            "packageName": "com.huskydg.magicv2ray",
+            "filesDir": patch(&files.to_string_lossy()),
+            "cacheDir": patch(&cache.to_string_lossy()),
+            "nativeLibraryDir": "/l",
+            "sdk": 34,
+            "nonRoot": true,
+            "versionName": "v7.1.6",
+            "versionCode": 251
+        })
+        .to_string();
+        let mut ops = FakeOps::new().with_env(FakeOps::ops_with_env(true));
+        ops.env.files_dir = patch(&files.to_string_lossy());
+        ops.env.cache_dir = patch(&cache.to_string_lossy());
+        ops = ops
+            .respond("sig.certs", json!([cert_b64]))
+            .respond("prefs.all", stored)
+            .respond("app.is_browser", json!(false))
+            .respond("app.label", json!("Caller App"))
+            .respond("activity.present", json!(false))
+            .respond("packages.installed", json!([]));
+        let mut engine = Engine::new();
+        let _ = engine.attach(Some(&env_json));
+
+        // getNodes: full-level list shaped by ExternalNodes.nodeJson (policy groups left out)
+        let out = engine.external_provider_call(
+            &mut ops,
+            Some("getNodes"),
+            None,
+            None,
+            Some("com.caller"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["bundle"]["status"]["v"], "ok", "{out}");
+        assert_eq!(v["bundle"]["count"]["v"], 1);
+        assert_eq!(v["bundle"]["activeId"]["v"], "n1");
+        let listed = crate::remote_json::parse(v["bundle"]["json"]["v"].as_str().unwrap()).unwrap();
+        assert_eq!(listed["nodes"][0]["id"], "n1");
+        assert_eq!(
+            listed["nodes"][0]["uri"],
+            "vless://uuid@example.com:443?type=tcp#Node%201"
+        );
+        assert_eq!(listed["nodes"][0]["category"], "main");
+        assert_eq!(listed["nodes"][0]["address"], "example.com");
+        assert_eq!(listed["activeId"], "n1");
+
+        // getActiveNode: selected node with connection state
+        let out = engine.external_provider_call(
+            &mut ops,
+            Some("getActiveNode"),
+            None,
+            None,
+            Some("com.caller"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["bundle"]["status"]["v"], "ok", "{out}");
+        assert_eq!(v["bundle"]["source"]["v"], "selected");
+        assert_eq!(v["bundle"]["connected"]["v"], false);
+        let active = crate::remote_json::parse(v["bundle"]["json"]["v"].as_str().unwrap()).unwrap();
+        assert_eq!(active["known"], true);
+        assert_eq!(active["node"]["id"], "n1");
+
+        // getNodeAccess: permission reported
+        let out = engine.external_provider_call(
+            &mut ops,
+            Some("getNodeAccess"),
+            None,
+            None,
+            Some("com.caller"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["bundle"]["granted"]["v"], true);
+        assert_eq!(v["bundle"]["persistent"]["v"], true);
+
+        // prompt: request is not queued until approved; deny leaves nothing queued
+        let intent = json!({
+            "action": "com.huskydg.magicv2ray.action.CONNECT",
+            "extras": {"uri": "freedom://localhost", "name": "Free"}
+        })
+        .to_string();
+        let out = engine.external_prompt_on_create(&mut ops, Some(&intent), Some("com.caller"));
+        let v = crate::remote_json::parse(&out).unwrap();
+        let req = v["request"].clone();
+        assert_eq!(req["action"], "connect");
+        assert_eq!(req["caller"], "com.caller");
+        assert_eq!(req["trustable"], true);
+        assert!(!engine.state.external.has_pending());
+        let out = engine.external_prompt_on_action(&mut ops, Some("deny"), Some(&req.to_string()));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["action"], "deny");
+        assert!(!engine.state.external.has_pending());
+        // approve (trust) queues the request with approved=true and trusts the caller
+        let out = engine.external_prompt_on_create(&mut ops, Some(&intent), Some("com.caller"));
+        let req = crate::remote_json::parse(&out).unwrap()["request"].clone();
+        let out = engine.external_prompt_on_action(&mut ops, Some("trust"), Some(&req.to_string()));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["action"], "allow");
+        assert_eq!(v["approved"], true);
+        assert!(engine.state.external.has_pending());
+        let queued = engine.ksu_call(&mut ops, "takeExternalRequest", Some("{}"));
+        let qv = crate::remote_json::parse(&queued).unwrap();
+        let taken = crate::remote_json::parse(qv["result"].as_str().unwrap()).unwrap();
+        assert_eq!(taken["action"], "connect");
+        assert_eq!(taken["approved"], true);
+        assert_eq!(taken["name"], "Free");
+        assert!(ops.calls.iter().any(|(o, a)| o == "prefs.put"
+            && a["name"] == "ext_trust"
+            && a["key"] == "com.caller"));
+
+        // node access grant (once, anonymous) then always full
+        let mut ops2 = ops;
+        let out = engine.external_node_access_on_create(
+            &mut ops2,
+            Some(r#"{"extras":{"level":"anonymous"}}"#),
+            Some("com.caller"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        // already permanently full from prefs.all fixture -> immediate grant
+        assert_eq!(v["done"], true);
+        assert_eq!(v["granted"], true);
+        assert_eq!(v["level"], "full");
+        assert_eq!(v["persistent"], true);
+
+        let mut engine2 = Engine::new();
+        let _ = engine2.attach(Some(&env_json));
+        let mut ops3 = FakeOps::new()
+            .with_env(engine2.env.clone())
+            .respond(
+                "sig.certs",
+                json!([base64::engine::general_purpose::STANDARD.encode(b"cert")]),
+            )
+            .respond("prefs.all", json!({}))
+            .respond("prefs.get", Value::Null)
+            .respond("activity.present", json!(false));
+        let out = engine2.external_node_access_on_create(
+            &mut ops3,
+            Some(r#"{"extras":{"level":"anonymous"}}"#),
+            Some("com.caller"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["done"], false);
+        assert_eq!(v["caller"], "com.caller");
+        assert_eq!(v["label"], "com.caller"); // app.label missing -> fallback
+        let out = engine2.external_node_access_on_action(
+            &mut ops3,
+            Some("grant"),
+            false,
+            Some("anonymous"),
+            Some("com.caller"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["granted"], true);
+        assert_eq!(v["level"], "anonymous");
+        assert_eq!(v["persistent"], false);
+        assert_eq!(v["resultExtras"]["granted"]["v"], true);
+        assert!(ops3.calls.iter().any(|(o, a)| o == "applog.add"
+            && a["kind"] == "nodes_once"
+            && a["detail"] == "anonymous"));
+        // once grant is now visible to getNodeAccess
+        let out = engine2.external_provider_call(
+            &mut ops3,
+            Some("getNodeAccess"),
+            None,
+            None,
+            Some("com.caller"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["bundle"]["level"]["v"], "anonymous");
+        assert_eq!(v["bundle"]["granted"]["v"], true);
+        // always allow stores the permanent grant
+        let out = engine2.external_node_access_on_action(
+            &mut ops3,
+            Some("grant"),
+            true,
+            Some("full"),
+            Some("com.caller"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["granted"], true);
+        assert_eq!(v["persistent"], true);
+        let saved = ops3
+            .calls
+            .iter()
+            .find(|(o, a)| o == "prefs.put" && a["name"] == "ext_nodes")
+            .expect("prefs.put ext_nodes");
+        let rec = crate::remote_json::parse(saved.1["value"].as_str().unwrap()).unwrap();
+        assert_eq!(rec["level"], "full");
+        assert!(!rec["sig"].as_str().unwrap().is_empty());
+        // cancel
+        let out = engine2.external_node_access_on_action(
+            &mut ops3,
+            Some("cancel"),
+            false,
+            None,
+            Some("com.caller"),
+        );
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["granted"], false);
+        assert_eq!(v["resultExtras"]["granted"]["v"], false);
+    }
+
+    #[test]
+    fn hotspot_bridge_start_reports_missing_transport_and_info_is_honest() {
+        let mut engine = Engine::new();
+        let mut ops = ops_nonroot()
+            .respond("vpn.engine_up", json!(true))
+            .respond("shizuku.state", json!("not_running"))
+            .respond("adb.paired", json!(false));
+        let out = engine.hotspot_bridge_start(&mut ops, Some("{}"), Some("cb"));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["code"], 1);
+        assert_eq!(v["err"], "adb_not_paired|Shizuku is not_running");
+        assert!(v["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["op"] == "evalJs" && a["js"].as_str().unwrap().contains("window['cb']")));
+        let out = engine.hotspot_bridge_stop(&mut ops, Some("cb2"));
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["code"], 0);
+        assert_eq!(v["out"], "stopped\n");
+        // hotspotInfo via ksuCall uses the Rust shizuku_hotspot::info_json
+        let out = engine.ksu_call(&mut ops, "hotspotInfo", Some("{}"));
+        let v = crate::remote_json::parse(&out).unwrap();
+        let info = crate::remote_json::parse(v["result"].as_str().unwrap()).unwrap();
+        assert_eq!(info["root"], false);
+        assert_eq!(info["shizuku"], "not_running");
+        assert_eq!(info["engineRunning"], true);
+        assert_eq!(info["state"], "IDLE");
+        assert_eq!(info["busy"], false);
+        assert_eq!(info["adbPaired"], false);
+        // root mode without transport: shim's hotspot.bind failure is reported
+        let mut root_ops = ops_root().respond("vpn.engine_up", json!(true)).respond(
+            "hotspot.bind",
+            json!({"ok": false, "code": "failed",
+                       "error": "Shizuku/ADB hotspot transport is not bundled in the shim"}),
+        );
+        let out = engine.hotspot_bridge_start(&mut root_ops, Some("{}"), None);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["code"], 1);
+        assert_eq!(
+            v["err"],
+            "failed|Shizuku/ADB hotspot transport is not bundled in the shim"
+        );
     }
 
     #[test]

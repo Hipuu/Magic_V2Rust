@@ -15,6 +15,7 @@
 //!    `rust/dist/magic_v2rust-<abi>.apk`.
 
 pub mod apk;
+pub mod payload;
 pub mod shim;
 pub mod toolchain;
 
@@ -43,15 +44,22 @@ Builds a Rust-driven Magic V2Rust APK into rust/dist/magic_v2rust-<abi>.apk:
   - builds the mv2r-android cdylib per ABI with the Android NDK clang linker
   - adds classes.dex + lib/<abi>/libmv2r_android.so, zipaligns and signs
     (debug keystore, generated on first use via keytool)
+  - bundles the prebuilt payload binaries from rust/prebuilt/<abi>/
+    (libxray.so, libxhuskydg_helper.so, libbpf2socks.so, built by
+    `cargo xtask native`) into lib/<abi>/ and, with --module-zip, also into
+    bin/<abi>/{xray,xhuskydg_helper,bpf2socks}; missing ones are skipped with
+    a note in the summary
 
 options:
   --debug             build the native library with cargo profile dev (faster, bigger)
   --abi <name>        arm64-v8a (default), x86_64, or all
   --skip-native       skip cargo/NDK; package a placeholder libmv2r_android.so
-                      (ELF header only, NOT loadable on a device)
+                      (ELF header only, NOT loadable on a device); prebuilt payload
+                      binaries are still bundled when present
   --no-sign           stop after zipalign; write the unsigned APK
   --module-zip        also add module/ installer files at the APK root so the APK
-                      doubles as a Magisk/KernelSU/APatch module zip
+                      doubles as a Magisk/KernelSU/APatch module zip (with
+                      bin/<abi>/ payload binaries when prebuilt files exist)
   --regen-shim        rewrite rust/android/shim/java/** and AndroidManifest.xml
                       from the Rust generator and exit
   -h, --help          show this help
@@ -230,6 +238,7 @@ struct ApkReport {
     signed: bool,
     verify: Option<String>,
     badging: Option<String>,
+    payload: payload::AbiPayload,
 }
 
 fn run_android(opts: &AndroidOptions) -> Result<(), String> {
@@ -445,9 +454,10 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
         base_apk.display()
     );
 
-    // 5. Native library per ABI (or placeholder).
+    // 5. Native library per ABI (or placeholder) + prebuilt payload staging.
     let profile_dir = if opts.debug { "debug" } else { "release" };
-    let mut native_paths: Vec<(Abi, PathBuf)> = Vec::new();
+    let prebuilt_root = rust_root.join("prebuilt");
+    let mut native_paths: Vec<(Abi, PathBuf, payload::AbiPayload)> = Vec::new();
     for abi in &opts.abis {
         let lib_dir = stage.join("lib").join(abi.android_name());
         fs::create_dir_all(&lib_dir)
@@ -528,7 +538,12 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
             abi.android_name(),
             fs::metadata(&dest).map(|m| m.len()).unwrap_or(0)
         );
-        native_paths.push((*abi, dest));
+        let staged = payload::stage_abi(&prebuilt_root, *abi)?;
+        println!("    {}", payload::summary_line(&staged));
+        for m in &staged.missing {
+            println!("    note: {}", m.note);
+        }
+        native_paths.push((*abi, dest, staged));
     }
 
     // 6/7. Assemble, align, sign and verify each APK.
@@ -541,7 +556,7 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
         .join("debug.keystore");
     let mut reports = Vec::new();
     let mut keystore_ready = keystore.is_file();
-    for (abi, so_path) in &native_paths {
+    for (abi, so_path, staged) in &native_paths {
         let mut additions = vec![
             AddedFile {
                 name: "classes.dex".to_string(),
@@ -554,8 +569,25 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
                 compression: EntryCompression::Deflated,
             },
         ];
+        // Prebuilt payload binaries: APK native libs (extracted by
+        // PackageManager / ModuleInstaller) and, for --module-zip, the
+        // headless module layout bin/<abi>/{xray,xhuskydg_helper,bpf2socks}.
+        for pf in &staged.files {
+            additions.push(AddedFile {
+                name: pf.apk_entry.clone(),
+                source: pf.source.clone(),
+                compression: EntryCompression::Deflated,
+            });
+        }
         if opts.module_zip {
             additions.extend(module_files(&repo));
+            for pf in &staged.files {
+                additions.push(AddedFile {
+                    name: pf.module_entry.clone(),
+                    source: pf.source.clone(),
+                    compression: EntryCompression::Deflated,
+                });
+            }
         }
         let unaligned = stage.join(format!("{}-unaligned.apk", abi.android_name()));
         assemble_apk(&base_apk, &unaligned, &additions)?;
@@ -614,6 +646,7 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
             signed: !opts.no_sign,
             verify,
             badging,
+            payload: staged.clone(),
         });
     }
 
@@ -655,11 +688,12 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
         format!(
             "Module zip files: {}",
             if opts.module_zip {
-                "included at APK root"
+                "included at APK root (+ bin/<abi>/ payload binaries)"
             } else {
                 "not included (use --module-zip)"
             }
         ),
+        payload_summary_line(&reports),
     ];
     for report in &reports {
         println!();
@@ -698,12 +732,56 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
                 }
             }
         }
+        println!("  {}", payload::summary_line(&report.payload));
+        for m in &report.payload.missing {
+            println!("  note: {}", m.note);
+        }
+        if opts.module_zip {
+            let bins: Vec<&str> = report
+                .payload
+                .files
+                .iter()
+                .map(|f| f.module_entry.as_str())
+                .collect();
+            println!(
+                "  module zip payload: {}",
+                if bins.is_empty() {
+                    "none (no prebuilt payload staged)".to_string()
+                } else {
+                    bins.join(", ")
+                }
+            );
+        }
     }
     println!();
     for line in lines.drain(..) {
         println!("  {line}");
     }
     Ok(())
+}
+
+/// Top-level summary of the prebuilt payload staging across all ABIs.
+fn payload_summary_line(reports: &[ApkReport]) -> String {
+    let libs: usize = reports.iter().map(|r| r.payload.files.len()).sum();
+    let missing: usize = reports.iter().map(|r| r.payload.missing.len()).sum();
+    let complete = reports
+        .iter()
+        .filter(|r| r.payload.is_complete() && !r.payload.files.is_empty())
+        .count();
+    if missing == 0 && libs > 0 {
+        format!(
+            "Payload: {libs} prebuilt binaries from rust/prebuilt/ staged ({complete}/{} ABIs complete)",
+            reports.len()
+        )
+    } else if libs == 0 {
+        format!(
+            "Payload: none staged from rust/prebuilt/ ({missing} missing; run `cargo xtask native --abi <abi>`)"
+        )
+    } else {
+        format!(
+            "Payload: {libs} prebuilt binaries staged, {missing} missing (run `cargo xtask native --abi <abi>`)"
+        )
+    }
 }
 
 fn count_files(dir: &Path) -> Result<usize, String> {
@@ -844,6 +922,46 @@ mod tests {
         assert_eq!(all.len(), 9, "{all:?}");
         assert!(all.contains(&"META-INF/com/google/android/updater-script".to_string()));
         assert!(all.contains(&"bin/geosite.dat".to_string()));
+    }
+
+    #[test]
+    fn payload_summary_reports_missing_and_staged_binaries() {
+        let report = |p: payload::AbiPayload| ApkReport {
+            abi: Abi::Arm64V8a,
+            path: PathBuf::from("/tmp/x.apk"),
+            size: 0,
+            signed: false,
+            verify: None,
+            badging: None,
+            payload: p,
+        };
+        let missing_one = payload::MissingPayload {
+            component: payload::PAYLOAD_COMPONENTS[0],
+            note: "run cargo xtask native".into(),
+        };
+        let empty = payload::AbiPayload {
+            abi: Abi::Arm64V8a,
+            files: vec![],
+            missing: vec![missing_one.clone(), missing_one.clone(), missing_one],
+        };
+        let line = payload_summary_line(&[report(empty)]);
+        assert!(line.contains("none staged"), "{line}");
+        assert!(line.contains("3 missing"), "{line}");
+        let staged = payload::AbiPayload {
+            abi: Abi::Arm64V8a,
+            files: vec![payload::PayloadFile {
+                apk_entry: "lib/arm64-v8a/libxray.so".into(),
+                module_entry: "bin/arm64-v8a/xray".into(),
+                source: PathBuf::from("/prebuilt/arm64-v8a/libxray.so"),
+                size: 10,
+                sha256: "0".repeat(64),
+                component: payload::PAYLOAD_COMPONENTS[0],
+            }],
+            missing: vec![],
+        };
+        let line = payload_summary_line(&[report(staged)]);
+        assert!(line.contains("1 prebuilt binaries"), "{line}");
+        assert!(line.contains("1/1 ABIs complete"), "{line}");
     }
 
     #[test]

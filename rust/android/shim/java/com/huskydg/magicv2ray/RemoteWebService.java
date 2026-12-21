@@ -10,11 +10,17 @@ import org.json.JSONObject;
 
 /**
  * Non-root remote WebUI service (U13). The Rust handler validates the saved
- * config and returns the lifecycle plan; the HTTP server itself is in
- * `mv2r-android::remote_http` and is not started by the shim yet.
+ * config and starts/stops the real `RemoteWebServer` (mv2r-android::remote_http
+ * + remote_api) on its own thread; this service holds the foreground
+ * notification while the server runs.
  */
 public final class RemoteWebService extends Service {
     static volatile String lastError = "";
+    private static volatile boolean listening = false;
+
+    static boolean isListening() {
+        return listening;
+    }
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -25,12 +31,17 @@ public final class RemoteWebService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         NativeBridge.attach(this);
         JSONObject p = NativeBridge.executePlan(this, null, NativeBridge.remoteWebOnStart());
+        if (p != null) {
+            lastError = p.optString("error", "");
+            listening = p.optBoolean("listening", false);
+        }
         return p == null ? START_NOT_STICKY : p.optInt("ret", START_NOT_STICKY);
     }
 
     @Override
     public void onDestroy() {
         NativeBridge.executePlan(this, null, NativeBridge.remoteWebOnDestroy());
+        listening = false;
         super.onDestroy();
     }
 }

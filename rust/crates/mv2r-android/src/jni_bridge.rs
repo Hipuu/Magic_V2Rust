@@ -34,11 +34,12 @@ use crate::android_host::{run_shell_script, AppEnv, PlatformOps};
 use crate::android_jni::{handlers, Engine};
 use crate::ksu_bridge::ExecResult;
 use crate::org_json;
+use crate::remote_runtime::RemotePlatform;
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::sys::{jboolean, jint, jlong, jstring};
 use jni::{JNIEnv, JavaVM};
-use serde_json::Value;
-use std::sync::{Mutex, OnceLock};
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Cached `JavaVM` (set by the first `nativeAttach`).
 static VM: OnceLock<JavaVM> = OnceLock::new();
@@ -101,12 +102,14 @@ fn with_engine<F: FnOnce(&mut Engine, &mut JniOps) -> String>(f: F) -> String {
 /// [`PlatformOps`] backed by the Java shim.
 struct JniOps {
     actions: Vec<Value>,
+    grants: Vec<String>,
 }
 
 impl JniOps {
     fn new() -> Self {
         Self {
             actions: Vec::new(),
+            grants: Vec::new(),
         }
     }
 }
@@ -125,7 +128,23 @@ impl PlatformOps for JniOps {
     }
 
     fn call(&mut self, op: &str, args: &Value) -> Value {
-        platform_call(op, args)
+        match op {
+            "http.request" => {
+                let options = org_json::opt_str(args, "options");
+                let r = crate::http_client::request(Some(&options));
+                json!({"code": r.code, "body": r.body, "meta": r.meta})
+            }
+            "http.download" => {
+                let options = org_json::opt_str(args, "options");
+                let cache = self.env().cache_dir;
+                let r = crate::http_client::download(Some(&options), std::path::Path::new(&cache));
+                json!({"code": r.code, "body": r.body, "meta": r.meta})
+            }
+            "update.check" => {
+                crate::update_runtime::check_update_platform(self, crate::update_runtime::now_ms())
+            }
+            _ => platform_call(op, args),
+        }
     }
 
     fn action(&mut self, action: Value) {
@@ -134,6 +153,72 @@ impl PlatformOps for JniOps {
 
     fn take_actions(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.actions)
+    }
+
+    fn remote_platform(&self) -> Option<Arc<dyn RemotePlatform>> {
+        Some(Arc::new(JniRemotePlatform))
+    }
+
+    fn set_external_grants(&mut self, grants: Vec<String>) {
+        self.grants = grants;
+    }
+
+    fn external_grants(&self) -> Vec<String> {
+        self.grants.clone()
+    }
+}
+
+/// Thread-safe platform handle for the background remote WebUI server: every
+/// call attaches to the JVM and uses `NativeBridge.platform` (HTTP ops run in
+/// Rust through [`crate::http_client`], not Java).
+struct JniRemotePlatform;
+
+impl RemotePlatform for JniRemotePlatform {
+    fn env(&self) -> AppEnv {
+        env_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn call(&self, op: &str, args: &Value) -> Value {
+        match op {
+            "http.request" => {
+                let options = org_json::opt_str(args, "options");
+                let r = crate::http_client::request(Some(&options));
+                json!({"code": r.code, "body": r.body, "meta": r.meta})
+            }
+            "http.download" => {
+                let options = org_json::opt_str(args, "options");
+                let cache = self.env().cache_dir;
+                let r = crate::http_client::download(Some(&options), std::path::Path::new(&cache));
+                json!({"code": r.code, "body": r.body, "meta": r.meta})
+            }
+            _ => platform_call(op, args),
+        }
+    }
+}
+
+/// Calls `NativeBridge.apkEventPost(String)` so updater progress events reach
+/// `MainActivity.apkEvent` -> `window.mvApkInstall` from any JNI worker thread.
+fn emit_apk_event(json_text: &str) {
+    let Some(vm) = VM.get() else {
+        return;
+    };
+    let Ok(mut env) = vm.attach_current_thread() else {
+        return;
+    };
+    let Ok(j) = env.new_string(json_text) else {
+        return;
+    };
+    let res = env.call_static_method(
+        "com/huskydg/magicv2ray/NativeBridge",
+        "apkEventPost",
+        "(Ljava/lang/String;)V",
+        &[JValue::Object(&j)],
+    );
+    if res.is_err() {
+        let _ = env.exception_clear();
     }
 }
 
@@ -832,6 +917,53 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_externalNodeAcce
     })
 }
 
+/// `NativeBridge.externalPromptOnAction(String action, String requestJson)`:
+/// prompt buttons (`allow` / `trust` / `deny` / `cancel`).
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_externalPromptOnAction<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    action: JString<'local>,
+    request_json: JString<'local>,
+) -> jstring {
+    let action = opt_jstring(&mut env, &action);
+    let request_json = opt_jstring(&mut env, &request_json);
+    guarded_string(&mut env, move || {
+        with_engine(|e, ops| {
+            e.external_prompt_on_action(ops, action.as_deref(), request_json.as_deref())
+        })
+    })
+}
+
+/// `NativeBridge.externalNodeAccessOnAction(String action, boolean always,
+/// String level, String callerPackage)`.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_externalNodeAccessOnAction<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    action: JString<'local>,
+    always: jboolean,
+    level: JString<'local>,
+    caller_package: JString<'local>,
+) -> jstring {
+    let action = opt_jstring(&mut env, &action);
+    let level = opt_jstring(&mut env, &level);
+    let caller_package = opt_jstring(&mut env, &caller_package);
+    guarded_string(&mut env, move || {
+        with_engine(|e, ops| {
+            e.external_node_access_on_action(
+                ops,
+                action.as_deref(),
+                always != 0,
+                level.as_deref(),
+                caller_package.as_deref(),
+            )
+        })
+    })
+}
+
 /// `NativeBridge.providerBrowserOnCreate(String intentJson)`.
 #[no_mangle]
 pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_providerBrowserOnCreate<'local>(
@@ -869,6 +1001,25 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_remoteWebOnDestr
     })
 }
 
+/// `NativeBridge.remoteWebMainRun(String moddir, String datadir, String
+/// rundir)`: root-mode `app_process` entry point (`RemoteWebMain.main`),
+/// blocks until the config file changes (0) or fails (3/4).
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_remoteWebMainRun<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    moddir: JString<'local>,
+    datadir: JString<'local>,
+    rundir: JString<'local>,
+) -> jint {
+    let moddir = opt_jstring(&mut env, &moddir).unwrap_or_default();
+    let datadir = opt_jstring(&mut env, &datadir).unwrap_or_default();
+    let rundir = opt_jstring(&mut env, &rundir).unwrap_or_default();
+    guarded_i32(4, move || {
+        crate::remote_runtime::run_root_main(&moddir, &datadir, &rundir)
+    })
+}
+
 // ------------------------------------------------------------------ UpdateJobService
 
 /// `NativeBridge.updateJobOnStart()`.
@@ -898,6 +1049,30 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_updateJobOnStop<
     _class: JClass<'local>,
 ) -> jstring {
     guarded_string(&mut env, || with_engine(|e, ops| e.update_job_on_stop(ops)))
+}
+
+/// `NativeBridge.apkInstallRun()`: worker of the in-app APK update
+/// (`ApkInstaller.start`): download, verify, `PackageInstaller` session.
+/// Progress events go to `NativeBridge.apkEventPost`.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_apkInstallRun<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    guarded_string(&mut env, || {
+        let mut ops = JniOps::new();
+        crate::update_runtime::install_update_platform(&mut ops, &mut |event| emit_apk_event(event))
+    })
+}
+
+/// `NativeBridge.apkInstallCancel()`: `ApkInstaller.cancel`.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_apkInstallCancel<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    crate::update_runtime::cancel_install();
+    to_jstring(&mut env, r#"{"ok":true}"#)
 }
 
 // ------------------------------------------------------------------ HotspotService
@@ -975,6 +1150,35 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_hotspotDestroy<'
     _class: JClass<'local>,
 ) -> jstring {
     guarded_string(&mut env, || with_engine(|e, ops| e.hotspot_destroy(ops)))
+}
+
+/// `NativeBridge.hotspotStartRun(String options, String callback)`:
+/// `ksu.hotspotStart` worker (off the WebView JavaBridge thread).
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_hotspotStartRun<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    options: JString<'local>,
+    callback: JString<'local>,
+) -> jstring {
+    let options = opt_jstring(&mut env, &options);
+    let callback = opt_jstring(&mut env, &callback);
+    guarded_string(&mut env, move || {
+        with_engine(|e, ops| e.hotspot_bridge_start(ops, options.as_deref(), callback.as_deref()))
+    })
+}
+
+/// `NativeBridge.hotspotStopRun(String callback)`: `ksu.hotspotStop` worker.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_hotspotStopRun<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    callback: JString<'local>,
+) -> jstring {
+    let callback = opt_jstring(&mut env, &callback);
+    guarded_string(&mut env, move || {
+        with_engine(|e, ops| e.hotspot_bridge_stop(ops, callback.as_deref()))
+    })
 }
 
 // ------------------------------------------------------------------ ADB pairing

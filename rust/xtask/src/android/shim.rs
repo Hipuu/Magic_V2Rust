@@ -63,6 +63,7 @@ pub fn shim_classes() -> Vec<(&'static str, String)> {
             receiver("HotspotBinderReceiver", true),
         ),
         ("RemoteWebService.java", remote_web_service()),
+        ("RemoteWebMain.java", remote_web_main()),
         ("UpdateJobService.java", update_job_service()),
         (
             "StopProxyReceiver.java",
@@ -141,23 +142,47 @@ fn main_activity() -> String {
         r##"package com.huskydg.magicv2ray;
 
 import android.app.Activity;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** WebView host entry point. Lifecycle decisions and deep-link parsing live in Rust (U10). */
 public class MainActivity extends Activity {
@@ -165,7 +190,20 @@ public class MainActivity extends Activity {
     static final String START_URL = "https://" + HOST + "/webroot/index.html";
     static volatile MainActivity current;
     static volatile boolean resumed;
+    private static final int REQ_VPN = 2;
+    private static final int REQ_SAVE = 3;
+    private static final int REQ_SAVE_ZIP = 4;
+    private static final int REQ_GEO = 11;
+    private static final String SAVE_DIR = "MagicV2Ray";
     private WebView web;
+    private FrameLayout rootLayout;
+    private View welcomeView;
+    private String pendingSaveText;
+    private String pendingSaveCb;
+    private String pendingGeoTarget;
+    private String pendingGeoCb;
+    private File pendingZip;
+    private String pendingZipCb;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -173,7 +211,7 @@ public class MainActivity extends Activity {
         current = this;
         NativeBridge.attach(this);
 
-        FrameLayout root = new FrameLayout(this);
+        rootLayout = new FrameLayout(this);
         web = new WebView(this);
         WebSettings ws = web.getSettings();
         ws.setJavaScriptEnabled(true);
@@ -206,13 +244,82 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new NativeBridge.KsuJs(this, web), "ksu");
-        root.addView(web, new FrameLayout.LayoutParams(
+        rootLayout.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(root);
+        setContentView(rootLayout);
 
         String plan = NativeBridge.activityOnCreate(savedInstanceState != null, NativeBridge.intentJson(getIntent(), this));
         NativeBridge.executePlan(this, web, plan);
-        web.loadUrl(START_URL);
+        String mode = getSharedPreferences("run_mode", MODE_PRIVATE).getString("mode", null);
+        if (mode == null) {
+            showWelcome();
+        } else {
+            web.loadUrl(START_URL);
+        }
+    }
+
+    /** First launch: pick root (module) or non-root (Android VPN) mode before the WebUI opens. */
+    private void showWelcome() {
+        if (welcomeView != null) return;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xFF121216);
+        int pad = dp(24);
+        box.setPadding(pad, dp(64), pad, pad);
+        TextView title = new TextView(this);
+        title.setText("Magic V2Ray");
+        title.setTextColor(0xFFE6E1E5);
+        title.setTextSize(28);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(title);
+        TextView body = new TextView(this);
+        body.setText("Choose how Magic V2Ray runs on this device.\n\n"
+                + "Root mode installs the module into /data/adb/modules and runs the full engine "
+                + "with per-app routing.\n\n"
+                + "Non-root mode uses Android's VPN service (no root needed, no per-app routing).\n\n"
+                + "You can switch mode later in the WebUI settings. By continuing you accept the terms of use.");
+        body.setTextColor(0xFFCAC4D0);
+        body.setTextSize(15);
+        body.setPadding(0, dp(16), 0, dp(24));
+        box.addView(body);
+        box.addView(welcomeButton("Root mode (Magisk / KernelSU / APatch)", "root", 0xFF6750A4, 0xFFFFFFFF));
+        box.addView(welcomeButton("Non-root mode (Android VPN)", "nonroot", 0xFF4A4458, 0xFFE6E1E5));
+        welcomeView = box;
+        rootLayout.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private Button welcomeButton(String label, final String mode, int bg, int fg) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextColor(fg);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bg);
+        g.setCornerRadius(dp(24));
+        b.setBackground(g);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                getSharedPreferences("run_mode", MODE_PRIVATE).edit().putString("mode", mode).apply();
+                NativeBridge.attach(MainActivity.this);
+                NativeBridge.executePlan(MainActivity.this, web, NativeBridge.ksuSetMode(mode));
+                if (welcomeView != null) {
+                    rootLayout.removeView(welcomeView);
+                    welcomeView = null;
+                }
+                web.loadUrl(START_URL);
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(6), 0, dp(6));
+        b.setLayoutParams(lp);
+        return b;
     }
 
     @Override
@@ -242,6 +349,11 @@ public class MainActivity extends Activity {
         if (current == this) current = null;
         resumed = false;
         NativeBridge.executePlan(this, web, NativeBridge.activityOnDestroy());
+        if (pendingZip != null) {
+            //noinspection ResultOfMethodCallIgnored
+            pendingZip.delete();
+            pendingZip = null;
+        }
         WebView w = web;
         web = null;
         if (w != null) {
@@ -255,8 +367,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        if (requestCode == 2) {
+        if (requestCode == REQ_VPN) {
             NativeBridge.vpnGranted = (resultCode == RESULT_OK);
+        } else if (requestCode == REQ_SAVE) {
+            finishSave(resultCode == RESULT_OK && data != null ? data.getData() : null);
+        } else if (requestCode == REQ_SAVE_ZIP) {
+            finishSaveZip(resultCode == RESULT_OK && data != null ? data.getData() : null);
+        } else if (requestCode == REQ_GEO) {
+            finishGeoImport(resultCode == RESULT_OK && data != null ? data.getData() : null);
         }
         super.onActivityResult(requestCode, resultCode, data);
     }
@@ -278,10 +396,340 @@ public class MainActivity extends Activity {
         pokeWeb("window.mvApkInstall&&window.mvApkInstall(" + JSONObject.quote(json) + ")");
     }
 
+    private static boolean validCb(String cb) {
+        return cb != null && cb.matches("[A-Za-z_$][A-Za-z0-9_$]*");
+    }
+
+    private static void evalCb(String cb, String argsJs) {
+        if (!validCb(cb)) return;
+        pokeWeb("window['" + cb + "']&&window['" + cb + "'](" + argsJs + ")");
+    }
+
+    // ------------------------------------------------------------ SAF dialogs (geo / save / export)
+
+    static void pickGeoFileAction(android.content.Context ctx, JSONObject a) {
+        if (!(ctx instanceof MainActivity)) return;
+        MainActivity m = (MainActivity) ctx;
+        String target = a.optString("target", "");
+        if (!target.isEmpty() && !target.matches("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.dat$")) return;
+        m.pendingGeoTarget = target;
+        m.pendingGeoCb = a.optString("callback", "");
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        try {
+            m.startActivityForResult(i, REQ_GEO);
+        } catch (Throwable t) {
+            m.finishGeoImport(null);
+        }
+    }
+
+    private static String sanitizeName(String display) {
+        if (display == null) return "";
+        int slash = Math.max(display.lastIndexOf('/'), display.lastIndexOf('\\'));
+        if (slash >= 0) display = display.substring(slash + 1);
+        return display.replaceAll("[^A-Za-z0-9._-]", "_");
+    }
+
+    private void finishGeoImport(final Uri uri) {
+        final String target = pendingGeoTarget == null ? "" : pendingGeoTarget;
+        final String cb = pendingGeoCb;
+        pendingGeoTarget = null;
+        pendingGeoCb = null;
+        if (!validCb(cb)) return;
+        if (uri == null) {
+            evalCb(cb, "1,\"\",\"cancelled\"");
+            return;
+        }
+        final android.content.Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String name = target == null ? "" : target;
+                if (name.isEmpty()) {
+                    try (android.database.Cursor q = getContentResolver().query(uri,
+                            new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (q != null && q.moveToFirst()) name = sanitizeName(q.getString(0));
+                    } catch (RuntimeException ignored) {
+                    }
+                    if (name.isEmpty()) name = sanitizeName(uri.getLastPathSegment());
+                }
+                if (!name.matches("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.dat$")) {
+                    evalCb(cb, "1,\"\",\"invalid file name (letters, digits, . _ - only, must end in .dat)\"");
+                    return;
+                }
+                String err;
+                File stage = new File(app.getCacheDir(), "geo_stage.dat");
+                //noinspection ResultOfMethodCallIgnored
+                stage.delete();
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(stage)) {
+                    if (in == null) {
+                        err = "cannot open the file";
+                    } else {
+                        byte[] b = new byte[64 * 1024];
+                        int n;
+                        long total = 0;
+                        int first = -1;
+                        while ((n = in.read(b)) > 0) {
+                            if (first < 0) first = b[0] & 0xFF;
+                            total += n;
+                            if (total > 256L * 1024 * 1024) {
+                                err = "file is too large";
+                                break;
+                            }
+                            out.write(b, 0, n);
+                        }
+                        err = null;
+                        if (total < 16) err = "file is empty or too small";
+                        else if (first != 0x0A) err = "not a geoip/geosite database (unexpected file header)";
+                        if (err == null) {
+                            android.content.SharedPreferences sp = app.getSharedPreferences("run_mode", MODE_PRIVATE);
+                            boolean nonRoot = "nonroot".equals(sp.getString("mode", null));
+                            if (nonRoot) {
+                                File dir = new File(new File(app.getFilesDir(), "data"), "location_assets");
+                                if (!dir.isDirectory() && !dir.mkdirs()) {
+                                    err = "cannot create " + dir;
+                                } else {
+                                    File dst = new File(dir, name);
+                                    File tmp = new File(dir, name + ".new");
+                                    try (InputStream si = new FileInputStream(stage); OutputStream so = new FileOutputStream(tmp)) {
+                                        byte[] sb = new byte[64 * 1024];
+                                        int sn;
+                                        while ((sn = si.read(sb)) > 0) so.write(sb, 0, sn);
+                                        //noinspection ResultOfMethodCallIgnored
+                                        tmp.renameTo(dst);
+                                    } catch (IOException e) {
+                                        err = "cannot write " + dst + ": " + e.getMessage();
+                                    }
+                                }
+                            } else {
+                                String dir = "/data/adb/magic_v2ray/location_assets";
+                                String cmd = "mkdir -p '" + dir + "' && cp '" + stage.getAbsolutePath() + "' '"
+                                        + dir + "/" + name + ".new' && chmod 644 '" + dir + "/" + name
+                                        + ".new' && chown 0:0 '" + dir + "/" + name + ".new' && mv -f '"
+                                        + dir + "/" + name + ".new' '" + dir + "/" + name
+                                        + "' && chcon u:object_r:system_file:s0 '" + dir + "/" + name + "' 2>/dev/null; exit $?";
+                                try {
+                                    Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+                                    int code = p.waitFor();
+                                    byte[] eb = NativeBridge.readAll(p.getErrorStream(), 4096);
+                                    err = code == 0 ? null : (eb == null || eb.length == 0 ? "cannot install the file" : new String(eb, StandardCharsets.UTF_8).trim());
+                                } catch (Throwable t) {
+                                    err = "cannot install the file: " + t.getMessage();
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable t) {
+                    err = "cannot read the file: " + t.getMessage();
+                }
+                //noinspection ResultOfMethodCallIgnored
+                stage.delete();
+                evalCb(cb, (err == null ? 0 : 1) + "," + JSONObject.quote(name) + "," + JSONObject.quote(err == null ? "" : err));
+            }
+        }, "geo-import").start();
+    }
+
+    static void saveTextFileAction(android.content.Context ctx, JSONObject a) {
+        if (!(ctx instanceof MainActivity)) return;
+        MainActivity m = (MainActivity) ctx;
+        String name = a.optString("name", "hosts.txt").replaceAll("[^A-Za-z0-9._-]", "_");
+        if (name.isEmpty()) name = "hosts.txt";
+        m.pendingSaveText = a.optString("text", "");
+        m.pendingSaveCb = a.optString("callback", "");
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TITLE, name);
+        try {
+            m.startActivityForResult(i, REQ_SAVE);
+        } catch (Throwable t) {
+            m.finishSave(null);
+        }
+    }
+
+    private void finishSave(Uri uri) {
+        String text = pendingSaveText, cb = pendingSaveCb;
+        pendingSaveText = null;
+        pendingSaveCb = null;
+        int code = 1;
+        if (uri != null && text != null) {
+            try (OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                if (o != null) {
+                    o.write(text.getBytes(StandardCharsets.UTF_8));
+                    code = 0;
+                }
+            } catch (IOException | RuntimeException ignored) {
+            }
+        }
+        evalCb(cb, String.valueOf(code));
+    }
+
+    static void exportLogsAction(android.content.Context ctx, JSONObject a) {
+        if (!(ctx instanceof MainActivity)) return;
+        final MainActivity m = (MainActivity) ctx;
+        final String cb = a.optString("callback", "");
+        final String filesJson = a.optString("filesJson", "{}");
+        final android.content.Context app = ctx.getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File zip = null;
+                try {
+                    zip = buildLogZip(app, filesJson);
+                    String where = saveZipToDownloads(app, zip);
+                    if (where == null && m != null) {
+                        final File pending = zip;
+                        zip = null;
+                        final String fcb = cb;
+                        m.runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                m.saveZipFile(pending, fcb);
+                            }
+                        });
+                        return;
+                    }
+                    evalCb(cb, "0," + JSONObject.quote(where == null ? "" : where) + ",\"\"");
+                } catch (Throwable t) {
+                    String msg = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+                    evalCb(cb, "1,\"\", " + JSONObject.quote(msg));
+                } finally {
+                    if (zip != null) {
+                        //noinspection ResultOfMethodCallIgnored
+                        zip.delete();
+                    }
+                }
+            }
+        }, "mv-log-export").start();
+    }
+
+    private static String readTextFile(File f, long max) {
+        if (f == null || !f.isFile() || f.length() > max) return null;
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] b = NativeBridge.readAll(in, max);
+            return b == null ? null : new String(b, StandardCharsets.UTF_8);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static File buildLogZip(android.content.Context app, String filesJson) throws IOException {
+        LinkedHashMap<String, String> entries = new LinkedHashMap<String, String>();
+        try {
+            JSONObject o = new JSONObject(filesJson == null || filesJson.isEmpty() ? "{}" : filesJson);
+            Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                String safe = k.replaceAll("[^A-Za-z0-9._-]", "_");
+                if (!safe.isEmpty()) entries.put(safe, o.optString(k, ""));
+            }
+        } catch (Throwable ignored) {
+        }
+        android.content.SharedPreferences sp = app.getSharedPreferences("run_mode", MODE_PRIVATE);
+        boolean nonRoot = "nonroot".equals(sp.getString("mode", null));
+        entries.put("deviceinfo.txt", "package=" + app.getPackageName()
+                + "\nsdk=" + Build.VERSION.SDK_INT + "\nmode=" + (nonRoot ? "nonroot" : "root") + "\n");
+        File files = app.getFilesDir();
+        if (nonRoot) {
+            File logs = new File(files, "stubs/logs");
+            String xr = readTextFile(new File(logs, "xray.log"), 512 * 1024);
+            entries.put("xray.log", xr == null ? "" : xr);
+            String hs = readTextFile(new File(logs, "hotspot.log"), 512 * 1024);
+            if (hs != null) entries.put("hotspot.log", hs);
+            String cfg = readTextFile(new File(files, "data/config.v3.json"), 2 * 1024 * 1024);
+            if (cfg != null) entries.put("config.json", cfg);
+        }
+        File dir = new File(app.getCacheDir(), "export");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        File zip = new File(dir, "MagicV2Ray_logs_" + stamp + ".zip");
+        try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(zip))) {
+            for (Map.Entry<String, String> e : entries.entrySet()) {
+                z.putNextEntry(new ZipEntry(e.getKey()));
+                String text = e.getValue() == null ? "" : e.getValue();
+                z.write(text.getBytes(StandardCharsets.UTF_8));
+                z.closeEntry();
+            }
+        }
+        return zip;
+    }
+
+    private static String saveZipToDownloads(android.content.Context app, File zip) throws IOException {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, zip.getName());
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_DIR);
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        if (uri == null) return null;
+        try (OutputStream o = app.getContentResolver().openOutputStream(uri)) {
+            if (o == null) throw new IOException("cannot open the new file in Downloads");
+            try (InputStream in = new FileInputStream(zip)) {
+                byte[] b = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            }
+        } catch (IOException | RuntimeException e) {
+            app.getContentResolver().delete(uri, null, null);
+            throw e instanceof IOException ? (IOException) e : new IOException(e);
+        }
+        ContentValues done = new ContentValues();
+        done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        app.getContentResolver().update(uri, done, null, null);
+        return Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_DIR + "/" + zip.getName();
+    }
+
+    private void saveZipFile(File zip, String callback) {
+        pendingZip = zip;
+        pendingZipCb = callback;
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip")
+                .putExtra(Intent.EXTRA_TITLE, zip.getName());
+        try {
+            startActivityForResult(i, REQ_SAVE_ZIP);
+        } catch (Throwable t) {
+            finishSaveZip(null);
+        }
+    }
+
+    private void finishSaveZip(Uri uri) {
+        File zip = pendingZip;
+        String cb = pendingZipCb;
+        pendingZip = null;
+        pendingZipCb = null;
+        int code = 1;
+        String err = "cancelled";
+        if (uri != null && zip != null) {
+            try (OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                if (o != null) {
+                    try (InputStream in = new FileInputStream(zip)) {
+                        byte[] b = new byte[64 * 1024];
+                        int n;
+                        while ((n = in.read(b)) > 0) o.write(b, 0, n);
+                    }
+                    code = 0;
+                    err = "";
+                }
+            } catch (IOException | RuntimeException e) {
+                err = String.valueOf(e.getMessage());
+            }
+        }
+        if (zip != null) {
+            //noinspection ResultOfMethodCallIgnored
+            zip.delete();
+        }
+        evalCb(cb, code + ",\"\"," + JSONObject.quote(err));
+    }
+
     private static String mimeOf(String path) {
         String p = path.toLowerCase();
         if (p.endsWith(".html") || p.endsWith(".htm")) return "text/html";
-        if (p.endsWith(".js")) return "application/javascript";
+        if (p.endsWith(".js") || p.endsWith(".mjs")) return "application/javascript";
         if (p.endsWith(".css")) return "text/css";
         if (p.endsWith(".json")) return "application/json";
         if (p.endsWith(".wasm")) return "application/wasm";
@@ -827,75 +1275,440 @@ public class ExternalHeadlessService extends Service {
 }
 
 fn prompt_activity(class: &str) -> String {
-    let is_node = class == "ExternalNodeAccessActivity";
-    let call = if is_node {
-        r##"String plan = NativeBridge.externalNodeAccessOnCreate(NativeBridge.intentJson(getIntent(), this), null);
-        JSONObject p = NativeBridge.executePlan(this, null, plan);
-        String text = "Node access request";
-        if (p != null) {
-            String who = p.optString("label", p.optString("caller", ""));
-            if (!who.isEmpty()) text = "Allow " + who + " to read your nodes?";
-        }"##
-    } else {
-        r##"String plan = NativeBridge.externalPromptOnCreate(NativeBridge.intentJson(getIntent(), this), null);
-        JSONObject p = NativeBridge.executePlan(this, null, plan);
-        String text = "Connection request";
-        if (p != null) {
-            JSONObject req = p.optJSONObject("request");
-            if (req != null) {
-                String name = req.optString("name", "");
-                String caller = req.optString("callerLabel", req.optString("caller", ""));
-                text = "Connection request" + (name.isEmpty() ? "" : ": " + name)
-                        + (caller.isEmpty() ? "" : " (" + caller + ")");
-            }
-        }"##
-    };
-    let src = r##"package com.huskydg.magicv2ray;
+    if class == "ExternalNodeAccessActivity" {
+        return java_file(
+            r##"package com.huskydg.magicv2ray;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONObject;
 
-/** Translucent external-API prompt (U12). Request validation lives in Rust; this is the minimal prompt UI. */
-public class __CLASS__ extends Activity {
+/**
+ * External API level 2 node access prompt (U12): lets the caller app's user
+ * pick anonymous (ids only) or full (real node links) access, once (10 min)
+ * or always. The grant itself is decided and stored in Rust
+ * (`externalNodeAccessOnAction`); this class only renders the dialog and
+ * returns the activity result extras.
+ */
+public class ExternalNodeAccessActivity extends Activity {
+    private JSONObject plan;
+    private String caller = "";
+    private String requested = "anonymous";
+    private boolean done = false;
+    private RadioGroup group;
+    private RadioButton anon;
+    private RadioButton full;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         NativeBridge.attach(this);
-        __CALL__
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(48, 48, 48, 48);
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextSize(16);
-        box.addView(tv);
-        Button close = new Button(this);
-        close.setText("Close");
-        close.setOnClickListener(new View.OnClickListener() {
+        Intent in = getIntent();
+        if (savedInstanceState != null || in == null
+                || (in.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            finish();
+            return;
+        }
+        String calling = null;
+        try {
+            calling = getCallingPackage();
+        } catch (Throwable ignored) {
+        }
+        plan = NativeBridge.executePlan(this, null,
+                NativeBridge.externalNodeAccessOnCreate(NativeBridge.intentJson(in, this), calling));
+        if (plan == null) {
+            finish();
+            return;
+        }
+        caller = plan.optString("caller", "");
+        requested = plan.optString("requestedLevel", "anonymous");
+        if (plan.optBoolean("done", false)) {
+            reply(plan);
+            return;
+        }
+        build();
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void build() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x99000000);
+        root.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                act("cancel", false, "");
+            }
+        });
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+            }
+        });
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(20), dp(20), dp(16));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF1B1B1F);
+        bg.setCornerRadius(dp(20));
+        card.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(16), dp(24), dp(16), dp(24));
+        root.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scroll.addView(card, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        String label = plan.optString("label", caller);
+        TextView title = new TextView(this);
+        title.setText("Allow " + (label.isEmpty() ? "this app" : label) + " to read your nodes?");
+        title.setTextColor(0xFFE6E1E5);
+        title.setTextSize(19);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+
+        group = new RadioGroup(this);
+        group.setOrientation(RadioGroup.VERTICAL);
+        anon = option("Anonymous", "Name, protocol and node ids only (nodeid://<id>)");
+        full = option("Full access", "The real node links including address and port");
+        group.addView(anon);
+        group.addView(full);
+        group.check("full".equals(requested) ? full.getId() : anon.getId());
+        card.addView(group);
+
+        TextView hint = new TextView(this);
+        hint.setText("Allow once lasts 10 minutes or until the app restarts. Always allow stays until revoked in Access & logs.");
+        hint.setTextColor(0xFF938F99);
+        hint.setTextSize(12);
+        hint.setPadding(0, dp(8), 0, dp(8));
+        card.addView(hint);
+
+        card.addView(button("Allow once", 0xFF6750A4, 0xFFFFFFFF, new Runnable() {
+            @Override
+            public void run() {
+                act("grant", false, chosen());
+            }
+        }));
+        card.addView(button("Always allow", 0xFF4A4458, 0xFFE6E1E5, new Runnable() {
+            @Override
+            public void run() {
+                act("grant", true, chosen());
+            }
+        }));
+        card.addView(button("Cancel", 0x00000000, 0xFFD0BCFF, new Runnable() {
+            @Override
+            public void run() {
+                act("cancel", false, "");
+            }
+        }));
+        setContentView(root);
+    }
+
+    private RadioButton option(String label, String desc) {
+        RadioButton rb = new RadioButton(this);
+        rb.setId(View.generateViewId());
+        rb.setText(label + "\n" + desc);
+        rb.setTextColor(0xFFE6E1E5);
+        rb.setTextSize(14);
+        rb.setPadding(dp(4), dp(8), dp(4), dp(8));
+        return rb;
+    }
+
+    private Button button(String text, int bgColor, int fgColor, final Runnable onClick) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(fgColor);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bgColor);
+        g.setCornerRadius(dp(24));
+        b.setBackground(g);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onClick.run();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(4), 0, dp(4));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private String chosen() {
+        return full != null && full.isChecked() ? "full" : "anonymous";
+    }
+
+    private void act(String action, boolean always, String level) {
+        if (done) return;
+        done = true;
+        JSONObject r = NativeBridge.executePlan(this, null,
+                NativeBridge.externalNodeAccessOnAction(action, always, level, caller));
+        reply(r == null ? plan : r);
+    }
+
+    private void reply(JSONObject r) {
+        if (r == null) r = new JSONObject();
+        Intent out = new Intent();
+        JSONObject extras = r.optJSONObject("resultExtras");
+        if (extras != null) out.putExtras(NativeBridge.bundleFromJson(extras));
+        boolean granted = r.optBoolean("granted", false);
+        setResult(granted ? RESULT_OK : RESULT_CANCELED, out);
+        finish();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        overridePendingTransition(0, 0);
+    }
+}
+"##,
+        );
+    }
+    java_file(
+        r##"package com.huskydg.magicv2ray;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * External connect prompt (U12): asks the user before an app connects
+ * through Magic V2Ray. Buttons call Rust (`externalPromptOnAction`): allow
+ * once, always allow (trust) or deny; dismissing the dialog is a denial and
+ * removes staged assets. The WebUI performs the connect afterwards.
+ */
+public class ExternalPromptActivity extends Activity {
+    private JSONObject plan;
+    private JSONObject req;
+    private boolean done = false;
+    private boolean shown = false;
+    private String caller = "";
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        NativeBridge.attach(this);
+        Intent in = getIntent();
+        if (savedInstanceState != null || in == null
+                || (in.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            finish();
+            return;
+        }
+        String calling = null;
+        try {
+            if (in.getAction() == null || !"com.huskydg.magicv2ray.action.REVIEW".equals(in.getAction())) {
+                calling = getCallingPackage();
+            }
+        } catch (Throwable ignored) {
+        }
+        plan = NativeBridge.executePlan(this, null,
+                NativeBridge.externalPromptOnCreate(NativeBridge.intentJson(in, this), calling));
+        if (plan == null) {
+            finish();
+            return;
+        }
+        req = plan.optJSONObject("request");
+        if (req == null) {
+            finish();
+            return;
+        }
+        String action = req.optString("action", "");
+        if ("disconnect".equals(action)) {
+            done = true;
+            finish();
+            return;
+        }
+        if (!"connect".equals(action)) {
+            done = true;
+            finish();
+            return;
+        }
+        caller = req.optString("caller", "");
+        build();
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void build() {
+        shown = true;
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x99000000);
+        root.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 finish();
             }
         });
-        box.addView(close);
-        setContentView(box);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+            }
+        });
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(20), dp(20), dp(16));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF1B1B1F);
+        bg.setCornerRadius(dp(20));
+        card.setBackground(bg);
+        root.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scroll.addView(card, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        String name = req.optString("name", "");
+        String label = req.optString("callerLabel", caller);
+        if (label.isEmpty()) label = "An app";
+        TextView title = new TextView(this);
+        title.setText("Allow " + label + " to connect through Magic V2Ray?");
+        title.setTextColor(0xFFE6E1E5);
+        title.setTextSize(19);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+
+        TextView detail = new TextView(this);
+        StringBuilder sb = new StringBuilder();
+        if (!name.isEmpty()) sb.append("Connection: ").append(name).append('\n');
+        String uri = req.optString("uri", "");
+        if (!uri.isEmpty()) {
+            int cut = uri.indexOf("://");
+            String scheme = cut > 0 ? uri.substring(0, cut).toLowerCase() : "node";
+            sb.append("Protocol: ").append(scheme).append('\n');
+        }
+        JSONArray ex = req.optJSONArray("exclude");
+        if (ex != null && ex.length() > 0) {
+            sb.append("Excluded apps: ").append(ex.length()).append('\n');
+        }
+        JSONObject ov = req.optJSONObject("overrides");
+        if (ov != null && ov.length() > 0) {
+            sb.append("Temporary settings overrides: ").append(ov.length()).append(" section(s)\n");
+        }
+        if (req.optBoolean("browser", false)) sb.append("Requested by a browser link\n");
+        detail.setText(sb.toString().trim());
+        detail.setTextColor(0xFFCAC4D0);
+        detail.setTextSize(14);
+        detail.setPadding(0, dp(10), 0, dp(8));
+        card.addView(detail);
+
+        TextView warn = new TextView(this);
+        warn.setText("Nothing is connected until the WebUI finishes the session. Always allow trusts this app for simple requests.");
+        warn.setTextColor(0xFF938F99);
+        warn.setTextSize(12);
+        warn.setPadding(0, 0, 0, dp(8));
+        card.addView(warn);
+
+        boolean canTrust = req.optBoolean("trustable", false);
+        if (canTrust) {
+            card.addView(button("Always allow", 0xFF6750A4, 0xFFFFFFFF, new Runnable() {
+                @Override
+                public void run() {
+                    act("trust");
+                }
+            }));
+        }
+        card.addView(button("Allow once", canTrust ? 0xFF4A4458 : 0xFF6750A4,
+                canTrust ? 0xFFE6E1E5 : 0xFFFFFFFF, new Runnable() {
+                    @Override
+                    public void run() {
+                        act("allow");
+                    }
+                }));
+        card.addView(button("Deny", 0x00000000, 0xFFD0BCFF, new Runnable() {
+            @Override
+            public void run() {
+                act("deny");
+            }
+        }));
+        setContentView(root);
+    }
+
+    private Button button(String text, int bgColor, int fgColor, final Runnable onClick) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(fgColor);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bgColor);
+        g.setCornerRadius(dp(24));
+        b.setBackground(g);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onClick.run();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(4), 0, dp(4));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void act(String action) {
+        if (done) return;
+        done = true;
+        NativeBridge.executePlan(this, null,
+                NativeBridge.externalPromptOnAction(action, req == null ? "{}" : req.toString()));
+        finish();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        overridePendingTransition(0, 0);
     }
 
     @Override
     protected void onDestroy() {
+        // dismissed / destroyed without a choice: deny and drop staged assets
+        if (!done && req != null) {
+            String action = shown ? "deny" : "cancel";
+            NativeBridge.externalPromptOnAction(action, req.toString());
+        }
         super.onDestroy();
     }
 }
-"##
-    .replace("__CLASS__", class)
-    .replace("__CALL__", call);
-    java_file(&src)
+"##,
+    )
 }
 
 fn provider_browser_activity() -> String {
@@ -1208,11 +2021,17 @@ import org.json.JSONObject;
 
 /**
  * Non-root remote WebUI service (U13). The Rust handler validates the saved
- * config and returns the lifecycle plan; the HTTP server itself is in
- * `mv2r-android::remote_http` and is not started by the shim yet.
+ * config and starts/stops the real `RemoteWebServer` (mv2r-android::remote_http
+ * + remote_api) on its own thread; this service holds the foreground
+ * notification while the server runs.
  */
 public final class RemoteWebService extends Service {
     static volatile String lastError = "";
+    private static volatile boolean listening = false;
+
+    static boolean isListening() {
+        return listening;
+    }
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -1223,13 +2042,91 @@ public final class RemoteWebService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         NativeBridge.attach(this);
         JSONObject p = NativeBridge.executePlan(this, null, NativeBridge.remoteWebOnStart());
+        if (p != null) {
+            lastError = p.optString("error", "");
+            listening = p.optBoolean("listening", false);
+        }
         return p == null ? START_NOT_STICKY : p.optInt("ret", START_NOT_STICKY);
     }
 
     @Override
     public void onDestroy() {
         NativeBridge.executePlan(this, null, NativeBridge.remoteWebOnDestroy());
+        listening = false;
         super.onDestroy();
+    }
+}
+"##,
+    )
+}
+
+fn remote_web_main() -> String {
+    java_file(
+        r##"package com.huskydg.magicv2ray;
+
+import android.os.Build;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * Root-mode remote WebUI daemon (U13): started by the native service as
+ * `app_process ... com.huskydg.magicv2ray.RemoteWebMain <moddir> <datadir> <rundir>`.
+ * Loads `libmv2r_android.so` (from the APK's native library dir or extracted
+ * from `<moddir>/app.apk`) and blocks in `NativeBridge.remoteWebMainRun`, which
+ * serves the WebUI with RemoteRootEngine until `webui_remote.json` changes.
+ * Exit codes: 0 config changed, 2 usage, 3 off/no credentials, 4 cannot listen.
+ */
+public final class RemoteWebMain {
+    private RemoteWebMain() {
+    }
+
+    public static void main(String[] args) {
+        if (args.length < 3) {
+            System.err.println("usage: RemoteWebMain <moddir> <datadir> <rundir>");
+            System.exit(2);
+            return;
+        }
+        try {
+            loadNative(args[0], args[1]);
+            int code = NativeBridge.remoteWebMainRun(args[0], args[1], args[2]);
+            System.exit(code);
+        } catch (Throwable t) {
+            System.err.println("cannot start the remote WebUI: " + t);
+            System.exit(4);
+        }
+    }
+
+    private static void loadNative(String moddir, String datadir) throws Exception {
+        try {
+            System.loadLibrary("mv2r_android");
+            return;
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+        // app_process has no native library search path: extract the library
+        // shipped in the APK and load it by absolute path.
+        File apk = new File(moddir, "app.apk");
+        File out = new File(datadir, "libmv2r_android.so");
+        try (ZipFile zf = new ZipFile(apk)) {
+            ZipEntry entry = null;
+            for (String abi : Build.SUPPORTED_ABIS) {
+                entry = zf.getEntry("lib/" + abi + "/libmv2r_android.so");
+                if (entry != null) break;
+            }
+            if (entry == null) throw new UnsatisfiedLinkError("libmv2r_android.so is not in " + apk);
+            File parent = out.getParentFile();
+            if (parent != null) parent.mkdirs();
+            try (InputStream in = zf.getInputStream(entry); FileOutputStream fo = new FileOutputStream(out)) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) fo.write(buf, 0, n);
+            }
+        }
+        System.setProperty("mv2r.nativeLib", out.getAbsolutePath());
+        System.load(out.getAbsolutePath());
     }
 }
 "##,
@@ -1333,12 +2230,22 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
 import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.Icon;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
@@ -1364,7 +2271,9 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.nio.charset.StandardCharsets;
@@ -1385,10 +2294,23 @@ import java.util.zip.ZipFile;
  */
 public final class NativeBridge {
     static {
-        System.loadLibrary("mv2r_android");
+        try {
+            System.loadLibrary("mv2r_android");
+        } catch (UnsatisfiedLinkError e) {
+            // `app_process` (RemoteWebMain) has no native library search path:
+            // RemoteWebMain extracts the .so from the APK and sets this property.
+            String p = System.getProperty("mv2r.nativeLib");
+            if (p == null || p.isEmpty()) throw e;
+            System.load(p);
+        }
     }
 
     private NativeBridge() {
+    }
+
+    /** Updater progress hook called from Rust JNI worker threads (ApkInstaller.emit). */
+    static void apkEventPost(String json) {
+        MainActivity.apkEvent(json == null ? "{}" : json);
     }
 
     // ---- core diagnostics
@@ -1438,17 +2360,22 @@ public final class NativeBridge {
     static native String externalHeadlessOnStart();
     static native String externalHeadlessOnDestroy();
     static native String externalPromptOnCreate(String intentJson, String callerPackage);
+    static native String externalPromptOnAction(String action, String requestJson);
     static native String externalNodeAccessOnCreate(String intentJson, String callerPackage);
+    static native String externalNodeAccessOnAction(String action, boolean always, String level, String callerPackage);
     static native String providerBrowserOnCreate(String intentJson);
 
-    // ---- RemoteWebService
+    // ---- RemoteWebService / RemoteWebMain
     static native String remoteWebOnStart();
     static native String remoteWebOnDestroy();
+    static native int remoteWebMainRun(String moddir, String datadir, String rundir);
 
-    // ---- UpdateJobService
+    // ---- UpdateJobService / ApkInstaller
     static native String updateJobOnStart();
     static native String updateJobRun();
     static native String updateJobOnStop();
+    static native String apkInstallRun();
+    static native String apkInstallCancel();
 
     // ---- HotspotService (AIDL)
     static native int hotspotContractVersion();
@@ -1458,6 +2385,8 @@ public final class NativeBridge {
     static native String hotspotStop();
     static native String hotspotGetStatus();
     static native String hotspotDestroy();
+    static native String hotspotStartRun(String options, String callback);
+    static native String hotspotStopRun(String callback);
 
     // ---- ADB pairing
     static native String adbPairingOnStart(String action, String code);
@@ -1578,6 +2507,15 @@ public final class NativeBridge {
                 }
             }
             o.put("extras", ex);
+            ClipData clip = i.getClipData();
+            if (clip != null) {
+                JSONArray cd = new JSONArray();
+                for (int k = 0; k < clip.getItemCount(); k++) {
+                    Uri u = clip.getItemAt(k).getUri();
+                    if (u != null) cd.put(u.toString());
+                }
+                o.put("clipData", cd);
+            }
             if (ctx instanceof Activity) {
                 Uri r = ((Activity) ctx).getReferrer();
                 if (r != null) o.put("referrer", r.toString());
@@ -1679,9 +2617,37 @@ public final class NativeBridge {
                 }
                 break;
             case "pickGeoFile":
+                MainActivity.pickGeoFileAction(ctx, a);
+                break;
             case "saveTextFile":
+                MainActivity.saveTextFileAction(ctx, a);
+                break;
             case "exportLogs":
-                Log.i("mv2r", op + " is not wired in the generated shim UI");
+                MainActivity.exportLogsAction(ctx, a);
+                break;
+            case "openMainReview": {
+                Intent i = new Intent(ctx, MainActivity.class)
+                        .setAction("com.huskydg.magicv2ray.action.REVIEW")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                try {
+                    ctx.startActivity(i);
+                } catch (Throwable ignored) {
+                }
+                break;
+            }
+            case "installUpdate": {
+                final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        String plan = NativeBridge.apkInstallRun();
+                        NativeBridge.executePlan(app, null, plan);
+                    }
+                }, "mv-apk-update").start();
+                break;
+            }
+            case "cancelUpdateInstall":
+                NativeBridge.apkInstallCancel();
                 break;
             case "openProvider": {
                 Intent i = new Intent(ctx, ProviderBrowserActivity.class)
@@ -1731,8 +2697,10 @@ public final class NativeBridge {
                 break;
             case "notifyUpdate": {
                 String v = a.optString("version");
+                Intent open = new Intent(ctx, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 postNotification(ctx, "mv_update", 4, "Update available",
-                        v.isEmpty() ? "A new version is available" : v, null, false);
+                        v.isEmpty() ? "A new version is available" : v, open, false);
                 break;
             }
             case "apkEvent":
@@ -1797,12 +2765,34 @@ public final class NativeBridge {
             case "openAdbPairing":
                 ctx.startActivity(new Intent(ctx, AdbPairActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 break;
-            case "hotspot.start":
-                toast(ctx, "Hotspot requires Shizuku or ADB pairing (not bundled in this shim)");
+            case "hotspot.start": {
+                final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+                final String opts = a.optString("options");
+                final String cb = a.optString("callback");
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        String plan = NativeBridge.hotspotStartRun(opts, cb);
+                        NativeBridge.executePlan(app, null, plan);
+                    }
+                }, "mv-hotspot-start").start();
                 break;
-            case "hotspot.stop":
+            }
+            case "hotspot.stop": {
+                final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+                final String cb = a.optString("callback");
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        String plan = NativeBridge.hotspotStopRun(cb);
+                        NativeBridge.executePlan(app, null, plan);
+                    }
+                }, "mv-hotspot-stop").start();
+                break;
+            }
             case "adbPair":
-                Log.i("mv2r", op + " transport is not bundled in the shim");
+                Log.i("mv2r", "adb pairing transport is not bundled in the shim");
+                toast(ctx, "ADB pairing transport is not bundled");
                 break;
             case "remoteWebStart":
             case "remoteWebStop":
@@ -2353,6 +3343,7 @@ public final class NativeBridge {
                         JobInfo ji = new JobInfo.Builder(jobId, new ComponentName(app, UpdateJobService.class))
                                 .setPeriodic(24 * 3600 * 1000L)
                                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                                .setPersisted(true)
                                 .build();
                         js.schedule(ji);
                     }
@@ -2362,10 +3353,14 @@ public final class NativeBridge {
                     app.getSharedPreferences("run_mode", Context.MODE_PRIVATE).edit()
                             .putString("mode", a.optString("mode")).apply();
                     return null;
-                case "provider.pinShortcut":
-                    return "false";
-                case "notif.trafficEnabled":
-                    return "false";
+                case "provider.pinShortcut": {
+                    return pinProviderShortcut(app, a) ? "true" : "false";
+                }
+                case "notif.trafficEnabled": {
+                    boolean on = app.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                            .getBoolean("notif_traffic", false);
+                    return on ? "true" : "false";
+                }
                 case "notif.setTraffic":
                     app.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit()
                             .putBoolean("notif_traffic", a.optBoolean("on", false)).apply();
@@ -2477,6 +3472,9 @@ public final class NativeBridge {
                     return JSONObject.quote("{}");
                 case "hotspot.request_permission":
                     return JSONObject.quote("unavailable");
+                case "hotspot.start_run":
+                case "hotspot.stop_run":
+                    return null;
                 case "hotspot.contract_version":
                     return "1";
                 case "hotspot.check_compatibility":
@@ -2487,10 +3485,86 @@ public final class NativeBridge {
                 case "hotspot.engine_up":
                 case "adb.paired":
                     return "false";
-                case "shizuku.state":
-                    return JSONObject.quote("unavailable");
-                case "nonroot.ensure":
-                    return jo("ok", true).toString();
+                case "shizuku.state": {
+                    // The Shizuku binder library is not bundled: report whether the
+                    // Shizuku app is installed, never "ready"/"permission".
+                    boolean installed = false;
+                    PackageManager pm = app.getPackageManager();
+                    for (String p : new String[]{"moe.shizuku.privileged.api", "moe.shizuku.redirect"}) {
+                        try {
+                            pm.getPackageInfo(p, 0);
+                            installed = true;
+                            break;
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    return JSONObject.quote(installed ? "not_running" : "not_installed");
+                }
+                case "nonroot.ensure": {
+                    // NonRootEnv.ensure: private-storage layout, native lib symlinks,
+                    // geo databases from the APK's `bin/` zip entries.
+                    try {
+                        File files = app.getFilesDir();
+                        File module = new File(files, "module");
+                        File bin = new File(module, "bin");
+                        File data = new File(files, "data");
+                        File stubs = new File(files, "stubs");
+                        for (File d : new File[]{data, bin, new File(stubs, "run"),
+                                new File(stubs, "logs"), new File(stubs, "proc")}) {
+                            if (!d.isDirectory() && !d.mkdirs()) {
+                                return jo("ok", false, "error", "cannot create " + d).toString();
+                            }
+                        }
+                        String libDir = app.getApplicationInfo().nativeLibraryDir;
+                        String[][] links = {
+                                {"xray", "libxray.so"},
+                                {"xhuskydg_helper", "libxhuskydg_helper.so"},
+                                {"curl", "libxhuskydg_helper.so"},
+                        };
+                        for (String[] l : links) {
+                            File target = new File(libDir, l[1]);
+                            File link = new File(bin, l[0]);
+                            if (!target.isFile()) {
+                                return jo("ok", false, "error", "missing native binary: " + l[1]).toString();
+                            }
+                            String cur = null;
+                            try {
+                                cur = android.system.Os.readlink(link.getPath());
+                            } catch (Throwable ignored) {
+                            }
+                            if (!target.getPath().equals(cur)) {
+                                //noinspection ResultOfMethodCallIgnored
+                                link.delete();
+                                try {
+                                    android.system.Os.symlink(target.getPath(), link.getPath());
+                                } catch (Throwable t) {
+                                    return jo("ok", false, "error", "symlink " + link + ": " + t.getMessage()).toString();
+                                }
+                            }
+                        }
+                        try (ZipFile zf = new ZipFile(app.getApplicationInfo().sourceDir)) {
+                            for (String g : new String[]{"geoip.dat", "geosite.dat"}) {
+                                ZipEntry e = zf.getEntry("bin/" + g);
+                                if (e == null) {
+                                    return jo("ok", false, "error", "not in APK: bin/" + g).toString();
+                                }
+                                File dst = new File(bin, g);
+                                if (dst.isFile() && dst.length() == e.getSize()) continue;
+                                File tmp = new File(dst.getPath() + ".new");
+                                try (InputStream in = zf.getInputStream(e); FileOutputStream out = new FileOutputStream(tmp)) {
+                                    byte[] b = new byte[64 * 1024];
+                                    int n;
+                                    while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                                }
+                                //noinspection ResultOfMethodCallIgnored
+                                tmp.renameTo(dst);
+                            }
+                        }
+                        return jo("ok", true).toString();
+                    } catch (Throwable t) {
+                        return jo("ok", false, "error", String.valueOf(t.getMessage())).toString();
+                    }
+                }
                 case "hotspot.bind":
                     return jo("ok", false, "code", "failed",
                             "error", "Shizuku/ADB hotspot transport is not bundled in the shim").toString();
@@ -2512,6 +3586,104 @@ public final class NativeBridge {
                     return jo("ok", false, "error", "module payload is not bundled in the shim").toString();
                 case "busybox.install":
                     return null;
+                case "device.abis": {
+                    JSONArray arr = new JSONArray();
+                    for (String abi : Build.SUPPORTED_ABIS) arr.put(abi);
+                    return arr.toString();
+                }
+                case "app.source_dir":
+                    return JSONObject.quote(app.getApplicationInfo().sourceDir);
+                case "app.icon":
+                    return iconBase64(app, a.optString("pkg"));
+                case "remote.state":
+                    return jo("listening", RemoteWebService.isListening(), "log", RemoteWebService.lastError).toString();
+                case "remote.log":
+                    Log.i("mv2r", "webui: " + a.optString("msg"));
+                    return null;
+                case "apk.can_install":
+                    return (Build.VERSION.SDK_INT < 26 || app.getPackageManager().canRequestPackageInstalls())
+                            ? "true" : "false";
+                case "apk.request_permission": {
+                    try {
+                        Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + app.getPackageName()));
+                        if (!(ctx instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        ctx.startActivity(i);
+                    } catch (Throwable ignored) {
+                    }
+                    return null;
+                }
+                case "apk.self_info": {
+                    try {
+                        PackageManager pm = app.getPackageManager();
+                        int flags = Build.VERSION.SDK_INT >= 28
+                                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+                        return identityJson(pm.getPackageInfo(app.getPackageName(), flags)).toString();
+                    } catch (Throwable t) {
+                        return jo("error", String.valueOf(t.getMessage())).toString();
+                    }
+                }
+                case "apk.archive_info": {
+                    try {
+                        PackageManager pm = app.getPackageManager();
+                        int flags = Build.VERSION.SDK_INT >= 28
+                                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+                        PackageInfo pi = pm.getPackageArchiveInfo(a.optString("path"), flags);
+                        return pi == null ? null : identityJson(pi).toString();
+                    } catch (Throwable t) {
+                        return null;
+                    }
+                }
+                case "apk.install":
+                    return installApk(app, new File(a.optString("path")));
+                case "socks.fresh": {
+                    File helper = new File(new File(app.getFilesDir(), "module/bin"), "xhuskydg_helper");
+                    if (!helper.canExecute()) return null;
+                    try {
+                        ProcessBuilder pb = new ProcessBuilder(helper.getAbsolutePath(), "get_randport");
+                        pb.redirectErrorStream(true);
+                        java.lang.Process proc = pb.start();
+                        byte[] out = readAll(proc.getInputStream(), 4096);
+                        if (!proc.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) {
+                            proc.destroy();
+                            return null;
+                        }
+                        if (out == null) return null;
+                        String text = new String(out, StandardCharsets.UTF_8).trim();
+                        int nl = text.indexOf('\n');
+                        if (nl >= 0) text = text.substring(0, nl).trim();
+                        return text.isEmpty() ? null : JSONObject.quote(text);
+                    } catch (Throwable t) {
+                        return null;
+                    }
+                }
+                case "external.copy_uri": {
+                    try {
+                        Uri u = Uri.parse(a.optString("uri"));
+                        File dest = new File(a.optString("dest"));
+                        File parent = dest.getParentFile();
+                        if (parent != null) parent.mkdirs();
+                        InputStream in = "content".equals(u.getScheme())
+                                ? app.getContentResolver().openInputStream(u)
+                                : new FileInputStream(new File(u.getPath()));
+                        if (in == null) return jo("ok", false, "error", "cannot open " + u).toString();
+                        long total = 0;
+                        try (InputStream src = in; OutputStream out = new FileOutputStream(dest)) {
+                            byte[] b = new byte[64 * 1024];
+                            int n;
+                            while ((n = src.read(b)) > 0) {
+                                total += n;
+                                if (total > 64L * 1024 * 1024 + 1) {
+                                    return jo("ok", false, "error", "asset file is too large").toString();
+                                }
+                                out.write(b, 0, n);
+                            }
+                        }
+                        return jo("ok", true).toString();
+                    } catch (Throwable t) {
+                        return jo("ok", false, "error", String.valueOf(t.getMessage())).toString();
+                    }
+                }
                 default:
                     Log.w("mv2r", "platform op not implemented: " + op);
                     return null;
@@ -2519,6 +3691,146 @@ public final class NativeBridge {
         } catch (Throwable t) {
             Log.w("mv2r", "platform " + op + " failed: " + t);
             return null;
+        }
+    }
+
+    static JSONObject identityJson(PackageInfo pi) throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("packageName", pi.packageName);
+        long lvc = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+        o.put("versionCode", pi.versionCode);
+        o.put("longVersionCode", lvc);
+        o.put("versionName", pi.versionName == null ? JSONObject.NULL : pi.versionName);
+        if (Build.VERSION.SDK_INT >= 28) {
+            SigningInfo si = pi.signingInfo;
+            if (si != null) {
+                JSONObject s = new JSONObject();
+                JSONArray h = new JSONArray();
+                Signature[] hs = si.getSigningCertificateHistory();
+                if (hs != null) for (Signature x : hs) h.put(x.toCharsString());
+                JSONArray c = new JSONArray();
+                Signature[] cs = si.getApkContentsSigners();
+                if (cs != null) for (Signature x : cs) c.put(x.toCharsString());
+                s.put("history", h);
+                s.put("contents", c);
+                o.put("signingInfo", s);
+            } else {
+                o.put("signingInfo", JSONObject.NULL);
+            }
+            o.put("signatures", JSONObject.NULL);
+        } else {
+            o.put("signingInfo", JSONObject.NULL);
+            JSONArray arr = new JSONArray();
+            if (pi.signatures != null) for (Signature x : pi.signatures) arr.put(x.toCharsString());
+            o.put("signatures", arr);
+        }
+        return o;
+    }
+
+    static String iconBase64(Context app, String pkg) {
+        try {
+            Drawable d = app.getPackageManager().getApplicationIcon(pkg);
+            Bitmap bmp;
+            if (d instanceof BitmapDrawable && ((BitmapDrawable) d).getBitmap() != null) {
+                bmp = ((BitmapDrawable) d).getBitmap();
+            } else {
+                int size = 96;
+                bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(bmp);
+                d.setBounds(0, 0, size, size);
+                d.draw(canvas);
+            }
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, bo);
+            return JSONObject.quote(Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP));
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    static String installApk(Context app, File apk) {
+        try {
+            PackageInstaller pi = app.getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(
+                    PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            p.setAppPackageName(app.getPackageName());
+            p.setSize(apk.length());
+            if (Build.VERSION.SDK_INT >= 31) {
+                p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            }
+            int id = pi.createSession(p);
+            PackageInstaller.Session s = null;
+            try {
+                s = pi.openSession(id);
+                try (InputStream in = new FileInputStream(apk);
+                     OutputStream out = s.openWrite("update.apk", 0, apk.length())) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    s.fsync(out);
+                }
+                Intent i = new Intent(app, ApkInstallReceiver.class)
+                        .setAction("com.huskydg.magicv2ray.action.APK_INSTALL_RESULT");
+                int fl = PendingIntent.FLAG_UPDATE_CURRENT
+                        | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                PendingIntent pe = PendingIntent.getBroadcast(app, id, i, fl);
+                s.commit(pe.getIntentSender());
+            } catch (Throwable t) {
+                if (s != null) {
+                    try {
+                        s.abandon();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                return jo("ok", false, "error", String.valueOf(t.getMessage())).toString();
+            } finally {
+                if (s != null) {
+                    try {
+                        s.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            return jo("ok", true).toString();
+        } catch (Throwable t) {
+            return jo("ok", false, "error", String.valueOf(t.getMessage())).toString();
+        }
+    }
+
+    static boolean pinProviderShortcut(Context app, JSONObject a) {
+        if (Build.VERSION.SDK_INT < 26) return false;
+        try {
+            ShortcutManager sm = (ShortcutManager) app.getSystemService(Context.SHORTCUT_SERVICE);
+            if (sm == null || !sm.isRequestPinShortcutSupported()) return false;
+            String url = a.optString("url", "");
+            String category = a.optString("category", "Provider");
+            if (category.isEmpty()) category = "Provider";
+            if (!url.matches("(?i)^https://\\S+$")) return false;
+            Intent i = new Intent(app, ProviderBrowserActivity.class)
+                    .setAction(Intent.ACTION_VIEW)
+                    .setData(Uri.parse("magicv2ray://open?url=" + Uri.encode(url)
+                            + "&category=" + Uri.encode(category)));
+            ShortcutInfo.Builder b = new ShortcutInfo.Builder(app,
+                    "provider_" + Integer.toHexString((url + "|" + category).hashCode()))
+                    .setShortLabel(category)
+                    .setLongLabel(category)
+                    .setIntent(i);
+            Icon icon = Icon.createWithResource(app, android.R.drawable.ic_menu_compass);
+            String data = a.optString("icon", "");
+            int comma = data.indexOf(',');
+            if (data.startsWith("data:image/") && comma > 0) {
+                try {
+                    byte[] png = Base64.decode(data.substring(comma + 1), Base64.DEFAULT);
+                    android.graphics.Bitmap bmp = android.graphics.BitmapFactory
+                            .decodeByteArray(png, 0, png.length);
+                    if (bmp != null) icon = Icon.createWithBitmap(bmp);
+                } catch (Throwable ignored) {
+                }
+            }
+            b.setIcon(icon);
+            return sm.requestPinShortcut(b.build(), null);
+        } catch (Throwable t) {
+            return false;
         }
     }
 
@@ -2572,10 +3884,28 @@ public final class NativeBridge {
             return callKsu(ctx, web, method, args == null ? new JSONObject() : args);
         }
 
-        @JavascriptInterface public String exec(String command, String options, String callback) { return call("exec", jo("command", command, "options", options, "callback", callback)); }
-        @JavascriptInterface public String httpRequest(String options, String callback) { return call("httpRequest", jo("options", options, "callback", callback)); }
-        @JavascriptInterface public String httpDownload(String options, String callback) { return call("httpDownload", jo("options", options, "callback", callback)); }
-        @JavascriptInterface public String latencyProbe(String host, int port, String callback) { return call("latencyProbe", jo("host", host, "port", port, "callback", callback)); }
+        /** Blocking native methods (network, root shell, probes) run off the WebView bridge thread; the result reaches JS through the callback evalJs action. */
+        String asyncCall(final String method, final JSONObject args) {
+            final Context c = ctx;
+            final WebView w = web;
+            Thread t = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        NativeBridge.callKsu(c, w, method, args);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }, "mv-ksu-" + method);
+            t.setDaemon(true);
+            t.start();
+            return "";
+        }
+
+        @JavascriptInterface public String exec(String command, String options, String callback) { return asyncCall("exec", jo("command", command, "options", options, "callback", callback)); }
+        @JavascriptInterface public String httpRequest(String options, String callback) { return asyncCall("httpRequest", jo("options", options, "callback", callback)); }
+        @JavascriptInterface public String httpDownload(String options, String callback) { return asyncCall("httpDownload", jo("options", options, "callback", callback)); }
+        @JavascriptInterface public String latencyProbe(String host, int port, String callback) { return asyncCall("latencyProbe", jo("host", host, "port", port, "callback", callback)); }
         @JavascriptInterface public String latencyProbeReset() { return call("latencyProbeReset", new JSONObject()); }
         @JavascriptInterface public String listPackages(String type) { return call("listPackages", jo("type", type)); }
         @JavascriptInterface public String getPackagesInfo(String names) { return call("getPackagesInfo", jo("names", names)); }
@@ -2637,7 +3967,7 @@ public final class NativeBridge {
         @JavascriptInterface public boolean getAutoUpdateCheck() { return "true".equals(call("getAutoUpdateCheck", new JSONObject())); }
         @JavascriptInterface public String setAutoUpdateCheck(boolean on) { return call("setAutoUpdateCheck", jo("on", on)); }
         @JavascriptInterface public String getUpdateInfo() { return call("getUpdateInfo", new JSONObject()); }
-        @JavascriptInterface public String checkUpdate(String callback) { return call("checkUpdate", jo("callback", callback)); }
+        @JavascriptInterface public String checkUpdate(String callback) { return asyncCall("checkUpdate", jo("callback", callback)); }
         @JavascriptInterface public String installUpdate() { return call("installUpdate", new JSONObject()); }
         @JavascriptInterface public String cancelUpdateInstall() { return call("cancelUpdateInstall", new JSONObject()); }
         @JavascriptInterface public String openUrl(String url) { return call("openUrl", jo("url", url)); }
@@ -2648,8 +3978,8 @@ public final class NativeBridge {
         @JavascriptInterface public String hotspotOpenAdbPairing() { return call("hotspotOpenAdbPairing", new JSONObject()); }
         @JavascriptInterface public String hotspotStart(String options, String callback) { return call("hotspotStart", jo("options", options, "callback", callback)); }
         @JavascriptInterface public String hotspotStop(String callback) { return call("hotspotStop", jo("callback", callback)); }
-        @JavascriptInterface public String remoteWebGet(String callback) { return call("remoteWebGet", jo("callback", callback)); }
-        @JavascriptInterface public String remoteWebApply(String json, String callback) { return call("remoteWebApply", jo("json", json, "callback", callback)); }
+        @JavascriptInterface public String remoteWebGet(String callback) { return asyncCall("remoteWebGet", jo("callback", callback)); }
+        @JavascriptInterface public String remoteWebApply(String json, String callback) { return asyncCall("remoteWebApply", jo("json", json, "callback", callback)); }
         @JavascriptInterface public String getAppSettings() { return call("getAppSettings", new JSONObject()); }
         @JavascriptInterface public String setAppSettings(String json) { return call("setAppSettings", jo("json", json)); }
         @JavascriptInterface public String applyUiScale() { return call("applyUiScale", new JSONObject()); }
@@ -2933,7 +4263,7 @@ mod tests {
         let first = shim_sources();
         let second = shim_sources();
         assert_eq!(first, second, "generator must be deterministic");
-        assert_eq!(first.len(), 20);
+        assert_eq!(first.len(), 21);
         let mut paths: Vec<&str> = first.iter().map(|(p, _)| p.as_str()).collect();
         paths.sort();
         paths.dedup();
@@ -3210,7 +4540,9 @@ mod tests {
         // Every manifest component has a generated shim class (or is the AIDL service).
         for (class, _) in shim_classes() {
             let name = class.trim_end_matches(".java");
-            if name == "NativeBridge" || name == "HotspotService" {
+            // NativeBridge: JNI holder; HotspotService: AIDL Stub in-process;
+            // RemoteWebMain: app_process entry point, not a manifest component.
+            if name == "NativeBridge" || name == "HotspotService" || name == "RemoteWebMain" {
                 continue;
             }
             assert!(

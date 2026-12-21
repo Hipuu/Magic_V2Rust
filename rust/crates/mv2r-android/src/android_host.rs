@@ -195,6 +195,18 @@ pub trait PlatformOps {
     fn action(&mut self, action: Value);
     /// Drains queued actions.
     fn take_actions(&mut self) -> Vec<Value>;
+    /// A thread-safe, owned platform handle for the background remote WebUI
+    /// server (`None` on host fakes, `Some` on the Android JNI bridge).
+    fn remote_platform(&self) -> Option<std::sync::Arc<dyn crate::remote_runtime::RemotePlatform>> {
+        None
+    }
+    /// Records the `content://` URIs granted by the current external intent
+    /// (ClipData + data) before `ExternalAssets.stage` checks them.
+    fn set_external_grants(&mut self, _grants: Vec<String>) {}
+    /// The granted URIs of the external intent being processed.
+    fn external_grants(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 fn call_str(ops: &mut dyn PlatformOps, op: &str, args: Value) -> String {
@@ -331,6 +343,7 @@ pub struct StubOps {
     pub actions: Vec<Value>,
     pub calls: Vec<(String, Value)>,
     pub responses: HashMap<String, Value>,
+    pub grants: Vec<String>,
 }
 
 impl StubOps {
@@ -363,6 +376,12 @@ impl PlatformOps for StubOps {
     }
     fn take_actions(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.actions)
+    }
+    fn set_external_grants(&mut self, grants: Vec<String>) {
+        self.grants = grants;
+    }
+    fn external_grants(&self) -> Vec<String> {
+        self.grants.clone()
     }
 }
 
@@ -878,11 +897,32 @@ impl<'a> BridgeHost for AndroidBridgeHost<'a> {
     }
     fn check_update(&mut self) -> Value {
         let v = call_json(self.ops, "update.check", json!({}));
-        if v.is_object() {
-            v
-        } else {
-            Value::Object(Map::new())
+        if !v.is_object() {
+            return Value::Object(Map::new());
         }
+        // `UpdateChecker.check` caches a good answer so ApkInstaller can read
+        // the announced APK URLs / versionCode from the last check.
+        if org_json::opt_bool(&v, "ok", false) {
+            let now = crate::update_runtime::now_ms();
+            let text = org_json::to_string(&v);
+            let _ = self.ops.call(
+                "prefs.put",
+                &json!({
+                    "name": crate::update_check::PREFS,
+                    "key": crate::update_check::K_LAST_CHECK,
+                    "value": now.to_string()
+                }),
+            );
+            let _ = self.ops.call(
+                "prefs.put",
+                &json!({
+                    "name": crate::update_check::PREFS,
+                    "key": crate::update_check::K_LAST_RESULT,
+                    "value": text
+                }),
+            );
+        }
+        v
     }
     fn install_update(&mut self) {
         self.ops.action(json!({"op": "installUpdate"}));
@@ -993,18 +1033,39 @@ impl<'a> BridgeHost for AndroidBridgeHost<'a> {
     }
 
     fn remote_web_get(&mut self) -> String {
-        call_str(self.ops, "remote.web_get", json!({}))
+        crate::remote_runtime::remote_web_get_platform(self.ops)
     }
     fn remote_web_apply(&mut self, json: Option<&str>) -> String {
-        call_str(
-            self.ops,
-            "remote.web_apply",
-            json!({"json": json.unwrap_or("")}),
-        )
+        crate::remote_runtime::remote_web_apply_platform(self.ops, json.unwrap_or(""))
     }
 
     fn hotspot_info(&mut self) -> String {
-        call_str(self.ops, "hotspot.info", json!({}))
+        let env = self.ops.env();
+        let root = !env.non_root;
+        let state = call_str(self.ops, "shizuku.state", json!({}));
+        let shizuku_state = match state.as_str() {
+            "ready" => "ready",
+            "permission" => "permission",
+            "not_installed" => "not_installed",
+            _ => "not_running",
+        };
+        let adb_paired = call_bool(self.ops, "adb.paired", json!({}));
+        let info = shizuku_hotspot::HotspotInfo {
+            sdk: env.sdk,
+            root,
+            shizuku_state,
+            shizuku_uid: -1,
+            adb_paired,
+            adb_tcp: false,
+            via_root: self.state.hotspot_session.via_root,
+            via_adb: self.state.hotspot_session.via_adb,
+            engine_running: call_bool(self.ops, "vpn.engine_up", json!({})),
+            state: self.state.hotspot_session.state.clone(),
+            detail: self.state.hotspot_session.detail.clone(),
+            code: self.state.hotspot_session.error_code.clone(),
+            remote: Value::Object(self.state.hotspot_session.remote.clone()),
+        };
+        shizuku_hotspot::info_json(&info)
     }
     fn hotspot_request_permission(&mut self) -> String {
         let s = call_str(self.ops, "hotspot.request_permission", json!({}));
@@ -1293,46 +1354,34 @@ impl<'a> SessionHost for AndroidSessionHost<'a> {
         }
     }
     fn stage_assets(&mut self, stage_id: &str, raw: &str) -> Result<Vec<Value>, String> {
-        let v = call_json(
+        let env = self.ops.env();
+        let grants = self.ops.external_grants();
+        crate::external_assets::stage(
             self.ops,
-            "external.stage_assets",
-            json!({"stageId": stage_id, "raw": raw}),
-        );
-        match v {
-            Value::Array(a) => Ok(a),
-            Value::Object(o) => Err(org_json::opt_string(
-                &Value::Object(o),
-                "error",
-                "cannot stage assets",
-            )),
-            _ => Err("cannot stage assets".to_string()),
-        }
+            Path::new(&env.cache_dir),
+            &env.package_name,
+            &grants,
+            stage_id,
+            raw,
+        )
     }
     fn discard_asset(&mut self, stage_id: &str) {
-        let _ = self
-            .ops
-            .call("external.discard_asset", &json!({"stageId": stage_id}));
+        let env = self.ops.env();
+        crate::external_assets::discard(Path::new(&env.cache_dir), stage_id);
     }
     fn install_assets(&mut self, stage_id: &str) -> Option<String> {
-        let v = call_json(
+        let env = self.ops.env();
+        crate::external_assets::install(
             self.ops,
-            "external.install_assets",
-            json!({"stageId": stage_id}),
-        );
-        if v.is_null() {
-            return Some("no staged files".to_string());
-        }
-        if let Some(e) = v.get("error").and_then(Value::as_str) {
-            return Some(e.to_string());
-        }
-        if org_json::opt_bool(&v, "ok", false) {
-            None
-        } else {
-            Some(org_json::opt_string(&v, "error", "install failed"))
-        }
+            Path::new(&env.cache_dir),
+            Path::new(&env.override_dir()),
+            env.non_root,
+            stage_id,
+        )
     }
     fn sweep_assets(&mut self) {
-        let _ = self.ops.call("external.sweep_assets", &json!({}));
+        let env = self.ops.env();
+        crate::external_assets::sweep(Path::new(&env.cache_dir), crate::update_runtime::now_ms());
     }
     fn delete_nonroot_override_dir(&mut self) {
         let _ = self.ops.call("external.delete_override_dir", &json!({}));
@@ -1834,6 +1883,101 @@ pub fn intent_from_json(v: &Value) -> Option<Intent> {
     Some(intent)
 }
 
+// ------------------------------------------------------------------ external node data
+
+/// Decodes `profiles.base64` the way `ExternalNodes.profiles` does: trim,
+/// URL-safe to standard alphabet, pad to a multiple of 4, Base64 decode,
+/// JSON parse into an object; missing/empty/invalid content yields `{}`.
+pub fn decode_profiles_base64(raw: &str) -> Value {
+    let mut s: String = raw
+        .trim()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| match c {
+            '-' => '+',
+            '_' => '/',
+            other => other,
+        })
+        .collect();
+    if s.is_empty() {
+        return Value::Object(Map::new());
+    }
+    while s.len() % 4 != 0 {
+        s.push('=');
+    }
+    let empty = || Value::Object(Map::new());
+    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(s.as_bytes()) else {
+        return empty();
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
+        return empty();
+    };
+    crate::remote_json::parse(&text)
+        .ok()
+        .filter(Value::is_object)
+        .unwrap_or_else(empty)
+}
+
+/// `ExternalNodes.nodes(c)`: all nodes of the decoded profiles file.
+pub fn platform_nodes_all(ops: &mut dyn PlatformOps) -> Vec<Value> {
+    let raw = crate::remote_runtime::read_datadir_file(ops, "profiles.base64").unwrap_or_default();
+    let profiles = decode_profiles_base64(&raw);
+    external_nodes::nodes_from_profiles(&profiles)
+}
+
+/// `ExternalNodes.selectedId(c)`: id part of `active_config.txt`, or `""`.
+pub fn platform_nodes_active_id(ops: &mut dyn PlatformOps) -> String {
+    let raw =
+        crate::remote_runtime::read_datadir_file(ops, "active_config.txt").unwrap_or_default();
+    external_nodes::selected_id(Some(&raw))
+}
+
+/// `ExternalNodes.nodesJson(c, level)` restricted to the node array (what
+/// `ExternalApiProvider` embeds): every node shaped by [`external_nodes::node_json`]
+/// for `level` (anonymised `uri` for anonymous readers, real details for full).
+pub fn platform_nodes_list(ops: &mut dyn PlatformOps, level: &str) -> Value {
+    let all = platform_nodes_all(ops);
+    Value::Array(
+        all.iter()
+            .map(|n| external_nodes::node_json(n, level, &all))
+            .collect(),
+    )
+}
+
+/// `ExternalNodes.activeJson(c, level)`: the node in use (session override,
+/// selected node or direct) with live connection state.
+pub fn platform_nodes_active(
+    state: &mut HostState,
+    ops: &mut dyn PlatformOps,
+    level: &str,
+) -> Value {
+    let all = platform_nodes_all(ops);
+    let selected = platform_nodes_active_id(ops);
+    let info = external_api_info(ops, state);
+    let st = info.get("state").cloned().unwrap_or(Value::Null);
+    let connected = org_json::opt_bool(&st, "connected", false);
+    let known = org_json::opt_bool(&st, "known", false);
+    let session = {
+        let mut sh = AndroidSessionHost { ops: &mut *ops };
+        state.external.state(&mut sh)
+    };
+    let in_session = org_json::opt_bool(&session, "active", false);
+    let session_name = org_json::opt_string(&session, "name", "");
+    let session_caller = org_json::opt_string(&session, "caller", "");
+    let override_dir = ops.env().override_dir();
+    let session_json =
+        crate::remote_runtime::read_file_at(ops, &format!("{override_dir}/session.json"));
+    let ast = external_nodes::ActiveState {
+        connected,
+        known,
+        in_session,
+        session_name: &session_name,
+        session_caller: &session_caller,
+        session_json: session_json.as_deref(),
+    };
+    external_nodes::active_node_info(&all, &selected, &ast, level)
+}
+
 /// `ExternalApi.info(c)` built from engine state + session state.
 pub fn external_api_info(ops: &mut dyn PlatformOps, state: &mut HostState) -> Value {
     let env = ops.env();
@@ -1946,6 +2090,7 @@ pub(crate) mod test_support {
         pub default_script: Option<ExecResult>,
         pub actions: Vec<Value>,
         pub calls: Vec<(String, Value)>,
+        pub grants: Vec<String>,
     }
 
     impl FakeOps {
@@ -2009,6 +2154,12 @@ pub(crate) mod test_support {
         }
         fn take_actions(&mut self) -> Vec<Value> {
             std::mem::take(&mut self.actions)
+        }
+        fn set_external_grants(&mut self, grants: Vec<String>) {
+            self.grants = grants;
+        }
+        fn external_grants(&self) -> Vec<String> {
+            self.grants.clone()
         }
     }
 }

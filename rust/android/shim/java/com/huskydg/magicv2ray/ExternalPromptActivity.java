@@ -3,53 +3,219 @@
 package com.huskydg.magicv2ray;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Translucent external-API prompt (U12). Request validation lives in Rust; this is the minimal prompt UI. */
+/**
+ * External connect prompt (U12): asks the user before an app connects
+ * through Magic V2Ray. Buttons call Rust (`externalPromptOnAction`): allow
+ * once, always allow (trust) or deny; dismissing the dialog is a denial and
+ * removes staged assets. The WebUI performs the connect afterwards.
+ */
 public class ExternalPromptActivity extends Activity {
+    private JSONObject plan;
+    private JSONObject req;
+    private boolean done = false;
+    private boolean shown = false;
+    private String caller = "";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         NativeBridge.attach(this);
-        String plan = NativeBridge.externalPromptOnCreate(NativeBridge.intentJson(getIntent(), this), null);
-        JSONObject p = NativeBridge.executePlan(this, null, plan);
-        String text = "Connection request";
-        if (p != null) {
-            JSONObject req = p.optJSONObject("request");
-            if (req != null) {
-                String name = req.optString("name", "");
-                String caller = req.optString("callerLabel", req.optString("caller", ""));
-                text = "Connection request" + (name.isEmpty() ? "" : ": " + name)
-                        + (caller.isEmpty() ? "" : " (" + caller + ")");
-            }
+        Intent in = getIntent();
+        if (savedInstanceState != null || in == null
+                || (in.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            finish();
+            return;
         }
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(48, 48, 48, 48);
-        TextView tv = new TextView(this);
-        tv.setText(text);
-        tv.setTextSize(16);
-        box.addView(tv);
-        Button close = new Button(this);
-        close.setText("Close");
-        close.setOnClickListener(new View.OnClickListener() {
+        String calling = null;
+        try {
+            if (in.getAction() == null || !"com.huskydg.magicv2ray.action.REVIEW".equals(in.getAction())) {
+                calling = getCallingPackage();
+            }
+        } catch (Throwable ignored) {
+        }
+        plan = NativeBridge.executePlan(this, null,
+                NativeBridge.externalPromptOnCreate(NativeBridge.intentJson(in, this), calling));
+        if (plan == null) {
+            finish();
+            return;
+        }
+        req = plan.optJSONObject("request");
+        if (req == null) {
+            finish();
+            return;
+        }
+        String action = req.optString("action", "");
+        if ("disconnect".equals(action)) {
+            done = true;
+            finish();
+            return;
+        }
+        if (!"connect".equals(action)) {
+            done = true;
+            finish();
+            return;
+        }
+        caller = req.optString("caller", "");
+        build();
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void build() {
+        shown = true;
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x99000000);
+        root.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 finish();
             }
         });
-        box.addView(close);
-        setContentView(box);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+            }
+        });
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(20), dp(20), dp(20), dp(16));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF1B1B1F);
+        bg.setCornerRadius(dp(20));
+        card.setBackground(bg);
+        root.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scroll.addView(card, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        String name = req.optString("name", "");
+        String label = req.optString("callerLabel", caller);
+        if (label.isEmpty()) label = "An app";
+        TextView title = new TextView(this);
+        title.setText("Allow " + label + " to connect through Magic V2Ray?");
+        title.setTextColor(0xFFE6E1E5);
+        title.setTextSize(19);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+
+        TextView detail = new TextView(this);
+        StringBuilder sb = new StringBuilder();
+        if (!name.isEmpty()) sb.append("Connection: ").append(name).append('\n');
+        String uri = req.optString("uri", "");
+        if (!uri.isEmpty()) {
+            int cut = uri.indexOf("://");
+            String scheme = cut > 0 ? uri.substring(0, cut).toLowerCase() : "node";
+            sb.append("Protocol: ").append(scheme).append('\n');
+        }
+        JSONArray ex = req.optJSONArray("exclude");
+        if (ex != null && ex.length() > 0) {
+            sb.append("Excluded apps: ").append(ex.length()).append('\n');
+        }
+        JSONObject ov = req.optJSONObject("overrides");
+        if (ov != null && ov.length() > 0) {
+            sb.append("Temporary settings overrides: ").append(ov.length()).append(" section(s)\n");
+        }
+        if (req.optBoolean("browser", false)) sb.append("Requested by a browser link\n");
+        detail.setText(sb.toString().trim());
+        detail.setTextColor(0xFFCAC4D0);
+        detail.setTextSize(14);
+        detail.setPadding(0, dp(10), 0, dp(8));
+        card.addView(detail);
+
+        TextView warn = new TextView(this);
+        warn.setText("Nothing is connected until the WebUI finishes the session. Always allow trusts this app for simple requests.");
+        warn.setTextColor(0xFF938F99);
+        warn.setTextSize(12);
+        warn.setPadding(0, 0, 0, dp(8));
+        card.addView(warn);
+
+        boolean canTrust = req.optBoolean("trustable", false);
+        if (canTrust) {
+            card.addView(button("Always allow", 0xFF6750A4, 0xFFFFFFFF, new Runnable() {
+                @Override
+                public void run() {
+                    act("trust");
+                }
+            }));
+        }
+        card.addView(button("Allow once", canTrust ? 0xFF4A4458 : 0xFF6750A4,
+                canTrust ? 0xFFE6E1E5 : 0xFFFFFFFF, new Runnable() {
+                    @Override
+                    public void run() {
+                        act("allow");
+                    }
+                }));
+        card.addView(button("Deny", 0x00000000, 0xFFD0BCFF, new Runnable() {
+            @Override
+            public void run() {
+                act("deny");
+            }
+        }));
+        setContentView(root);
+    }
+
+    private Button button(String text, int bgColor, int fgColor, final Runnable onClick) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(fgColor);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bgColor);
+        g.setCornerRadius(dp(24));
+        b.setBackground(g);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onClick.run();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(4), 0, dp(4));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void act(String action) {
+        if (done) return;
+        done = true;
+        NativeBridge.executePlan(this, null,
+                NativeBridge.externalPromptOnAction(action, req == null ? "{}" : req.toString()));
+        finish();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        overridePendingTransition(0, 0);
     }
 
     @Override
     protected void onDestroy() {
+        // dismissed / destroyed without a choice: deny and drop staged assets
+        if (!done && req != null) {
+            String action = shown ? "deny" : "cancel";
+            NativeBridge.externalPromptOnAction(action, req.toString());
+        }
         super.onDestroy();
     }
 }

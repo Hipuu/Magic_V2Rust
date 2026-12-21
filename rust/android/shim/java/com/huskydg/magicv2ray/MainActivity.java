@@ -3,23 +3,47 @@
 package com.huskydg.magicv2ray;
 
 import android.app.Activity;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** WebView host entry point. Lifecycle decisions and deep-link parsing live in Rust (U10). */
 public class MainActivity extends Activity {
@@ -27,7 +51,20 @@ public class MainActivity extends Activity {
     static final String START_URL = "https://" + HOST + "/webroot/index.html";
     static volatile MainActivity current;
     static volatile boolean resumed;
+    private static final int REQ_VPN = 2;
+    private static final int REQ_SAVE = 3;
+    private static final int REQ_SAVE_ZIP = 4;
+    private static final int REQ_GEO = 11;
+    private static final String SAVE_DIR = "MagicV2Ray";
     private WebView web;
+    private FrameLayout rootLayout;
+    private View welcomeView;
+    private String pendingSaveText;
+    private String pendingSaveCb;
+    private String pendingGeoTarget;
+    private String pendingGeoCb;
+    private File pendingZip;
+    private String pendingZipCb;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -35,7 +72,7 @@ public class MainActivity extends Activity {
         current = this;
         NativeBridge.attach(this);
 
-        FrameLayout root = new FrameLayout(this);
+        rootLayout = new FrameLayout(this);
         web = new WebView(this);
         WebSettings ws = web.getSettings();
         ws.setJavaScriptEnabled(true);
@@ -68,13 +105,82 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new NativeBridge.KsuJs(this, web), "ksu");
-        root.addView(web, new FrameLayout.LayoutParams(
+        rootLayout.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(root);
+        setContentView(rootLayout);
 
         String plan = NativeBridge.activityOnCreate(savedInstanceState != null, NativeBridge.intentJson(getIntent(), this));
         NativeBridge.executePlan(this, web, plan);
-        web.loadUrl(START_URL);
+        String mode = getSharedPreferences("run_mode", MODE_PRIVATE).getString("mode", null);
+        if (mode == null) {
+            showWelcome();
+        } else {
+            web.loadUrl(START_URL);
+        }
+    }
+
+    /** First launch: pick root (module) or non-root (Android VPN) mode before the WebUI opens. */
+    private void showWelcome() {
+        if (welcomeView != null) return;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xFF121216);
+        int pad = dp(24);
+        box.setPadding(pad, dp(64), pad, pad);
+        TextView title = new TextView(this);
+        title.setText("Magic V2Ray");
+        title.setTextColor(0xFFE6E1E5);
+        title.setTextSize(28);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(title);
+        TextView body = new TextView(this);
+        body.setText("Choose how Magic V2Ray runs on this device.\n\n"
+                + "Root mode installs the module into /data/adb/modules and runs the full engine "
+                + "with per-app routing.\n\n"
+                + "Non-root mode uses Android's VPN service (no root needed, no per-app routing).\n\n"
+                + "You can switch mode later in the WebUI settings. By continuing you accept the terms of use.");
+        body.setTextColor(0xFFCAC4D0);
+        body.setTextSize(15);
+        body.setPadding(0, dp(16), 0, dp(24));
+        box.addView(body);
+        box.addView(welcomeButton("Root mode (Magisk / KernelSU / APatch)", "root", 0xFF6750A4, 0xFFFFFFFF));
+        box.addView(welcomeButton("Non-root mode (Android VPN)", "nonroot", 0xFF4A4458, 0xFFE6E1E5));
+        welcomeView = box;
+        rootLayout.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private Button welcomeButton(String label, final String mode, int bg, int fg) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextColor(fg);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(bg);
+        g.setCornerRadius(dp(24));
+        b.setBackground(g);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                getSharedPreferences("run_mode", MODE_PRIVATE).edit().putString("mode", mode).apply();
+                NativeBridge.attach(MainActivity.this);
+                NativeBridge.executePlan(MainActivity.this, web, NativeBridge.ksuSetMode(mode));
+                if (welcomeView != null) {
+                    rootLayout.removeView(welcomeView);
+                    welcomeView = null;
+                }
+                web.loadUrl(START_URL);
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(6), 0, dp(6));
+        b.setLayoutParams(lp);
+        return b;
     }
 
     @Override
@@ -104,6 +210,11 @@ public class MainActivity extends Activity {
         if (current == this) current = null;
         resumed = false;
         NativeBridge.executePlan(this, web, NativeBridge.activityOnDestroy());
+        if (pendingZip != null) {
+            //noinspection ResultOfMethodCallIgnored
+            pendingZip.delete();
+            pendingZip = null;
+        }
         WebView w = web;
         web = null;
         if (w != null) {
@@ -117,8 +228,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        if (requestCode == 2) {
+        if (requestCode == REQ_VPN) {
             NativeBridge.vpnGranted = (resultCode == RESULT_OK);
+        } else if (requestCode == REQ_SAVE) {
+            finishSave(resultCode == RESULT_OK && data != null ? data.getData() : null);
+        } else if (requestCode == REQ_SAVE_ZIP) {
+            finishSaveZip(resultCode == RESULT_OK && data != null ? data.getData() : null);
+        } else if (requestCode == REQ_GEO) {
+            finishGeoImport(resultCode == RESULT_OK && data != null ? data.getData() : null);
         }
         super.onActivityResult(requestCode, resultCode, data);
     }
@@ -140,10 +257,340 @@ public class MainActivity extends Activity {
         pokeWeb("window.mvApkInstall&&window.mvApkInstall(" + JSONObject.quote(json) + ")");
     }
 
+    private static boolean validCb(String cb) {
+        return cb != null && cb.matches("[A-Za-z_$][A-Za-z0-9_$]*");
+    }
+
+    private static void evalCb(String cb, String argsJs) {
+        if (!validCb(cb)) return;
+        pokeWeb("window['" + cb + "']&&window['" + cb + "'](" + argsJs + ")");
+    }
+
+    // ------------------------------------------------------------ SAF dialogs (geo / save / export)
+
+    static void pickGeoFileAction(android.content.Context ctx, JSONObject a) {
+        if (!(ctx instanceof MainActivity)) return;
+        MainActivity m = (MainActivity) ctx;
+        String target = a.optString("target", "");
+        if (!target.isEmpty() && !target.matches("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.dat$")) return;
+        m.pendingGeoTarget = target;
+        m.pendingGeoCb = a.optString("callback", "");
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        try {
+            m.startActivityForResult(i, REQ_GEO);
+        } catch (Throwable t) {
+            m.finishGeoImport(null);
+        }
+    }
+
+    private static String sanitizeName(String display) {
+        if (display == null) return "";
+        int slash = Math.max(display.lastIndexOf('/'), display.lastIndexOf('\\'));
+        if (slash >= 0) display = display.substring(slash + 1);
+        return display.replaceAll("[^A-Za-z0-9._-]", "_");
+    }
+
+    private void finishGeoImport(final Uri uri) {
+        final String target = pendingGeoTarget == null ? "" : pendingGeoTarget;
+        final String cb = pendingGeoCb;
+        pendingGeoTarget = null;
+        pendingGeoCb = null;
+        if (!validCb(cb)) return;
+        if (uri == null) {
+            evalCb(cb, "1,\"\",\"cancelled\"");
+            return;
+        }
+        final android.content.Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String name = target == null ? "" : target;
+                if (name.isEmpty()) {
+                    try (android.database.Cursor q = getContentResolver().query(uri,
+                            new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                        if (q != null && q.moveToFirst()) name = sanitizeName(q.getString(0));
+                    } catch (RuntimeException ignored) {
+                    }
+                    if (name.isEmpty()) name = sanitizeName(uri.getLastPathSegment());
+                }
+                if (!name.matches("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.dat$")) {
+                    evalCb(cb, "1,\"\",\"invalid file name (letters, digits, . _ - only, must end in .dat)\"");
+                    return;
+                }
+                String err;
+                File stage = new File(app.getCacheDir(), "geo_stage.dat");
+                //noinspection ResultOfMethodCallIgnored
+                stage.delete();
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(stage)) {
+                    if (in == null) {
+                        err = "cannot open the file";
+                    } else {
+                        byte[] b = new byte[64 * 1024];
+                        int n;
+                        long total = 0;
+                        int first = -1;
+                        while ((n = in.read(b)) > 0) {
+                            if (first < 0) first = b[0] & 0xFF;
+                            total += n;
+                            if (total > 256L * 1024 * 1024) {
+                                err = "file is too large";
+                                break;
+                            }
+                            out.write(b, 0, n);
+                        }
+                        err = null;
+                        if (total < 16) err = "file is empty or too small";
+                        else if (first != 0x0A) err = "not a geoip/geosite database (unexpected file header)";
+                        if (err == null) {
+                            android.content.SharedPreferences sp = app.getSharedPreferences("run_mode", MODE_PRIVATE);
+                            boolean nonRoot = "nonroot".equals(sp.getString("mode", null));
+                            if (nonRoot) {
+                                File dir = new File(new File(app.getFilesDir(), "data"), "location_assets");
+                                if (!dir.isDirectory() && !dir.mkdirs()) {
+                                    err = "cannot create " + dir;
+                                } else {
+                                    File dst = new File(dir, name);
+                                    File tmp = new File(dir, name + ".new");
+                                    try (InputStream si = new FileInputStream(stage); OutputStream so = new FileOutputStream(tmp)) {
+                                        byte[] sb = new byte[64 * 1024];
+                                        int sn;
+                                        while ((sn = si.read(sb)) > 0) so.write(sb, 0, sn);
+                                        //noinspection ResultOfMethodCallIgnored
+                                        tmp.renameTo(dst);
+                                    } catch (IOException e) {
+                                        err = "cannot write " + dst + ": " + e.getMessage();
+                                    }
+                                }
+                            } else {
+                                String dir = "/data/adb/magic_v2ray/location_assets";
+                                String cmd = "mkdir -p '" + dir + "' && cp '" + stage.getAbsolutePath() + "' '"
+                                        + dir + "/" + name + ".new' && chmod 644 '" + dir + "/" + name
+                                        + ".new' && chown 0:0 '" + dir + "/" + name + ".new' && mv -f '"
+                                        + dir + "/" + name + ".new' '" + dir + "/" + name
+                                        + "' && chcon u:object_r:system_file:s0 '" + dir + "/" + name + "' 2>/dev/null; exit $?";
+                                try {
+                                    Process p = Runtime.getRuntime().exec(new String[]{"su", "-c", cmd});
+                                    int code = p.waitFor();
+                                    byte[] eb = NativeBridge.readAll(p.getErrorStream(), 4096);
+                                    err = code == 0 ? null : (eb == null || eb.length == 0 ? "cannot install the file" : new String(eb, StandardCharsets.UTF_8).trim());
+                                } catch (Throwable t) {
+                                    err = "cannot install the file: " + t.getMessage();
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable t) {
+                    err = "cannot read the file: " + t.getMessage();
+                }
+                //noinspection ResultOfMethodCallIgnored
+                stage.delete();
+                evalCb(cb, (err == null ? 0 : 1) + "," + JSONObject.quote(name) + "," + JSONObject.quote(err == null ? "" : err));
+            }
+        }, "geo-import").start();
+    }
+
+    static void saveTextFileAction(android.content.Context ctx, JSONObject a) {
+        if (!(ctx instanceof MainActivity)) return;
+        MainActivity m = (MainActivity) ctx;
+        String name = a.optString("name", "hosts.txt").replaceAll("[^A-Za-z0-9._-]", "_");
+        if (name.isEmpty()) name = "hosts.txt";
+        m.pendingSaveText = a.optString("text", "");
+        m.pendingSaveCb = a.optString("callback", "");
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TITLE, name);
+        try {
+            m.startActivityForResult(i, REQ_SAVE);
+        } catch (Throwable t) {
+            m.finishSave(null);
+        }
+    }
+
+    private void finishSave(Uri uri) {
+        String text = pendingSaveText, cb = pendingSaveCb;
+        pendingSaveText = null;
+        pendingSaveCb = null;
+        int code = 1;
+        if (uri != null && text != null) {
+            try (OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                if (o != null) {
+                    o.write(text.getBytes(StandardCharsets.UTF_8));
+                    code = 0;
+                }
+            } catch (IOException | RuntimeException ignored) {
+            }
+        }
+        evalCb(cb, String.valueOf(code));
+    }
+
+    static void exportLogsAction(android.content.Context ctx, JSONObject a) {
+        if (!(ctx instanceof MainActivity)) return;
+        final MainActivity m = (MainActivity) ctx;
+        final String cb = a.optString("callback", "");
+        final String filesJson = a.optString("filesJson", "{}");
+        final android.content.Context app = ctx.getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File zip = null;
+                try {
+                    zip = buildLogZip(app, filesJson);
+                    String where = saveZipToDownloads(app, zip);
+                    if (where == null && m != null) {
+                        final File pending = zip;
+                        zip = null;
+                        final String fcb = cb;
+                        m.runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                m.saveZipFile(pending, fcb);
+                            }
+                        });
+                        return;
+                    }
+                    evalCb(cb, "0," + JSONObject.quote(where == null ? "" : where) + ",\"\"");
+                } catch (Throwable t) {
+                    String msg = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+                    evalCb(cb, "1,\"\", " + JSONObject.quote(msg));
+                } finally {
+                    if (zip != null) {
+                        //noinspection ResultOfMethodCallIgnored
+                        zip.delete();
+                    }
+                }
+            }
+        }, "mv-log-export").start();
+    }
+
+    private static String readTextFile(File f, long max) {
+        if (f == null || !f.isFile() || f.length() > max) return null;
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] b = NativeBridge.readAll(in, max);
+            return b == null ? null : new String(b, StandardCharsets.UTF_8);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static File buildLogZip(android.content.Context app, String filesJson) throws IOException {
+        LinkedHashMap<String, String> entries = new LinkedHashMap<String, String>();
+        try {
+            JSONObject o = new JSONObject(filesJson == null || filesJson.isEmpty() ? "{}" : filesJson);
+            Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                String safe = k.replaceAll("[^A-Za-z0-9._-]", "_");
+                if (!safe.isEmpty()) entries.put(safe, o.optString(k, ""));
+            }
+        } catch (Throwable ignored) {
+        }
+        android.content.SharedPreferences sp = app.getSharedPreferences("run_mode", MODE_PRIVATE);
+        boolean nonRoot = "nonroot".equals(sp.getString("mode", null));
+        entries.put("deviceinfo.txt", "package=" + app.getPackageName()
+                + "\nsdk=" + Build.VERSION.SDK_INT + "\nmode=" + (nonRoot ? "nonroot" : "root") + "\n");
+        File files = app.getFilesDir();
+        if (nonRoot) {
+            File logs = new File(files, "stubs/logs");
+            String xr = readTextFile(new File(logs, "xray.log"), 512 * 1024);
+            entries.put("xray.log", xr == null ? "" : xr);
+            String hs = readTextFile(new File(logs, "hotspot.log"), 512 * 1024);
+            if (hs != null) entries.put("hotspot.log", hs);
+            String cfg = readTextFile(new File(files, "data/config.v3.json"), 2 * 1024 * 1024);
+            if (cfg != null) entries.put("config.json", cfg);
+        }
+        File dir = new File(app.getCacheDir(), "export");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        File zip = new File(dir, "MagicV2Ray_logs_" + stamp + ".zip");
+        try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(zip))) {
+            for (Map.Entry<String, String> e : entries.entrySet()) {
+                z.putNextEntry(new ZipEntry(e.getKey()));
+                String text = e.getValue() == null ? "" : e.getValue();
+                z.write(text.getBytes(StandardCharsets.UTF_8));
+                z.closeEntry();
+            }
+        }
+        return zip;
+    }
+
+    private static String saveZipToDownloads(android.content.Context app, File zip) throws IOException {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, zip.getName());
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_DIR);
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        if (uri == null) return null;
+        try (OutputStream o = app.getContentResolver().openOutputStream(uri)) {
+            if (o == null) throw new IOException("cannot open the new file in Downloads");
+            try (InputStream in = new FileInputStream(zip)) {
+                byte[] b = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(b)) > 0) o.write(b, 0, n);
+            }
+        } catch (IOException | RuntimeException e) {
+            app.getContentResolver().delete(uri, null, null);
+            throw e instanceof IOException ? (IOException) e : new IOException(e);
+        }
+        ContentValues done = new ContentValues();
+        done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        app.getContentResolver().update(uri, done, null, null);
+        return Environment.DIRECTORY_DOWNLOADS + "/" + SAVE_DIR + "/" + zip.getName();
+    }
+
+    private void saveZipFile(File zip, String callback) {
+        pendingZip = zip;
+        pendingZipCb = callback;
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip")
+                .putExtra(Intent.EXTRA_TITLE, zip.getName());
+        try {
+            startActivityForResult(i, REQ_SAVE_ZIP);
+        } catch (Throwable t) {
+            finishSaveZip(null);
+        }
+    }
+
+    private void finishSaveZip(Uri uri) {
+        File zip = pendingZip;
+        String cb = pendingZipCb;
+        pendingZip = null;
+        pendingZipCb = null;
+        int code = 1;
+        String err = "cancelled";
+        if (uri != null && zip != null) {
+            try (OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                if (o != null) {
+                    try (InputStream in = new FileInputStream(zip)) {
+                        byte[] b = new byte[64 * 1024];
+                        int n;
+                        while ((n = in.read(b)) > 0) o.write(b, 0, n);
+                    }
+                    code = 0;
+                    err = "";
+                }
+            } catch (IOException | RuntimeException e) {
+                err = String.valueOf(e.getMessage());
+            }
+        }
+        if (zip != null) {
+            //noinspection ResultOfMethodCallIgnored
+            zip.delete();
+        }
+        evalCb(cb, code + ",\"\"," + JSONObject.quote(err));
+    }
+
     private static String mimeOf(String path) {
         String p = path.toLowerCase();
         if (p.endsWith(".html") || p.endsWith(".htm")) return "text/html";
-        if (p.endsWith(".js")) return "application/javascript";
+        if (p.endsWith(".js") || p.endsWith(".mjs")) return "application/javascript";
         if (p.endsWith(".css")) return "text/css";
         if (p.endsWith(".json")) return "application/json";
         if (p.endsWith(".wasm")) return "application/wasm";

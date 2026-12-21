@@ -182,22 +182,26 @@ decision because the original relies on a non-Rust third-party binary.
 
 ## 5. Android app (U10–U15, `mv2r-android`)
 
-- [~] Android JNI bridge + generated logic-free Java shim: `jni_bridge` exports 57
-      `NativeBridge` natives (all `catch_unwind`-guarded) covering MainActivity lifecycle/
-      deep links, KsuBridge dispatch/exec/packages/clipboard/storage/mode, VpnService
-      start/stop/tun plan/proxy_control/network switches, tile, external provider/control/
-      headless/prompt/browser, remote web service, update job, hotspot AIDL, ADB pairing,
-      receivers/ApkInstall; `android_jni::Engine` composes the pure modules; `android_host`
-      implements the host traits over `PlatformOps` (Java `NativeBridge.platform()` callback
-      or direct `su`/`sh`). Generated 20-class shim (`xtask/src/android/shim.rs`,
-      `rust/android/shim/**`) is real framework glue: `MainActivity` WebView + asset
-      interception + `KsuJs` `@JavascriptInterface` (~80 ksu methods) + `NativeBridge`
-      plan/action runner, `MagicVpnService` builds a real `VpnService.Builder` tun from the
-      Rust plan, providers/receivers/tile/AIDL services forward to JNI. 314 mv2r-android +
-      37 xtask tests, clippy + linux-android checks clean. Still stubs: prompt approve/deny,
-      asset staging, hotspot/Shizuku/ADB transports, remote HTTP start, xray/helper hand-off
-      in VpnService, update/http fetch backends, node profile listing in provider, root shell
-      pooling; device run not done.
+- [~] Android JNI bridge + generated Java shim: `jni_bridge` exports 64 `NativeBridge`
+      natives (all `catch_unwind`-guarded); `android_jni::Engine` composes the pure modules;
+      `android_host` implements the host traits over `PlatformOps`. Generated 21-class shim
+      (`xtask/src/android/shim.rs`, `rust/android/shim/**`) is real framework glue:
+      `MainActivity` WebView + asset interception + welcome screen + `KsuJs` JS interface +
+      `NativeBridge` runner, `MagicVpnService` real `VpnService.Builder` tun from the Rust
+      plan, providers/receivers/tile/AIDL services forward to JNI. Batch 3 additions:
+      real HTTP(S)/SOCKS5 client + updater/ApkInstaller flow (`http_client`, `update_runtime`;
+      `http.request`/`http.download`/`update.check` executed in Rust; PackageInstaller
+      session ops, SAF pickers, shortcut pinning, notifications); real Remote WebUI server
+      started from Rust on a background Tokio runtime (`remote_runtime`, `RemoteWebMain` in
+      `app_process`, APK asset source); external API `nodes.list/active` from real profiles/
+      active config, prompt approve/deny/trust actions, node access grants, staged-asset
+      install/discard (`external_assets`); honest `hotspot.info`/Shizuku state and hotspot
+      start/stop runs via adapters. 334 mv2r-android + 44 xtask tests, clippy + Linux-Android
+      checks clean. Remaining: Shizuku binder/UserService, libadb pairing protocol,
+      NsdManager/tethering reflection (hotspot TUN fd still null), live notification text,
+      applog persistence, full LogExporter collection, HTTP via webpki roots without
+      VpnService.protect, root `app_process` apps/icon fallbacks, xray/helper start hand-off
+      in `MagicVpnService`, root-shell pooling; no device/emulator run yet.
 - [ ] `MainActivity` full UI: welcome/setup screens, Terms, native UI screens (ADB pair,
       external prompt/access actions, theme/insets) — current shim shows a WebView with the
       asset-loaded webroot; prompt screens are minimal info + Close.
@@ -260,11 +264,15 @@ decision because the original relies on a non-Rust third-party binary.
       `rust/prebuilt/<abi>/` (executable name + `lib<name>.so` alias; gitignored). 8 xtask
       tests; artifacts verified with `llvm-readelf` (ELF64, `0x4000` LOAD alignment, only
       libc/libdl/libm).
-- [ ] Functional APK still needs: copying `rust/prebuilt/<abi>/*.so` into APK `lib/<abi>/`
-      and module zip `bin/<abi>/` (xtask android staging), BusyBox replacement for non-root
-      mode, third-party Android libs (androidx.webkit, Shizuku/libadb/hiddenapibypass;
-      direct `su` + framework APIs replace libsu), WebUI cut-over to wasm, release signing,
-      and an emulator/device test.
+- [x] Payload staging in `xtask android` (`payload.rs`): prebuilt `libxray.so`,
+      `libxhuskydg_helper.so`, `libbpf2socks.so` copied into APK `lib/<abi>/` and (with
+      `--module-zip`) `bin/<abi>/{xray,xhuskydg_helper,bpf2socks}`; ELF machine/ABI + digest
+      sanity checks; missing payloads skipped with hints. Signed debug APKs rebuilt with
+      payload: `magic_v2rust-arm64-v8a.apk` ~14.75 MiB, `-x86_64.apk` ~15.62 MiB (apksigner
+      v2+v3 verified), `libmv2r_android.so` + 3 payload libs per ABI.
+- [ ] Functional APK still needs: `MagicVpnService` xray/helper start hand-off, Shizuku/
+      libadb/tethering transports, live notifications/app log, BusyBox replacement for
+      non-root mode, WebUI cut-over to wasm, release signing, and an emulator/device test.
 
 ## 6. PC edition (U2, `mv2r-desktop`)
 

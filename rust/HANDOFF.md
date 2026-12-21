@@ -182,13 +182,31 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   commit `8d2ac42` adds 16 KB page flags + full NDK env to its `xtask android`). Verified
   ELF64, LOAD 0x4000 alignment, only libc/libdl/libm deps. Not yet staged into the
   APK/module zip by `xtask android`.
-- In flight at 2026-12-21 04:55: WebUI `main.js` batch 5 (`providers`, `routing_tab`,
-  `settings_tabs`, `dns_flow`, `web_common`, `core_exports` files appearing) and Android
-  glue batch 3 (`http_client`, `remote_runtime`, `update_runtime`, shim changes in
-  mv2r-android/xtask android).
-- Next: verify/gate those; stage prebuilt `.so` into APK `lib/<abi>/` + module zip
-  `bin/<abi>/`; BusyBox replacement; WebUI `index.html`/`login.html` cut-over + delete old
-  JS; emulator/device run; release signing; replace module scripts; delete reference trees.
+- **Android glue batch 3 + payload staging: done 2026-12-21 21:50.** New in `mv2r-android`:
+  `http_client` (ureq+rustls HTTP/SOCKS5 engine honoring http_bridge/remote_net plans),
+  `update_runtime` (real update check + ApkInstaller download/verify/PackageInstaller flow),
+  `remote_runtime` (RemotePlatform/AndroidRemoteEngine/RootAndroidEngine, ApkAssets, real
+  RemoteWebServer on background Tokio runtime, run_root_main), `external_assets` (staging/
+  install/discard), real nodes.list/active from profiles, prompt/access actions, hotspot
+  start/stop runs, 64 JNI natives (7 new: externalPromptOnAction, externalNodeAccessOnAction,
+  remoteWebMainRun, apkInstallRun/Cancel, hotspotStartRun/StopRun), HTTP/download/update.check
+  executed in Rust, many new Java platform ops + generated 21-class shim (RemoteWebMain,
+  styled prompt dialogs, SAF pickers, shortcut pinning, notifications, welcome screen).
+  `xtask/src/android/payload.rs` stages prebuilt `libxray.so`/`libxhuskydg_helper.so`/
+  `libbpf2socks.so` into APK `lib/<abi>/` and `--module-zip` `bin/<abi>/{xray,xhuskydg_helper,
+  bpf2socks}` with ELF machine/ABI + SHA-256 checks. 334 mv2r-android + 44 xtask tests,
+  clippy + linux-android checks clean. Signed debug APKs rebuilt with payload:
+  `rust/dist/magic_v2rust-arm64-v8a.apk` 14.75 MiB, `-x86_64.apk` 15.62 MiB (apksigner
+  v2+v3 verified). Still open: Shizuku binder/libadb/NsdManager/tethering transports, hotspot
+  TUN fd, live notification text, applog persistence, full LogExporter, HTTP webpki roots/no
+  VpnService.protect, root app_process app/icon fallbacks, MagicVpnService xray/helper
+  hand-off, root-shell pooling, device/emulator run.
+- In flight at 2026-12-21 21:50: WebUI `main.js` batch 5 (`providers`, `routing_tab`,
+  `settings_tabs`, `dns_flow`, `probes`, `monitors`, `core_exports`, `web_common`; partial
+  work on disk, resumed after billing cutoff).
+- Next: verify/gate WebUI batch 5; WebUI `index.html`/`login.html` cut-over + delete old JS;
+  MagicVpnService xray/helper start hand-off; emulator/device run; BusyBox replacement;
+  replace module scripts; release signing; delete reference trees.
 
 ## Tools available on this machine
 

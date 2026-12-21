@@ -2155,11 +2155,15 @@ dependencies = [
  "pbkdf2",
  "regex",
  "rsa",
+ "rustls",
+ "rustls-rustcrypto-azul",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "ureq",
  "url",
+ "zip",
 ]
 
 [[package]]
@@ -2221,6 +2225,7 @@ name = "mv2r-webui"
 version = "7.1.6"
 dependencies = [
  "base64 0.22.1",
+ "fancy-regex",
  "js-sys",
  "mv2r-core",
  "regex",
