@@ -289,13 +289,27 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `xray-cli` build hits a Windows dead-code lint in core/xray-rs (reported to engine
   session); a cached debug engine built with a lint workaround is in
   `core/xray-rs/target/debug/xray-rust.exe`.
-- In flight 2026-12-22 02:15: engine compatibility fix in `core/xray-rs` fork
-  (`Hipuu/xray-rust`, branch `huskydg/xhuskydg`): CLI `-c`/`-format json`, DNS server
-  `id`/`purpose: ["outbound"]` parsing + semantics, fixture sweep of all WebUI configs,
-  Android rebuild + helper SHA refresh, host lint fix.
-- Next: verify/gate engine fix; rebuild `xtask android --abi all`; emulator end-to-end with
-  WebUI-generated config; release signing; NSIS/desktop release package; delete reference
-  trees.
+- **Engine compatibility fix: done 2026-12-22 06:25.** `core/xray-rs` forked to
+  `https://github.com/Hipuu/xray-rust.git` (`.gitmodules` updated), branch
+  `huskydg/xhuskydg` @ `bc96ac5` "Accept Magic V2Ray fork configs and CLI compatibility":
+  CLI `run -c <cfg>` + `-format json` (+ `config check -c`), DNS server `id`/`purpose`
+  (`routing`/`outbound`/`hijack`) with purpose-aware resolver selection (outbound-purpose
+  servers only for outbound dial/server resolution; destination/app lookups exclude them),
+  `dns.useSystemHosts`, `localdns`→system-DNS transport, observatory/hysteria/serveStale/
+  fakedns/socks/trojan/fakeDns-pool fork quirks, `routing.process` field, Windows host
+  build fixes. Tests: xray-config 786, cli tests 26, DNS purpose tests 9; host build clean
+  (`core/xray-rs/target/debug/xray-rust.exe`). Fixture sweep of 568 WebUI config candidates:
+  292 accepted, 276 rejected mostly intentionally malformed oracle cases (documented in
+  PARITY §7). WebUI sample config with `id`/`purpose`/`tun mtu` accepted by `config check`
+  (only MTU warning). Android xray (`f2739284…` arm64 / `5c74242c…` x86_64) and helper
+  (embeds new SHA: `bca02199…` / `8a83d233…`) rebuilt into `rust/prebuilt/`; APKs rebuilt
+  for both ABIs (`xtask android --abi all`, payload 4/4). Remaining engine gaps:
+  `MV_DNS_SYSTEM_FD` fd protocol approximated by platform resolver, `routing.process` not
+  fed from Android UID yet, ECH rejected, Mux restrictions.
+- In flight 2026-12-22 06:30: emulator end-to-end test with the fixed engine + a
+  WebUI-generated config (android-34 x86_64 AVD `morphx`).
+- Next: record emulator result; release signing; NSIS/desktop release package; delete
+  reference trees.
 
 ## Tools available on this machine
 

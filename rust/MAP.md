@@ -52,11 +52,14 @@ State values: `open`, `claimed by <session> <date>`, `done` (gate + parity passe
 
 ## Engine submodule
 
-- `core/xray-rs` is registered as a git submodule → `https://github.com/vincentng295/xray-rust.git`, branch
-  `huskydg/xhuskydg`, commit `cc0eb98` (matches upstream's `xray-rs` branch pointer). It is its own
-  Cargo workspace; the engine binary produced by package `xray-cli` is **`xray-rust`**.
-- Build: `cargo build --release --manifest-path core/xray-rs/Cargo.toml -p xray-cli` (needs NASM for
-  `aws-lc-rs` prebuilt-nasm on Windows). Not built in this session.
+- `core/xray-rs` is a git submodule forked to `https://github.com/Hipuu/xray-rust.git`, branch
+  `huskydg/xhuskydg`, commit `bc96ac5` (base `cc0eb98` + Magic V2Ray fork config/CLI
+  compatibility: `run -c`/`-format json`, DNS server `id`/`purpose` semantics, `localdns`,
+  `useSystemHosts`, fork quirks). It is its own Cargo workspace pinned to Rust 1.96.0; the
+  engine binary from package `xray-cli` is **`xray-rust`**.
+- Build: `cargo run -p xtask -- native --only xray --abi all --release` (Android, NDK clang) or
+  host `cargo build -p xray-cli` inside `core/xray-rs` (first release build ~17-25 min; debug works
+  too). Prebuilt engine/helper at `rust/prebuilt/<abi>/`; helper embeds the engine SHA-256.
 
 ## Dependency decisions (see DECISIONS.md)
 

@@ -19,5 +19,5 @@
 	url = https://github.com/Asterisk4Magisk/bpf2socks
 [submodule "core/xray-rs"]
 	path = core/xray-rs
-	url = https://github.com/vincentng295/xray-rust.git
+	url = https://github.com/Hipuu/xray-rust.git
 	branch = huskydg/xhuskydg

@@ -325,17 +325,26 @@ decision because the original relies on a non-Rust third-party binary.
       `--module-zip` geo duplicate fixed; APK entry backslashes from aapt2 normalized to
       `/` (fixed WebView asset 404 seen on the emulator). Signed debug APK with payload 4/4
       + WASM WebUI + webroot: x86_64 ~19.4 MiB (arm64 rebuild pending after config fix).
-- [!] **Engine config mismatch found on emulator 2026-12-22 (must fix before real use):**
-      WebUI-generated `config.v3.json` carries `dns.servers[].id`/`purpose` and
-      `inbounds[tun].settings.mtu` that the bundled `xray-rust` parser rejects
-      (`unsupported field ...`), so xray exits on WebUI-generated configs; and `mv2r-helper`
-      launches xray with `run -c stdin: -format json` while `xray-rust` CLI expects
-      `-config/--config` (affects root-mode start too). A hand-written contract-valid
-      config works end-to-end on the emulator. Needs a core/helper/WebUI decision (align
-      generated config schema to the engine, or accept/normalize the fields in the engine
-      / CLI flags in helper).
-- [ ] Functional APK still needs: the config/CLI alignment above, Shizuku/libadb/tethering
-      transports, release signing, root-mode device pass, and a real proxied-traffic test.
+- [x] **Engine config/CLI mismatch fixed (fork `Hipuu/xray-rust` @ `bc96ac5`):** xray-rust
+      now accepts `run -c <cfg>` + `-format json` (and `config check -c`), `dns.servers[].id`
+      and `purpose` (`routing`/`outbound`/`hijack`) with purpose-aware resolver selection
+      (outbound-purpose servers only for outbound dial/server resolution; destination/app
+      lookups exclude them; routing/hijack resolvers wired), `dns.useSystemHosts`,
+      `localdns`/`dns-gateway.local` as system-DNS transport, `observatory.probeUrl`,
+      `hysteriaSettings.udpIdleTimeout`, `serveStale` without TTL (300 s), helper-style
+      fakedns catch-all, `routing.process` field, fragment/socks/trojan warnings, fork
+      FakeDNS poolSize limits, Windows host build fixes. Fixture sweep: 568 WebUI config
+      candidates → 292 accepted; the 276 rejects are mostly intentionally malformed oracle
+      cases (placeholder keys/pins, balancerTag wrong type, removed h2/quic, etc.). Host
+      tests: xray-config 786, cli 26, dns-purpose 9; Android engine + helper rebuilt for both
+      ABIs (`xray` sha `f2739284…` / `5c74242c…`), APKs rebuilt with payload 4/4.
+      Remaining: `routing.process` not fed from Android UID/`/proc/net` yet;
+      `MV_DNS_SYSTEM_FD` protocol approximated by platform resolver; ECH rejected; Mux still
+      restricted on non-VLESS/Trojan/SS/VMess outbounds (15 fixture configs); strict
+      validation kept for truly malformed configs.
+- [ ] Functional APK still needs: release signing, root-mode device pass, Shizuku/tethering
+      live device test, real proxied-traffic test; ADB wireless-debugging pairing
+      intentionally not bundled (requires Shizuku/root for hotspot).
 
 ## 6. PC edition (U2, `mv2r-desktop`)
 
@@ -372,10 +381,19 @@ decision because the original relies on a non-Rust third-party binary.
 
 ## 7. Engine (`core/xray-rs`)
 
-- [ ] Submodule `core/xray-rs` = `vincentng295/xray-rust` (branch `huskydg/xhuskydg`,
-      commit `cc0eb98…`) added; binary name/output wired into helper, desktop and
-      Android packaging; `XRAY_LOCATION_ASSET` handling; integrity hash updated.
-- [ ] Feature gaps of `xray-rs` vs Go Xray-core are tracked here once verified
-      (TUN inbound, `localdns` `MV_DNS_SYSTEM_FD`, DNS purpose routing, XDrive/MASQUE/
-      Hysteria/WireGuard protocol coverage, observatory, bpf pieces).
+- [x] Submodule `core/xray-rs` forked to `https://github.com/Hipuu/xray-rust.git`
+      (branch `huskydg/xhuskydg`, base `cc0eb98` + fork commit `bc96ac5` "Accept Magic
+      V2Ray fork configs and CLI compatibility"); binary name/output wired into helper,
+      desktop and Android packaging; `XRAY_LOCATION_ASSET` handling; helper embeds the
+      engine SHA-256; host build works under the pinned Rust 1.96.0 toolchain.
+- [x] Fork compatibility implemented in `bc96ac5`: CLI `run -c`/`-format json`,
+      `dns.servers[].id`/`purpose` semantics (routing/outbound/hijack resolvers),
+      `dns.useSystemHosts`, `localdns` mapping, observatory/hysteria/serveStale/fakedns/
+      socks/trojan/fakeDns-pool fork quirks, `routing.process` field. Tests: xray-config
+      786, cli 26, DNS purpose 9 (xray-transport/core).
+- [ ] Remaining engine gaps vs the Go fork: `MV_DNS_SYSTEM_FD` inherited DNS fd protocol
+      (currently resolved through the platform resolver), `routing.process` needs an
+      Android UID / `/proc/net` supplier in `RouteContext`, ECH (`echConfigList`) rejected,
+      Mux restricted to VLESS/Trojan/SS/VMess, some fork/malformed config combinations
+      still rejected (see fixture sweep above).
 
