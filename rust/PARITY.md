@@ -207,9 +207,18 @@ decision because the original relies on a non-Rust third-party binary.
       `RemotePackages` list/icon rules ported with tests; `DnsRefreshMain`,
       `UpdateJobService`, `ApkInstallReceiver`, `BatteryOpt`, `SystemUi`, `HiddenApi`,
       `SystemDnsMain`, `GeoAssets` I/O and `LogExporter` logcat/ZIP glue open.
-- [ ] Android manifest/resources/strings (6 locales), launcher icons, tile service,
-      providers, AIDL → generated shim + Rust; APK packaging via `cargo xtask`/gradle
-      bridge as decided.
+- [x] APK packaging pipeline in Rust (`cargo run -p xtask -- android`): NDK r27d
+      discovery, Rust-generated 20-class logic-free Java shim + manifest from the reference
+      resources/AIDL, Rust cdylib `libmv2r_android.so` for arm64-v8a/x86_64, wasm bundle
+      staged into assets, `--skip-native`/`--no-sign`/`--module-zip`/`--debug`, debug-signed
+      APKs produced and verified (apksigner/aapt2). Manifest keeps package, permissions,
+      components, actions/schemes; ShizukuProvider omitted until the library is bundled.
+- [ ] Functional APK still needs: shim lifecycle forwarding to new JNI entry points
+      (MainActivity WebView/ksu bridge, VpnService tun+xray, tile/providers/receivers,
+      RemoteWebService, hotspot/ADB, update job), bundling `xray-rust`, `mv2r-helper`,
+      BusyBox/bpf2socks binaries and third-party Android libs (libsu, androidx.webkit,
+      Shizuku, libadb, hiddenapibypass), WebUI cut-over to wasm, release signing, and an
+      emulator/device test.
 
 ## 6. PC edition (U2, `mv2r-desktop`)
 

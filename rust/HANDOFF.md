@@ -116,10 +116,21 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   + `node rust/tools/webui-wasm-smoke.mjs` OK. Remaining JS: `main.js` DOM/UI flows,
   `vars.js`/`helper.js`/`i18n.js` script-tag replacement, `index.html`/`login.html`
   cut-over (loader demo exists at `mv2r-webui/demo/loader.js`).
-- Workspace gate at 2026-12-21 03:30: clippy clean, **878 tests pass**, wasm32 +
-  aarch64-linux-android checks clean.
-- Next: `main.js` DOM port + page cut-over; Android traits→JNI glue + generated logic-free
-  shim + `xtask android` APK build; bpf2socks eBPF Rust rewrite (fork ready).
+- **Android APK pipeline: done 2026-12-21 03:45.** NDK `27.3.13750724` installed under
+  `C:\android-toolchain\android-sdk\ndk\` (+ `x86_64-linux-android` rustup target).
+  `cargo run -p xtask -- android [--abi arm64-v8a|x86_64|all] [--debug] [--skip-native]
+  [--no-sign] [--module-zip] [--regen-shim]` generates the 20-class logic-free Java shim +
+  manifest (`rust/android/shim`, Rust generator in `xtask/src/android/shim.rs`), compiles
+  Java→dex with aidl/javac/d8, packs resources/assets with aapt2 + zip, builds
+  `libmv2r_android.so` per ABI via cargo + NDK clang, zipaligns + signs with a debug
+  keystore (`rust/android/keystore`, gitignored). Real APKs produced:
+  `rust/dist/magic_v2rust-arm64-v8a.apk` (2.32 MiB) and `-x86_64.apk` (2.36 MiB), verified
+  by apksigner/aapt2. 29 xtask tests pass, clippy clean. Shim is currently blank (lifecycle
+  → JNI not wired), engine/helper/busybox/bpf2socks and third-party libs not bundled yet.
+- In flight at 2026-12-21 03:45: WebUI `main.js` DOM batch (hoststab/logtab/main_logic/
+  main_shell files appearing in mv2r-webui) and the bpf2socks Rust rewrite on the fork.
+- Next: verify/gate those; then wire shim lifecycle ↔ JNI + bundle payload binaries; WebUI
+  cut-over; emulator run; release signing.
 - Next: `main.js` DOM/UI port + index.html cut-over, generated Android shim + APK build
   (`xtask android`), bpf2socks eBPF rewrite (fork ready).
 

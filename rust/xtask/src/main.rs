@@ -4,6 +4,11 @@
 //!   webui [--debug]   Build `mv2r-webui` for wasm32-unknown-unknown and run
 //!                     wasm-bindgen into `crates/mv2r-webui/pkg/`
 //!                     (`mv2r-webui.js` + `mv2r-webui_bg.wasm`).
+//!   android [opts]    Generate the logic-free Android shim, compile it,
+//!                     build `mv2r-android` with the NDK and package/sign an
+//!                     APK into `rust/dist/` (`cargo xtask android --help`).
+
+mod android;
 
 use std::env;
 use std::ffi::OsString;
@@ -15,8 +20,10 @@ const USAGE: &str = "\
 usage: cargo xtask <command>
 
 commands:
-  webui [--debug]   build mv2r-webui for wasm32-unknown-unknown + wasm-bindgen glue into crates/mv2r-webui/pkg
-  help              show this message
+  webui [--debug]     build mv2r-webui for wasm32-unknown-unknown + wasm-bindgen glue into crates/mv2r-webui/pkg
+  android [options]   build a Rust-driven APK into rust/dist/magic_v2rust-<abi>.apk
+                      (run `cargo xtask android --help` for options)
+  help                show this message
 ";
 
 fn main() -> ExitCode {
@@ -28,6 +35,7 @@ fn main() -> ExitCode {
     let rest: Vec<String> = args.collect();
     let result = match command.as_str() {
         "webui" => cmd_webui(&rest),
+        "android" => android::cmd_android(&rest),
         "help" | "--help" | "-h" => {
             print!("{USAGE}");
             Ok(())
