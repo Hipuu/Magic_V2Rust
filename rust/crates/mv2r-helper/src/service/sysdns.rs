@@ -317,7 +317,11 @@ impl Daemon {
     /// `sysdns_detach`: stops the bridge thread; `stop_app` also ends the
     /// app_process helper.
     pub fn sysdns_detach(&self, stop_app: bool) {
-        if let Some(mut w) = self.workers.lock().unwrap().sysdns.take() {
+        // Drop the workers lock before joining: the sysdns worker starts by
+        // taking `sysdns_xray_fd` under the same lock, so holding it across
+        // `w.stop()` deadlocks whenever the worker has not run yet.
+        let worker = self.workers.lock().unwrap().sysdns.take();
+        if let Some(mut w) = worker {
             w.stop();
         }
         if let Some(fd) = self.workers.lock().unwrap().sysdns_xray_fd.take() {

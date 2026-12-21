@@ -78,8 +78,14 @@ decision because the original relies on a non-Rust third-party binary.
       drop, exec with `XRAY_TUN_FD`), `vpnrun` (abstract socket, SCM_RIGHTS, DNS fd), `dnsjson`,
       `tcping`, `obsprobe` (h2c + gRPC + protobuf), `runas`, `get_randport`. Linux/Android
       backends compile-checked; logic covered by fake-backed host tests.
-- [ ] `curl` applet replacement — currently an explicit not-implemented stub (exit 127); needs
-      a Rust HTTP(S)/SOCKS5 client applet (or a documented decision).
+- [x] `curl` applet in Rust: HTTP/HTTPS with verified TLS (rustls + pure-Rust RustCrypto
+      provider), `--cacert`/`--capath`/`-k`, `--socks5`/`--socks5-hostname`/`-x` (SOCKS5/5h,
+      HTTP proxy), redirects/limits, `-f`, timeouts, `--max-filesize`, `--doh-url` (RFC 8484),
+      headers/UA/data/auth, `-o`, `-w`, `-I`, `--compressed`; curl-compatible exit codes.
+      Covers every Magic V2Ray caller (subupdate direct + SOCKS, stub/action scripts).
+      Caveats: pure-Rust TLS crypto provider is not formally audited (no C toolchain for
+      ring/aws-lc on aarch64 here); non-HTTP protocols, uploads, cookies, `--retry` are
+      rejected with exit 2. 22 new tests; helper total 299 tests.
 - [x] `xhuskydg_helper` integrity check (`MV_XRAY_SHA256` SHA-256 against the engine binary,
       exact failure messages).
 - [x] Boot sequencer, runtime dir (STUB_DIR) prep, `service --stop`, legacy path cleanup,

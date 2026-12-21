@@ -18,6 +18,10 @@ path = "src/main.rs"
 
 [dependencies]
 getrandom.workspace = true
+base64.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["brotli", "gzip", "rustls-no-provider", "rustls-webpki-roots", "socks-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-rustcrypto-azul = "0.1.5"
 
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
 libc = "0.2"

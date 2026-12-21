@@ -6,6 +6,7 @@
 //! traits so the logic is host-testable on Windows with fakes; the real
 //! Linux/Android implementations live behind `#[cfg(any(target_os = "linux", target_os = "android"))]`.
 
+pub mod curl;
 pub mod dnsjson;
 pub mod obsprobe;
 pub mod openxtun;
@@ -158,10 +159,7 @@ pub fn dispatch(argv: &[String], out: &mut Output) -> i32 {
         "get_randport" => randport::run_real(&sub_args, out),
         "proxy_control" => proxy_control::run_real(&sub_args, out),
         "service" => crate::service::daemon::run_service_real(&sub_args, out),
-        "curl" => {
-            out.err("curl: not implemented in this build (the curl applet is not yet ported)\n");
-            127
-        }
+        "curl" => curl::run_real(&sub_args, out),
         _ => {
             out.err(&format!("Unknown subcommand: {subcmd}\n"));
             print_usage(&program, out);

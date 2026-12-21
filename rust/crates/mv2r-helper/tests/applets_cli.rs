@@ -128,11 +128,11 @@ fn symlink_invocation_rebuilds_argv_and_runs_applet() {
         "Usage: openxtun [--uid N] [--gid N] <tun_name> <xray_cmd> [args...]\n"
     );
 
-    // Symlinked as curl -> clear not-yet-ported result (exit 127).
+    // Symlinked as curl -> the curl applet handles its own options.
     let (rc, out) = run(&["/somewhere/curl", "--version"]);
-    assert_eq!(rc, 127);
-    assert!(out.stdout.is_empty());
-    assert!(out.stderr_lossy().contains("curl: not implemented"));
+    assert_eq!(rc, 0);
+    assert!(out.stderr.is_empty());
+    assert!(out.stdout_lossy().starts_with("curl "));
 
     // runas is not in the symlink list: argv[1] is treated as a subcommand.
     let (rc, out) = run(&["/somewhere/runas", "echo"]);
@@ -247,13 +247,22 @@ fn usage_errors_for_each_applet_via_dispatch() {
 }
 
 #[test]
-fn curl_subcommand_is_reported_as_not_implemented() {
-    let (rc, out) = run(&["xhuskydg_helper", "curl", "https://example.com"]);
-    assert_eq!(rc, 127);
+fn curl_subcommand_rejects_unknown_options_like_curl() {
+    let (rc, out) = run(&["xhuskydg_helper", "curl", "--bogus-option"]);
+    assert_eq!(rc, 2);
     assert!(out.stdout.is_empty());
     assert_eq!(
         out.stderr_lossy(),
-        "curl: not implemented in this build (the curl applet is not yet ported)\n"
+        "curl: option --bogus-option: is unknown\ncurl: try 'curl --help' for more information\n"
+    );
+
+    // No URL is a usage error too.
+    let (rc, out) = run(&["xhuskydg_helper", "curl", "-s"]);
+    assert_eq!(rc, 2);
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        out.stderr_lossy(),
+        "curl: no URL specified\ncurl: try 'curl --help' for more information\n"
     );
 }
 

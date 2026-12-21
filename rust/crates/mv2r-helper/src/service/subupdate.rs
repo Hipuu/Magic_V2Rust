@@ -220,6 +220,53 @@ fn write_file_mode(path: &str, data: &[u8]) -> std::io::Result<()> {
     util::write_file(path, data).map_err(std::io::Error::from_raw_os_error)
 }
 
+/// Exact argv used for one `curl` applet run by the subscription updater
+/// (`subupdate.c` `curl_once`). Kept as a free function so the applet
+/// integration tests exercise the daemon's real command line.
+pub fn sub_curl_argv(
+    self_exe: &str,
+    url: &str,
+    outfile: &str,
+    via_socks: bool,
+    capath: Option<&str>,
+) -> Vec<String> {
+    let mut a = vec![self_exe.to_string(), "curl".to_string()];
+    if via_socks {
+        a.push("--socks5-hostname".into());
+        a.push(format!("{TUN_ADDR}:{TUN_PORT}"));
+    } else {
+        a.push("--doh-url".into());
+        a.push("https://1.1.1.1/dns-query".into());
+    }
+    if let Some(ca) = capath {
+        a.push("--capath".into());
+        a.push(ca.to_string());
+    }
+    for x in [
+        "-sSL",
+        "-f",
+        "--max-redirs",
+        "3",
+        "--max-time",
+        "40",
+        "--max-filesize",
+        "16777216",
+        "-A",
+        SUB_UA,
+        "--proto",
+        "=http,https",
+        "--proto-redir",
+        "=http,https",
+        "-o",
+    ] {
+        a.push(x.to_string());
+    }
+    a.push(outfile.to_string());
+    a.push("--".into());
+    a.push(url.to_string());
+    a
+}
+
 impl Daemon {
     fn sub_paths(&self) -> (String, String, String, String) {
         (
@@ -240,41 +287,7 @@ impl Daemon {
     }
 
     fn curl_argv(&self, url: &str, outfile: &str, via_socks: bool) -> Vec<String> {
-        let mut a = vec![self.self_exe.clone(), "curl".to_string()];
-        if via_socks {
-            a.push("--socks5-hostname".into());
-            a.push(format!("{TUN_ADDR}:{TUN_PORT}"));
-        } else {
-            a.push("--doh-url".into());
-            a.push("https://1.1.1.1/dns-query".into());
-        }
-        if let Some(ca) = Self::capath() {
-            a.push("--capath".into());
-            a.push(ca.into());
-        }
-        for x in [
-            "-sSL",
-            "-f",
-            "--max-redirs",
-            "3",
-            "--max-time",
-            "40",
-            "--max-filesize",
-            "16777216",
-            "-A",
-            SUB_UA,
-            "--proto",
-            "=http,https",
-            "--proto-redir",
-            "=http,https",
-            "-o",
-        ] {
-            a.push(x.to_string());
-        }
-        a.push(outfile.to_string());
-        a.push("--".into());
-        a.push(url.to_string());
-        a
+        sub_curl_argv(&self.self_exe, url, outfile, via_socks, Self::capath())
     }
 
     fn curl_once(

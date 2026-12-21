@@ -79,9 +79,15 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   aarch64-linux-android` clean. Remaining Java glue is inventoried in the subagent table
   (ExternalSession, KsuBridge, MagicVpnService/VpnController, ModuleInstaller, Hotspot/ADB,
   installer/job services, generated logic-free shim + NDK build).
-- In flight at 2026-12-21 02:00: `curl` applet (mv2r-helper) and WebUI DOM modules → WASM
-  + `cargo xtask webui` (mv2r-webui/xtask). Verify, gate, document, push when they report.
-- Next after those: ExternalSession/KsuBridge/VpnService pure cores, generated Android shim
+- **`curl` applet: done 2026-12-21 02:15.** `mv2r-helper::applets::curl` replaces the stub:
+  HTTP/HTTPS (rustls + pure-Rust RustCrypto provider), SOCKS5/5h + HTTP proxy, DoH
+  (`--doh-url`), redirects/timeouts/max-filesize/-f, headers/data/auth, `-o`/`-w`/`-I`/
+  `--compressed`, curl exit codes. Covers subupdate direct+SOCKS argv exactly. 299 helper
+  tests pass, clippy + aarch64-linux-android check clean. Also fixed a sysdns detach
+  deadlock. Caveat: RustCrypto TLS provider not formally audited.
+- In flight at 2026-12-21 02:15: WebUI DOM modules → WASM + `cargo xtask webui`
+  (mv2r-webui / xtask; files in progress). Verify, gate, document, push when it reports.
+- Next after that: ExternalSession/KsuBridge/VpnService pure cores, generated Android shim
   + APK build, main.js port, bpf2socks eBPF rewrite (fork ready).
 
 ## Tools available on this machine
