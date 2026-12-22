@@ -2923,25 +2923,25 @@ public final class AdbPairReplyReceiver extends BroadcastReceiver {
 
 fn hotspot_service() -> String {
     java_file(include_str!(
-        "../../../../app/src/main/java/com/huskydg/magicv2ray/HotspotService.java"
+        "../../../android/shim/templates/java/com/huskydg/magicv2ray/HotspotService.java"
     ))
 }
 
 fn hotspot_main() -> String {
     java_file(include_str!(
-        "../../../../app/src/main/java/com/huskydg/magicv2ray/HotspotMain.java"
+        "../../../android/shim/templates/java/com/huskydg/magicv2ray/HotspotMain.java"
     ))
 }
 
 fn hotspot_binder_provider() -> String {
     java_file(include_str!(
-        "../../../../app/src/main/java/com/huskydg/magicv2ray/HotspotBinderProvider.java"
+        "../../../android/shim/templates/java/com/huskydg/magicv2ray/HotspotBinderProvider.java"
     ))
 }
 
 fn hotspot_binder_receiver() -> String {
     java_file(include_str!(
-        "../../../../app/src/main/java/com/huskydg/magicv2ray/HotspotBinderReceiver.java"
+        "../../../android/shim/templates/java/com/huskydg/magicv2ray/HotspotBinderReceiver.java"
     ))
 }
 

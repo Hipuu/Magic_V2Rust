@@ -1,22 +1,3 @@
-[submodule "core/xray-core"]
-	path = core/xray-core
-	url = https://github.com/vincentng295/Xray-core.git
-	branch = huskydg/xhuskydg
-[submodule "native/curl"]
-	path = native/curl
-	url = https://github.com/vincentng295/curl-android-build.git
-[submodule "native/busybox-jni/selinux"]
-	path = native/busybox-jni/selinux
-	url = https://android.googlesource.com/platform/external/selinux
-[submodule "native/busybox-jni/pcre"]
-	path = native/busybox-jni/pcre
-	url = https://android.googlesource.com/platform/external/pcre
-[submodule "native/busybox"]
-	path = native/busybox
-	url = https://github.com/topjohnwu/ndk-busybox
-[submodule "native/bpf2socks"]
-	path = native/bpf2socks
-	url = https://github.com/Asterisk4Magisk/bpf2socks
 [submodule "core/xray-rs"]
 	path = core/xray-rs
 	url = https://github.com/Hipuu/xray-rust.git

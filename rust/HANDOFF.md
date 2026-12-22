@@ -317,8 +317,22 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   and notification. Notes: `vpnrun` execs into xray-rust (one child process while running);
   JSON config must be BOM-free; direct service start needs ACTIVATE_VPN appop. Emulator
   killed afterwards.
+- **Old reference trees removed 2026-12-22 07:15.** Deleted: `app/src/main/java` (old Java;
+  the 4 hotspot helper classes were moved to `rust/android/shim/templates/java` and are
+  `include_str!`-embedded by the Rust shim generator), `native/` (C sources + submodules),
+  `desktop/` (Go PC), `core/xray-core` (Go engine submodule, uninitialized), `gradle/`,
+  `gradlew*`, `build.gradle`, `settings.gradle`, `gradle.properties`, `app/build.gradle`,
+  `build.sh`, `stub/build-stub.sh`, `scripts/`, `.github/` (stale CI/JS/Python scripts;
+  i18n completeness check ported to `rust/crates/mv2r-webui/tests/i18n_check.rs` which
+  verified all index.html data-i18n keys exist in every language table with identical key
+  sets). `.gitmodules` now only lists `core/xray-rs` (fork URL). Kept: `app/src/main/{aidl,
+  res, assets, AndroidManifest.xml}`, `module/`, `stub/action.sh`, `docs/`, `module.yaml`,
+  licenses, `core/xray-rs`, `rust/references/webroot`. Verified: shim regen idempotent
+  (30 files), xtask 60 tests pass, wasm build + smoke OK, x86_64 APK rebuild OK
+  (20,364,685 B), workspace gate re-run.
 - Next: release signing (keystore option), NSIS/desktop release package, 32-bit prebuilts,
-  delete old reference trees (Java/C/Go/JS) after a final dependency check.
+  engine follow-ups (`MV_DNS_SYSTEM_FD`, `routing.process` supplier, ECH, Mux restrictions),
+  ADB pairing protocol, live Shizuku/tethering device test.
 
 ## Tools available on this machine
 

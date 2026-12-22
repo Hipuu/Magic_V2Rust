@@ -8,6 +8,18 @@ tests (host parity tests where the feature is platform-independent).
 Legend: `[ ]` open · `[~]` in progress · `[x]` done (Rust, tested) · `[!]` needs a
 decision because the original relies on a non-Rust third-party binary.
 
+Repository cleanup (2026-12-22): the original implementation trees were removed after the
+cut-over — `app/src/main/java` (old Java app; the 4 hotspot helper classes now live as
+templates inside the Rust shim generator at `rust/android/shim/templates/java`), `native/`
+(C helper/applet sources and submodules, `native/curl`, `native/busybox*`, `native/bpf2socks`),
+`desktop/` (Go PC edition), `core/xray-core` (Go engine submodule), `gradle/*` +
+`build.gradle`/`settings.gradle`/`gradlew*`, `build.sh`, `stub/build-stub.sh`, `scripts/`,
+`.github/` (old CI + JS/Python checks; the i18n completeness check is now the Rust test
+`mv2r-webui/tests/i18n_check.rs`). Kept for the build/tests: `app/src/main/{aidl,res,assets,
+AndroidManifest.xml}` (IDL/resources/static webroot), `module/` (generated module scripts,
+geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstream docs),
+`core/xray-rs` (our engine fork), `rust/references/webroot` (frozen JS oracle references).
+
 ## 1. Config generation & node model (U1, `mv2r-core`)
 
 - [x] Node URI parsing for all schemes: `vless://` (TLS/REALITY/Vision/encryption,
