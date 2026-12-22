@@ -58,9 +58,9 @@ pub const RTM_DELROUTE: u16 = 25;
 pub const RTM_GETROUTE: u16 = 26;
 pub const RTM_NEWNEIGH: u16 = 28;
 pub const RTM_GETNEIGH: u16 = 30;
-pub const RTM_NEWRULE: u16 = 100;
-pub const RTM_DELRULE: u16 = 101;
-pub const RTM_GETRULE: u16 = 102;
+pub const RTM_NEWRULE: u16 = 32;
+pub const RTM_DELRULE: u16 = 33;
+pub const RTM_GETRULE: u16 = 34;
 
 // Netlink flags.
 pub const NLM_F_REQUEST: u16 = 0x1;
@@ -2899,6 +2899,25 @@ pub fn monitor_poll(fd: i32, timeout_ms: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn netlink_message_types_match_the_kernel_abi() {
+        // Values from linux/rtnetlink.h; the kernel silently misroutes a rule
+        // message with the wrong type (ENODEV/ERANGE instead of adding it).
+        assert_eq!(RTM_NEWLINK, 16);
+        assert_eq!(RTM_GETLINK, 18);
+        assert_eq!(RTM_NEWADDR, 20);
+        assert_eq!(RTM_DELADDR, 21);
+        assert_eq!(RTM_GETADDR, 22);
+        assert_eq!(RTM_NEWROUTE, 24);
+        assert_eq!(RTM_DELROUTE, 25);
+        assert_eq!(RTM_GETROUTE, 26);
+        assert_eq!(RTM_NEWNEIGH, 28);
+        assert_eq!(RTM_GETNEIGH, 30);
+        assert_eq!(RTM_NEWRULE, 32);
+        assert_eq!(RTM_DELRULE, 33);
+        assert_eq!(RTM_GETRULE, 34);
+    }
 
     #[test]
     fn rule_message_matches_c_layout_and_attrs() {

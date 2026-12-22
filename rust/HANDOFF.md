@@ -330,7 +330,34 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   licenses, `core/xray-rs`, `rust/references/webroot`. Verified: shim regen idempotent
   (30 files), xtask 60 tests pass, wasm build + smoke OK, x86_64 APK rebuild OK
   (20,364,685 B), workspace gate re-run.
-- Next: release signing (keystore option), NSIS/desktop release package, 32-bit prebuilts,
+- **Root-mode engine fixed and verified on the emulator 2026-12-22 21:15.** Found on the
+  OnePlus 13 (KernelSU, arm64) and reproduced on AVD `morphx` (android-34 x86_64, `adb
+  root`): `proxy_control start` started `bin/xray`, which exited 1 with no visible log.
+  Three bugs fixed: (1) helper `XrayLaunch.log_fd` now uses `self.log.log_fd()` (the
+  logger's xray pipe) instead of `RealHost::log_fd()` (always None), so engine stderr
+  reaches the ring / `log_read` / `xray.log`; (2) helper `XRAY_BIN_NAME = "xray"` (module
+  layout installs `libxray.so` as `bin/xray`); (3) fork `core/xray-rs` commit `f1ceabb`
+  (force-pushed to `Hipuu/xray-rust` `huskydg/xhuskydg`) lets the geodata asset root be a
+  symlink (`os.Open` semantics) while keeping `O_NOFOLLOW` on components inside it — the
+  helper passes `XRAY_LOCATION_ASSET=/proc/self/fd/N` and uid 9999 cannot traverse
+  `/data/adb` by name. A fourth bug surfaced while checking routing: helper `netlink.rs`
+  had `RTM_NEWRULE/DELRULE/GETRULE = 100/101/102` (wrong ABI; kernel wants 32/33/34), so
+  every `ip rule add` failed with ENODEV/ERANGE and marked traffic never entered
+  `xraytun0`; fixed (+ ABI regression test). Prebuilts rebuilt (`xtask native --only xray
+  --abi all --release`, then `--only helper`): xray arm64 `a6d4e5e3…` / x86_64 `345a121d…`,
+  helper arm64 `1976e2f9…` / x86_64 `a073a983…` (embedding the new xray SHA-256). APKs
+  rebuilt with `xtask android --abi all --module-zip` (arm64 31,457,402 B, x86_64
+  33,267,807 B). Emulator root-mode result: helper as root, xray uid 9999 with ambient
+  caps, `xraytun0` 198.18.0.1/16 MTU 1350, ip rules 1000/1010/5000/5010/5020/6000, table
+  100 default dev xraytun0; with the phone's `config.v3.json` (VINA VLESS xhttp+tls node)
+  real proxy traffic works: SOCKS5 `127.17.1.3:808` and the TUN path (marked uid 0 curl)
+  both exit via `171.234.89.51` (Cloudflare trace loc VN; direct `123.16.235.24`),
+  speedtest.net HTTP 200; stop removes tun/rules/routes and restores direct traffic. Phone
+  was not attached to adb for the final arm64 re-test (new helper+xray and module payload
+  are ready in `rust/prebuilt/arm64-v8a/` and the rebuilt APK; install APK rebuild or push
+  `rust/prebuilt/arm64-v8a/{xray-rust→bin/xray,xhuskydg_helper}` and restart helper).
+- Next: re-verify on the physical phone once reconnected (root-mode VINA start + UI toggle),
+  release signing (keystore option), NSIS/desktop release package, 32-bit prebuilts,
   engine follow-ups (`MV_DNS_SYSTEM_FD`, `routing.process` supplier, ECH, Mux restrictions),
   ADB pairing protocol, live Shizuku/tethering device test.
 

@@ -1,6 +1,7 @@
 //! Xray lifecycle, ported from `native/jni/service/xray.c`.
 //!
-//! Engine binary default is `<moddir>/bin/xray-rust` (ADR-002); the config is
+//! Engine binary default is `<moddir>/bin/xray` (the module layout extracts
+//! `libxray.so` as `bin/xray`; ADR-002 binary is `xray-rust`); the config is
 //! passed as `-c stdin: -format json` through an anonymous fd and the tun fd
 //! via `XRAY_TUN_FD`, exactly like the C daemon.
 
@@ -13,7 +14,7 @@ use crate::service::runtime::{Daemon, XrayLaunch};
 use crate::service::util;
 
 /// Default engine binary name inside `<moddir>/bin`.
-pub const XRAY_BIN_NAME: &str = "xray-rust";
+pub const XRAY_BIN_NAME: &str = "xray";
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 static NOTIFY_BUSY: AtomicBool = AtomicBool::new(false);
@@ -100,7 +101,7 @@ pub fn describe_wait_status(st: i32) -> (&'static str, i32) {
 }
 
 impl Daemon {
-    /// Engine binary path (`<moddir>/bin/xray-rust`).
+    /// Engine binary path (`<moddir>/bin/xray`).
     pub fn xray_binary(&self) -> String {
         format!("{}/bin/{XRAY_BIN_NAME}", self.paths.moddir)
     }
@@ -155,7 +156,11 @@ impl Daemon {
             use_tun,
             tun_name: TUN_NAME.to_string(),
             drop,
-            log_fd: self.host.log_fd(),
+            // The logger's xray pipe/file fd (the original `log_fd()`): engine
+            // stdout/stderr go through the same ring + `xray.log` as the
+            // daemon's own lines. `RealHost::log_fd()` has no logger reference
+            // and returns None, which left xray's startup errors invisible.
+            log_fd: self.log.log_fd(),
             moddir: self.paths.moddir.clone(),
             data_dir: self.paths.data_dir.clone(),
             override_active: util::ov_active(&self.paths),
@@ -429,10 +434,7 @@ mod tests {
         assert!(d.tracker.running("xray"));
         let launch = host.state.lock().unwrap().xray_launches.clone();
         assert_eq!(launch.len(), 1);
-        assert_eq!(
-            launch[0].argv[0],
-            format!("{}/bin/xray-rust", d.paths.moddir)
-        );
+        assert_eq!(launch[0].argv[0], format!("{}/bin/xray", d.paths.moddir));
         assert_eq!(
             &launch[0].argv[1..],
             &["run", "-c", "stdin:", "-format", "json"]

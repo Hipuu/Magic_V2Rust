@@ -165,9 +165,14 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
 - [x] Control FIFO loop with queue + executor worker, immediate `status` /
       `latency_heartbeat` / `log_flush` replies, reply framing, timeout handling, logging to
       `proxy_control.log`; U7 verbs plug in through `ServiceOps`.
-- [ ] Xray lifecycle (U7): start/stop/reload/restart, root tun creation (addresses,
+- [x] Xray lifecycle (U7): start/stop/reload/restart, root tun creation (addresses,
       MTU, ula), uid/gid drop (9999), ambient caps, in-RAM log ring buffer, proc tracking
-      and reaping, exact status words (`running`/`stopped`/`crashed`).
+      and reaping, exact status words (`running`/`stopped`/`crashed`). Root-mode fixes
+      2026-12-22: engine binary is `<moddir>/bin/xray`; xray stdout/stderr are wired to
+      the logger's xray pipe (startup errors visible in `log_read`/`xray.log`); netlink
+      rule message types corrected to the kernel ABI (`RTM_NEWRULE`/`DELRULE`/`GETRULE`
+      = 32/33/34 — wrong values made every `ip rule add` fail silently with ENODEV/ERANGE,
+      so marked traffic was not routed to `xraytun0`).
 - [x] Native xtables engine (`IPT_SO_*`), atomic table replace, counter preservation,
       mac/quota matches, fallthrough handling, xtables lock flock (U5 done, 37 tests),
       including traffic chain image helpers & device block/quota control state.
@@ -185,8 +190,19 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       `run/traffic` report (`T/O/E/R/D/H/M/B/L/Q`), readonly poll, reset, on/off persistence,
       device control chains (block / limit / limit_all / reset_mac, `traffic_ctl` file).
 - [x] Xray lifecycle (`xray.c`): start/stop/restart/reload, root tun creation + `XRAY_TUN_FD`,
-      uid/gid drop, verified `xray-rust` exec, pidfile, log ring/flush, enabled flag, hold and
+      uid/gid drop, verified `bin/xray` exec, pidfile, log ring/flush, enabled flag, hold and
       release around restarts, `ServiceOps`/`RealOps` wiring for all root-mode verbs.
+      **Root-mode emulator pass 2026-12-22** (AVD morphx android-34 x86_64, `adb root`, no
+      KernelSU): helper as root, `proxy_control start` → `running`; xray dropped to uid
+      9999 with ambient caps; `xraytun0` up (198.18.0.1/16, MTU 1350); ip rules 1000
+      (uid 9999 → eth0), 1010 (fwmark 0x40000000 → table 100), 5000/5010/5020/6000, table
+      100 default dev `xraytun0`; engine reads phone config (`config.v3.json`, VINA VLESS
+      xhttp+tls node) with geodata from the inherited asset fd. Real proxy traffic: SOCKS5
+      `127.17.1.3:808` → Cloudflare trace exit `171.234.89.51` loc VN (direct
+      `123.16.235.24`), `https://www.speedtest.net/` HTTP 200; TUN path (marked uid 0 curl)
+      also exit `171.234.89.51`. `proxy_control stop` → `stopped`, tun/rules/routes removed,
+      direct traffic restored; clean start/stop cycle leaves only the original empty
+      `XRAY_EXCLUDE_APP` chain while the daemon runs.
 - [x] Latency monitor (SOCKS5 probe, heartbeat), subscription auto-update worker (downloads
       currently via the stubbed `curl` applet), DNS refresh, remote WebUI supervisor, sysdns
       socket (`MV_DNS_SYSTEM_FD` framing + bridge), log daemon.
@@ -257,7 +273,8 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       tests; x86_64 APK 19.4 MiB; emulator: HotspotMain loads as root and delivers its
       binder, Shizuku provider reachable without server). Remaining: live Shizuku/tethering
       device test, ADB wireless-debugging pairing intentionally unimplemented (honest
-      screen), root-mode engine CLI mismatch (below).
+      screen); root-mode engine CLI mismatch fixed in fork `bc96ac5` and root engine
+      verified end-to-end on the emulator 2026-12-22 (see section 4).
 - [ ] `MainActivity` full UI: welcome/setup screens, Terms, native UI screens (ADB pair,
       external prompt/access actions, theme/insets) — current shim shows a WebView with the
       asset-loaded webroot; prompt screens are minimal info + Close.
@@ -365,9 +382,10 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       (401-byte SOCKS reply + HTTP 301) and **domain resolution** (`one.one.one.one`)
       all work; stop broadcast removes xray, tun0 and the notification. (Real remote-node
       proxy traffic through a real server was not exercised.)
-- [ ] Functional APK still needs: release signing, root-mode device pass, Shizuku/tethering
-      live device test, real proxied-traffic test; ADB wireless-debugging pairing
-      intentionally not bundled (requires Shizuku/root for hotspot).
+- [ ] Functional APK still needs: release signing, root-mode pass on the physical OnePlus 13
+      (emulator root-mode pass + real VINA proxy traffic completed 2026-12-22, section 4),
+      Shizuku/tethering live device test; ADB wireless-debugging pairing intentionally not
+      bundled (requires Shizuku/root for hotspot).
 
 ## 6. PC edition (U2, `mv2r-desktop`)
 
@@ -398,9 +416,8 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       ~40 MB zip, smoke-checked `--version/--help` and engine `config contract`. 145 desktop
       tests + 60 xtask tests. Remaining: NSIS installer for the Rust layout, `wintun.dll`
       staging/release package (only debug engine package built here).
-- [~] Engine host build currently needs the `xray-rs` fork fix for a Windows-only dead-code
-      lint (`tun_fd.rs` `MAX_IP_PACKET_SIZE` under `-Dwarnings`); being fixed in the engine
-      compatibility session.
+- [x] Engine host build fixed in the fork (`bc96ac5`: Windows dead-code lint in
+      `tun_fd.rs` `MAX_IP_PACKET_SIZE`); desktop package built with it.
 
 ## 7. Engine (`core/xray-rs`)
 
@@ -414,6 +431,15 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       `dns.useSystemHosts`, `localdns` mapping, observatory/hysteria/serveStale/fakedns/
       socks/trojan/fakeDns-pool fork quirks, `routing.process` field. Tests: xray-config
       786, cli 26, DNS purpose 9 (xray-transport/core).
+- [x] Fork commit `f1ceabb` "Allow symlinked geodata asset roots (Magic V2Ray helper fd
+      paths)": `geodata::open_file_beneath` opens the configured asset **root** like Go's
+      `os.Open` (no `O_NOFOLLOW`, so `/proc/self/fd/<n>` and symlinked ancestors resolve),
+      while every component inside the root still uses `openat(..., O_NOFOLLOW)` and cannot
+      escape it. Needed because the helper hands the engine its asset dir as the inherited
+      fd `/proc/self/fd/N`; after the drop to uid 9999, `/data/adb` (0700 root) is not
+      traversable by name. Android xray prebuilts `a6d4e5e3…` (arm64) / `345a121d…`
+      (x86_64), helper prebuilts `1976e2f9…` / `a073a983…` (embed the new SHA-256), APKs
+      rebuilt (`xtask android --abi all --module-zip`, 31.46/33.27 MB).
 - [ ] Remaining engine gaps vs the Go fork: `MV_DNS_SYSTEM_FD` inherited DNS fd protocol
       (currently resolved through the platform resolver), `routing.process` needs an
       Android UID / `/proc/net` supplier in `RouteContext`, ECH (`echConfigList`) rejected,
