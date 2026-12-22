@@ -375,12 +375,35 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `localdns` helper; `MV_DNS_SYSTEM_FD` already approximated by platform resolver), plus
   `UsersMain` (other-users app list for Exclude apps; falls back to `pm`). These are the
   next parity items on the app_process side.
+- **Remaining app_process helpers completed 2026-12-22 22:15.** Added to the generated shim
+  (31 → 35 classes): `AppProcess.java` (shared startup for bare `app_process`: loads
+  `libmv2r_android.so` with `System.loadLibrary`, else extracts `lib/<abi>/libmv2r_android.so`
+  from the APK on `CLASSPATH` — size-cached in the config dir or APK dir — and calls
+  `NativeBridge.nativeAttach` with the `ActivityThread.systemMain()` Context; env's
+  `getFilesDir()/getCacheDir()` are guarded because the "android" system context throws "No
+  data directory found for package android"), `DnsRefreshMain.java` (JNI
+  `NativeBridge.dnsRefreshMain(config, helper)` → `dns_refresh::refresh_file` with a `DnsEnv`
+  over platform ops `net.dns_servers`/`net.gateways` and helper `dnsjson` via a timed
+  subprocess), `SystemDnsMain.java` (persistent stdin/stdout helper calling
+  `SystemDnsServer.serveStream`, which uses `NativeBridge.systemDnsServeLine` → Rust
+  `system_dns::serve_line`), and `UsersMain.java` (reflection collection of users + apps →
+  `NativeBridge.usersMainReport` → new `users_main::report_from_json`). Also corrected platform
+  ops `net.dns_servers` (physical network pick, filters) and `net.gateways` (own addresses,
+  skip loopback/link-local/multicast/tun; previously returned route gateways). Emulator
+  verification: DnsRefreshMain real config → `skipped: no dynamic DNS meta`; synthetic
+  `_mv2r_dyn` → `changed` (localdns `10.0.2.3`, gateway.local own addresses) then `unchanged`;
+  resolve domains pinned Cloudflare IPs through `dnsjson`; missing → `skipped: no config`;
+  UsersMain → `{"users":[],"apps":[]}` and full report for a temporary `pm create-user` user 10;
+  SystemDnsMain → `1 10.0.2.3` / `2 10.0.2.3`, exits on `QUIT`; root-mode daemon: service log
+  now shows `dns refresh before start: skipped: no dynamic DNS meta`, `mv2r_sysdns` survives
+  under the helper while xray runs and disappears on stop, zero `ClassNotFoundException` in
+  logcat, SOCKS + TUN proxy traffic still passes. APKs rebuilt (`xtask android --abi all
+  --module-zip`).
 - Next: re-verify on the physical phone once reconnected (root-mode VINA start + UI toggle;
-  rebuild/reinstall module payload from the new APK), port the remaining app_process
-  helpers (`DnsRefreshMain`, `SystemDnsMain`, `UsersMain`) onto the existing Rust logic,
-  release signing (keystore option), NSIS/desktop release package, 32-bit prebuilts,
-  engine follow-ups (`MV_DNS_SYSTEM_FD`, `routing.process` supplier, ECH, Mux restrictions),
-  ADB pairing protocol, live Shizuku/tethering device test.
+  rebuild/reinstall module payload from the new APK), release signing (keystore option),
+  NSIS/desktop release package, 32-bit prebuilts, engine follow-ups (`MV_DNS_SYSTEM_FD`
+  fd protocol, `routing.process` supplier, ECH, Mux restrictions), ADB pairing protocol, live
+  Shizuku/tethering device test.
 
 ## Tools available on this machine
 

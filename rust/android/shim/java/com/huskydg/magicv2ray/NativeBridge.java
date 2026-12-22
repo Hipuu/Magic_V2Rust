@@ -145,6 +145,8 @@ public final class NativeBridge {
     static native String vpnEngineExited(int code);
     static native String uidLookupReplyFull(String line, int sdk, boolean peerIsOwner);
     static native String systemDnsServeLine(String line);
+    static native String dnsRefreshMain(String configPath, String helperPath);
+    static native String usersMainReport(String usersJson, String appsJson);
     static native String notifContent(boolean standby, String speed, String totals, boolean meterRunning);
     static native String logsBuildZip(String filesJson);
 
@@ -248,6 +250,17 @@ public final class NativeBridge {
     static JSONObject obj(String s) {
         JSONObject o = parse(s);
         return o == null ? new JSONObject() : o;
+    }
+
+    /** NetInfo.isPhysical: not the VPN and has NET_CAPABILITY_INTERNET. */
+    static boolean isPhysicalNetwork(ConnectivityManager cm, Network n) {
+        try {
+            NetworkCapabilities c = cm.getNetworkCapabilities(n);
+            return c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     static void attach(Context c) {
@@ -1215,28 +1228,67 @@ public final class NativeBridge {
                     return arr.toString();
                 }
                 case "net.dns_servers": {
+                    // NetInfo.systemDnsServers: DNS servers of the physical (non-VPN) network, in
+                    // Android's order, dropping wildcard/loopback/IPv6-link-local entries.
                     JSONArray arr = new JSONArray();
                     try {
                         ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
-                        Network n = cm == null ? null : cm.getActiveNetwork();
-                        LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
-                        if (lp != null) {
-                            for (InetAddress d : lp.getDnsServers()) arr.put(d.getHostAddress());
+                        if (cm != null) {
+                            Network act = cm.getActiveNetwork();
+                            Network pick = null;
+                            if (act != null && isPhysicalNetwork(cm, act)) pick = act;
+                            if (pick == null) {
+                                for (Network n : cm.getAllNetworks()) {
+                                    if (isPhysicalNetwork(cm, n)) {
+                                        pick = n;
+                                        break;
+                                    }
+                                }
+                            }
+                            LinkProperties lp = pick == null ? null : cm.getLinkProperties(pick);
+                            if (lp != null) {
+                                java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<String>();
+                                for (InetAddress d : lp.getDnsServers()) {
+                                    if (d == null || d.isAnyLocalAddress() || d.isLoopbackAddress()) continue;
+                                    if (d instanceof java.net.Inet6Address && d.isLinkLocalAddress()) continue;
+                                    String host = d.getHostAddress();
+                                    if (host == null) continue;
+                                    int pct = host.indexOf('%');
+                                    if (pct >= 0) host = host.substring(0, pct);
+                                    if (host.isEmpty() || "0.0.0.0".equals(host) || "::".equals(host)) continue;
+                                    seen.add(host);
+                                }
+                                for (String h : seen) arr.put(h);
+                            }
                         }
-                    } catch (Throwable ignored) {
+                    } catch (RuntimeException ignored) {
                     }
                     return arr.toString();
                 }
                 case "net.gateways": {
+                    // NetInfo.gatewayAddresses: the device's own usable addresses (not the route
+                    // gateway), skipping loopback/link-local/wildcard/multicast and tun interfaces.
                     JSONArray arr = new JSONArray();
                     try {
-                        ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
-                        Network n = cm == null ? null : cm.getActiveNetwork();
-                        LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
-                        if (lp != null) {
-                            for (RouteInfo r : lp.getRoutes()) {
-                                if (r.isDefaultRoute() && r.getGateway() != null) {
-                                    arr.put(r.getGateway().getHostAddress());
+                        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+                        Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
+                        if (en != null) {
+                            for (NetworkInterface ni : Collections.list(en)) {
+                                try {
+                                    if (!ni.isUp()) continue;
+                                } catch (java.net.SocketException ignored) {
+                                    continue;
+                                }
+                                String iface = ni.getName();
+                                if (iface != null && iface.matches("(?i)^(lo|xraytun\\d*|tun\\d*)$")) continue;
+                                for (InetAddress addr : Collections.list(ni.getInetAddresses())) {
+                                    if (addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                                            || addr.isAnyLocalAddress() || addr.isMulticastAddress()) continue;
+                                    String host = addr.getHostAddress();
+                                    if (host == null) continue;
+                                    int pct = host.indexOf('%');
+                                    if (pct >= 0) host = host.substring(0, pct);
+                                    if (seen.add(host)) arr.put(host);
                                 }
                             }
                         }

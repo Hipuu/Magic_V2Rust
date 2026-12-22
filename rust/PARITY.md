@@ -268,7 +268,7 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       `ui.palette` dynamic colors; root `app_process` apps/icon via system Context; root
       shell pooling (3 persistent `su` shells); `hotspot.info`/Shizuku reflective state with
       honest failures. 353 mv2r-android + 53 xtask tests, clippy + Linux-Android checks
-      clean. Batch 5: 31-class generated shim with manual Shizuku binder client
+      clean. Batch 5: generated shim (now 35 classes) with manual Shizuku binder client
       (`ShizukuProviderBridge`/`ShizukuBridge`, manifest permission/provider), full reference
       `HotspotService` + `HotspotMain` + `HotspotBinderProvider/Receiver` + `HotspotBridge`,
       hotspot bridge startup/poller/teardown in Rust+shim (354 mv2r-android + 60 xtask
@@ -333,21 +333,34 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       builders, `UpdateChecker` parsing/decision logic, `NetInfo`, `LatencyProbe`,
       `GeoAssets` validation, `ApkInstaller` entry state machine/mirror/package-signer
       verification rules, `SystemDnsServer` framing/line loop, `UsersMain` JSON,
-      `RemotePackages` list/icon rules ported with tests; `DnsRefreshMain`,
-      `UpdateJobService`, `ApkInstallReceiver`, `BatteryOpt`, `SystemUi`, `HiddenApi`,
-      `SystemDnsMain`, `GeoAssets` I/O and `LogExporter` logcat/ZIP glue open.
-      **2026-12-22:** `GetRealInterface` is now in the generated shim as a framework
-      adapter template (`rust/android/shim/templates/java/.../GetRealInterface.java`,
-      `ConnectivityManager` scoring, `app_process` entry; shim is 31 classes). Verified on
-      the emulator: helper `initial active interface: eth0, upstream: eth0`, `applied uid
-      9999 -> table 1015 (eth0)`, and the repeated `ClassNotFoundException` crash spam in
-      logcat stopped. Still missing from the shim/APK and invoked via `app_process` by the
-      helper: `DnsRefreshMain` (config DNS pin refresh before start — currently logs
-      `no output`/fails and crashes each `app_process` attempt) and `SystemDnsMain`
-      (persistent `localdns` line-protocol helper). `UsersMain` (other-users app list for
-      the Exclude apps tab) also still falls back to `pm`. Not blocking root mode: the
-      engine works without both, but they should be ported next (JNI glue to the existing
-      Rust `dns_refresh`/`system_dns`/`users_main` modules or shim adapters).
+      `RemotePackages` list/icon rules ported with tests; `UpdateJobService`,
+      `ApkInstallReceiver`, `BatteryOpt`, `SystemUi`, `HiddenApi`, `GeoAssets` I/O and
+      `LogExporter` logcat/ZIP glue open.
+      **2026-12-22 app_process helpers done:** the generated shim (35 classes) now contains
+      `GetRealInterface` (template: ConnectivityManager scoring + `app_process` main),
+      `AppProcess` (shared startup: loads `libmv2r_android.so` from the APK on CLASSPATH,
+      extracting it to the config/data or module dir when `System.loadLibrary` fails, and
+      attaches the `ActivityThread.systemMain()` Context via `nativeAttach`),
+      `DnsRefreshMain` (JNI `dnsRefreshMain` → `dns_refresh::refresh_file` with a `DnsEnv`
+      over the `net.dns_servers`/`net.gateways` platform ops and helper `dnsjson`
+      subprocess, 4 s per-query timeout), `SystemDnsMain` (persistent stdin/stdout helper
+      reusing `SystemDnsServer.serveStream` → Rust `system_dns::serve_line`), and
+      `UsersMain` (shim collects users/apps via `ActivityThread`/`UserManager`/
+      `PackageManager.getInstalledApplicationsAsUser` reflection → Rust
+      `users_main::report_from_json`). The `net.dns_servers`/`net.gateways` platform ops
+      now follow `NetInfo` semantics (physical non-VPN network pick + filtering;
+      own usable addresses, skipping loopback/link-local/tun). Emulator verification
+      (android-34 x86_64, `adb root`): `GetRealInterface` → `initial active interface:
+      eth0, upstream: eth0` / `applied uid 9999 -> table 1015 (eth0)`;
+      `DnsRefreshMain` on the real config → `skipped: no dynamic DNS meta`, on a synthetic
+      `_mv2r_dyn` config → `changed` (localdns `10.0.2.3`, gateway.local own addresses),
+      second run `unchanged`, resolve domains pins Cloudflare IPs (`dnsjson` path),
+      missing file → `skipped: no config`; `UsersMain` → `{"users":[],"apps":[]}` on the
+      single-user AVD and a full report for a `pm create-user` secondary user (id 10,
+      name, flags, labelled apps, user-scoped uids); `SystemDnsMain` answers `get 1` →
+      `1 10.0.2.3`, `get 2 extra` → `2 10.0.2.3`, quits on `QUIT`; while root xray runs
+      `mv2r_sysdns` stays alive under the helper and exits on stop; logcat has zero
+      `ClassNotFoundException` entries; SOCKS + TUN proxy traffic still works.
 - [x] APK packaging pipeline in Rust (`cargo run -p xtask -- android`): NDK r27d
       discovery, Rust-generated 20-class logic-free Java shim + manifest from the reference
       resources/AIDL, Rust cdylib `libmv2r_android.so` for arm64-v8a/x86_64, wasm bundle

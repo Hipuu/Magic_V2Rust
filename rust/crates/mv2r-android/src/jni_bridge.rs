@@ -1051,6 +1051,140 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_systemDnsServeLi
     })
 }
 
+/// Parses a platform op result (`net.dns_servers`, `net.gateways`, ...) into a
+/// string list; accepts a JSON array or a JSON-quoted array string.
+fn platform_string_array(op: &str) -> Vec<String> {
+    let v = platform_call(op, &json!({}));
+    let arr = match v {
+        Value::Array(a) => a,
+        Value::String(s) => match crate::remote_json::parse(&s) {
+            Ok(Value::Array(a)) => a,
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    arr.into_iter()
+        .filter_map(|x| x.as_str().map(str::to_string))
+        .collect()
+}
+
+/// Runs the helper binary (`xhuskydg_helper dnsjson <domain> <server>`) and
+/// returns its stdout, killing it after `timeout_ms`.
+fn run_helper_capture(helper: &std::path::Path, args: &[&str], timeout_ms: u64) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let mut child = Command::new(helper)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        let _ = tx.send(buf);
+    });
+    match rx.recv_timeout(Duration::from_millis(timeout_ms)) {
+        Ok(buf) => {
+            let _ = child.wait();
+            Some(String::from_utf8_lossy(&buf).into_owned())
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            None
+        }
+    }
+}
+
+/// `dns_refresh::DnsEnv` for the `DnsRefreshMain` app_process helper: network
+/// data through the `net.dns_servers` / `net.gateways` platform ops (system
+/// Context attached by `AppProcess.boot`) and `dnsjson` through the helper.
+struct AppProcessDnsEnv {
+    helper: std::path::PathBuf,
+}
+
+impl crate::dns_refresh::DnsEnv for AppProcessDnsEnv {
+    fn system_dns_servers(&self) -> Vec<String> {
+        platform_string_array("net.dns_servers")
+    }
+
+    fn gateway_addresses(&self) -> Vec<String> {
+        platform_string_array("net.gateways")
+    }
+
+    fn helper_available(&self) -> bool {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(&self.helper)
+                .map(|m| m.is_file() && (m.permissions().mode() & 0o111) != 0)
+                .unwrap_or(false)
+        }
+        #[cfg(not(unix))]
+        {
+            self.helper.is_file()
+        }
+    }
+
+    fn lookup(&self, domain: &str, server: &str) -> Vec<String> {
+        match run_helper_capture(
+            &self.helper,
+            &["dnsjson", domain, server],
+            crate::dns_refresh::ONE_QUERY_TIMEOUT_MS,
+        ) {
+            Some(text) => crate::dns_refresh::parse_dnsjson(&text),
+            None => Vec::new(),
+        }
+    }
+}
+
+/// `NativeBridge.dnsRefreshMain(String configPath, String helperPath)`: runs
+/// `DnsRefresh.refresh(ctx, cfgFile, helper)` through `dns_refresh::refresh_file`.
+/// Returns `{"ok":true,"text":"changed|unchanged|skipped: ..."}` or
+/// `{"ok":false,"error":"..."}`.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_dnsRefreshMain<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    config_path: JString<'local>,
+    helper_path: JString<'local>,
+) -> jstring {
+    let config_path = opt_jstring(&mut env, &config_path).unwrap_or_default();
+    let helper_path = opt_jstring(&mut env, &helper_path).unwrap_or_default();
+    guarded_string(&mut env, move || {
+        let dns_env = AppProcessDnsEnv {
+            helper: std::path::PathBuf::from(&helper_path),
+        };
+        match crate::dns_refresh::refresh_file(std::path::Path::new(&config_path), &dns_env) {
+            Ok(text) => org_json::to_string(&json!({"ok": true, "text": text})),
+            Err(e) => org_json::to_string(&json!({"ok": false, "error": e.to_string()})),
+        }
+    })
+}
+
+/// `NativeBridge.usersMainReport(String usersJson, String appsJson)`: builds
+/// the `UsersMain` JSON line from the user/app records collected by the shim.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_usersMainReport<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    users_json: JString<'local>,
+    apps_json: JString<'local>,
+) -> jstring {
+    let users_json = opt_jstring(&mut env, &users_json).unwrap_or_default();
+    let apps_json = opt_jstring(&mut env, &apps_json).unwrap_or_default();
+    guarded_string(&mut env, move || {
+        crate::users_main::report_from_json(&users_json, &apps_json)
+            .unwrap_or_else(|| crate::users_main::error_line(&["bad users data".to_string()]))
+    })
+}
+
 /// `NativeBridge.logsBuildZip(String filesJson)`: full `LogExporter.build`
 /// collection/redaction and ZIP creation. Returns `{ok:true,path}` or
 /// `{ok:false,error}`.

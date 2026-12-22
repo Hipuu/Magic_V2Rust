@@ -68,6 +68,10 @@ pub fn shim_classes() -> Vec<(&'static str, String)> {
         ("RemoteWebService.java", remote_web_service()),
         ("RemoteWebMain.java", remote_web_main()),
         ("GetRealInterface.java", get_real_interface()),
+        ("AppProcess.java", app_process()),
+        ("DnsRefreshMain.java", dns_refresh_main()),
+        ("SystemDnsMain.java", system_dns_main()),
+        ("UsersMain.java", users_main()),
         ("UpdateJobService.java", update_job_service()),
         (
             "StopProxyReceiver.java",
@@ -2928,6 +2932,314 @@ fn get_real_interface() -> String {
     ))
 }
 
+fn app_process() -> String {
+    java_file(
+        r##"package com.huskydg.magicv2ray;
+
+import android.content.Context;
+import android.os.Build;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * Shared startup for bare `app_process` helpers (DnsRefreshMain, SystemDnsMain, UsersMain):
+ * they have no Application and no native library search path, so libmv2r_android.so is extracted
+ * from the APK on CLASSPATH (to `nativeDir`, or the APK's directory when null) and the system
+ * Context from ActivityThread.systemMain() is handed to Rust (NativeBridge.nativeAttach).
+ */
+final class AppProcess {
+    private AppProcess() {
+    }
+
+    /** The APK from CLASSPATH / java.class.path, or null. */
+    static File apkFile() {
+        String cp = System.getenv("CLASSPATH");
+        if (cp == null || cp.isEmpty()) cp = System.getProperty("java.class.path");
+        if (cp == null || cp.isEmpty()) return null;
+        String first = cp.split(":", 2)[0];
+        if (first.startsWith("file:")) first = first.substring(5);
+        return new File(first);
+    }
+
+    static Context systemContext() throws Exception {
+        try {
+            android.os.Looper.prepareMainLooper();
+        } catch (IllegalStateException alreadyPrepared) {
+            // fine
+        }
+        Class<?> at = Class.forName("android.app.ActivityThread");
+        Object systemMain = at.getMethod("systemMain").invoke(null);
+        return (Context) at.getMethod("getSystemContext").invoke(systemMain);
+    }
+
+    static void loadNative(File dir) throws Exception {
+        try {
+            System.loadLibrary("mv2r_android");
+            return;
+        } catch (UnsatisfiedLinkError ignored) {
+        }
+        File apk = apkFile();
+        if (apk == null || !apk.isFile()) throw new UnsatisfiedLinkError("APK not found on CLASSPATH");
+        File targetDir = dir != null ? dir : apk.getParentFile();
+        if (targetDir == null) throw new UnsatisfiedLinkError("no directory for libmv2r_android.so");
+        File out = new File(targetDir, "libmv2r_android.so");
+        try (ZipFile zf = new ZipFile(apk)) {
+            ZipEntry entry = null;
+            for (String abi : Build.SUPPORTED_ABIS) {
+                entry = zf.getEntry("lib/" + abi + "/libmv2r_android.so");
+                if (entry != null) break;
+            }
+            if (entry == null) throw new UnsatisfiedLinkError("libmv2r_android.so is not in " + apk);
+            if (!out.isFile() || out.length() != entry.getSize()) {
+                File tmp = new File(targetDir, "libmv2r_android.so.tmp");
+                try (InputStream in = zf.getInputStream(entry); FileOutputStream fo = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) fo.write(buf, 0, n);
+                }
+                if (!tmp.renameTo(out)) {
+                    out.delete();
+                    if (!tmp.renameTo(out)) throw new UnsatisfiedLinkError("cannot write " + out);
+                }
+            }
+        }
+        System.setProperty("mv2r.nativeLib", out.getAbsolutePath());
+        System.load(out.getAbsolutePath());
+    }
+
+    /** Loads the native library, then attaches the app_process system Context to Rust. */
+    static Context boot(File nativeDir) throws Exception {
+        loadNative(nativeDir);
+        Context sys = systemContext();
+        if (sys != null) {
+            JSONObject env = new JSONObject();
+            try {
+                env.put("packageName", sys.getPackageName());
+            } catch (Throwable ignored) {
+            }
+            // The system Context ("android") has no data directory on some releases:
+            // getFilesDir()/getCacheDir() throw there; the helpers do not need them.
+            String filesDir = "", cacheDir = "";
+            try {
+                File f = sys.getFilesDir();
+                if (f != null) filesDir = f.getAbsolutePath();
+            } catch (Throwable ignored) {
+            }
+            try {
+                File c = sys.getCacheDir();
+                if (c != null) cacheDir = c.getAbsolutePath();
+            } catch (Throwable ignored) {
+            }
+            env.put("filesDir", filesDir);
+            env.put("cacheDir", cacheDir);
+            env.put("nativeLibraryDir", "");
+            env.put("sdk", Build.VERSION.SDK_INT);
+            env.put("nonRoot", false);
+            env.put("versionName", "");
+            env.put("versionCode", 0);
+            NativeBridge.nativeAttach(sys, env.toString());
+        }
+        return sys;
+    }
+
+    static String rootCause(Throwable t) {
+        Throwable c = t;
+        while (c.getCause() != null && c.getCause() != c) c = c.getCause();
+        return String.valueOf(c);
+    }
+}
+"##,
+    )
+}
+
+fn dns_refresh_main() -> String {
+    java_file(
+        r##"package com.huskydg.magicv2ray;
+
+import org.json.JSONObject;
+
+import java.io.File;
+
+/**
+ * Root mode: started by the service daemon when the network changed.
+ *
+ *   CLASSPATH=/data/app/.../base.apk app_process /system/bin --nice-name=mv2r_dnsrefresh \
+ *       com.huskydg.magicv2ray.DnsRefreshMain <config.v3.json> <xhuskydg_helper>
+ *
+ * Prints one line on stdout: "changed", "unchanged" or "skipped: ..." (or "error: ...").
+ * All logic lives in Rust (`dnsRefreshMain` -> `dns_refresh` / `net.dns_servers` / `net.gateways`).
+ */
+public final class DnsRefreshMain {
+    private DnsRefreshMain() {
+    }
+
+    public static void main(String[] args) {
+        if (args.length < 2) {
+            System.out.println("error: usage: DnsRefreshMain <config> <helper>");
+            System.exit(2);
+            return;
+        }
+        int rc = 0;
+        try {
+            File cfg = new File(args[0]);
+            AppProcess.boot(cfg.getParentFile());
+            JSONObject r = NativeBridge.parse(NativeBridge.dnsRefreshMain(args[0], args[1]));
+            if (r == null) {
+                System.out.println("error: no reply from native");
+                rc = 1;
+            } else if (r.optBoolean("ok", false)) {
+                System.out.println(r.optString("text", ""));
+            } else {
+                System.out.println("error: " + r.optString("error", "unknown"));
+                rc = 1;
+            }
+        } catch (Throwable t) {
+            System.out.println("error: " + AppProcess.rootCause(t));
+            rc = 1;
+        }
+        System.out.flush();
+        System.exit(rc);
+    }
+}
+"##,
+    )
+}
+
+fn system_dns_main() -> String {
+    java_file(
+        r##"package com.huskydg.magicv2ray;
+
+import java.io.FileDescriptor;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+
+/**
+ * Root mode: persistent `app_process` helper started by the native service daemon to answer
+ * dynamic `localdns` requests over stdin/stdout (line protocol in SystemDnsServer, framing and
+ * `net.dns_servers` lookup in Rust).
+ *
+ *   CLASSPATH=<moddir>/app.apk app_process /system/bin --nice-name=mv2r_sysdns \
+ *       com.huskydg.magicv2ray.SystemDnsMain
+ */
+public final class SystemDnsMain {
+    private SystemDnsMain() {
+    }
+
+    public static void main(String[] args) {
+        // Reserve fd 0/1 strictly for the line protocol; redirect System.out so framework logs cannot leak into it.
+        try {
+            InputStream in = new FileInputStream(FileDescriptor.in);
+            OutputStream out = new FileOutputStream(FileDescriptor.out);
+            System.setOut(System.err);
+            AppProcess.boot(null);
+            SystemDnsServer.serveStream(in, out);
+        } catch (Throwable t) {
+            System.err.println("SystemDnsMain error: " + AppProcess.rootCause(t));
+            System.exit(1);
+            return;
+        }
+        System.exit(0);
+    }
+}
+"##,
+    )
+}
+
+fn users_main() -> String {
+    java_file(
+        r##"package com.huskydg.magicv2ray;
+
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.List;
+
+/**
+ * Root mode, run through app_process as uid 0: lists every Android user other than the owner
+ * and the apps installed there (JSON on stdout, built by Rust `usersMainReport` -> `users_main`).
+ *
+ *   CLASSPATH=/data/adb/modules/magic_v2ray/app.apk app_process /system/bin com.huskydg.magicv2ray.UsersMain
+ */
+public final class UsersMain {
+    private UsersMain() {
+    }
+
+    public static void main(String[] args) {
+        int rc = 0;
+        try {
+            Context ctx = AppProcess.boot(null);
+            PackageManager pm = ctx.getPackageManager();
+            Object um = ctx.getSystemService(Context.USER_SERVICE);
+            List<?> infos = (List<?>) um.getClass().getMethod("getUsers").invoke(um);
+            JSONArray users = new JSONArray(), apps = new JSONArray();
+            for (Object ui : infos) {
+                int id = intField(ui, "id");
+                if (id == 0) continue;
+                String name = strField(ui, "name");
+                users.put(new JSONObject().put("id", id).put("name", name == null ? "" : name)
+                        .put("flags", intField(ui, "flags")));
+                for (ApplicationInfo ai : installedAsUser(pm, id)) {
+                    String label;
+                    try {
+                        label = String.valueOf(ai.loadLabel(pm));
+                    } catch (RuntimeException e) {
+                        label = ai.packageName;
+                    }
+                    apps.put(new JSONObject().put("u", id).put("p", ai.packageName).put("l", label)
+                            .put("s", (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0).put("uid", ai.uid));
+                }
+            }
+            System.out.println(NativeBridge.usersMainReport(users.toString(), apps.toString()));
+        } catch (Throwable t) {
+            System.out.println("error: " + AppProcess.rootCause(t));
+            rc = 1;
+        }
+        System.out.flush();
+        System.exit(rc);
+    }
+
+    /** PackageManager.getInstalledApplicationsAsUser: hidden; its flags argument changed type in Android 13. */
+    @SuppressWarnings("unchecked")
+    private static List<ApplicationInfo> installedAsUser(PackageManager pm, int user) throws Exception {
+        try {
+            Method m = PackageManager.class.getMethod("getInstalledApplicationsAsUser", int.class, int.class);
+            return (List<ApplicationInfo>) m.invoke(pm, 0, user);
+        } catch (NoSuchMethodException old) {
+            Class<?> flags = Class.forName("android.content.pm.PackageManager$ApplicationInfoFlags");
+            Object f = flags.getMethod("of", long.class).invoke(null, 0L);
+            Method m = PackageManager.class.getMethod("getInstalledApplicationsAsUser", flags, int.class);
+            return (List<ApplicationInfo>) m.invoke(pm, f, user);
+        }
+    }
+
+    private static int intField(Object o, String name) throws Exception {
+        Field f = o.getClass().getField(name);
+        return f.getInt(o);
+    }
+
+    private static String strField(Object o, String name) throws Exception {
+        Object v = o.getClass().getField(name).get(o);
+        return v == null ? null : v.toString();
+    }
+}
+"##,
+    )
+}
+
 fn hotspot_service() -> String {
     java_file(include_str!(
         "../../../android/shim/templates/java/com/huskydg/magicv2ray/HotspotService.java"
@@ -4569,6 +4881,8 @@ public final class NativeBridge {
     static native String vpnEngineExited(int code);
     static native String uidLookupReplyFull(String line, int sdk, boolean peerIsOwner);
     static native String systemDnsServeLine(String line);
+    static native String dnsRefreshMain(String configPath, String helperPath);
+    static native String usersMainReport(String usersJson, String appsJson);
     static native String notifContent(boolean standby, String speed, String totals, boolean meterRunning);
     static native String logsBuildZip(String filesJson);
 
@@ -4672,6 +4986,17 @@ public final class NativeBridge {
     static JSONObject obj(String s) {
         JSONObject o = parse(s);
         return o == null ? new JSONObject() : o;
+    }
+
+    /** NetInfo.isPhysical: not the VPN and has NET_CAPABILITY_INTERNET. */
+    static boolean isPhysicalNetwork(ConnectivityManager cm, Network n) {
+        try {
+            NetworkCapabilities c = cm.getNetworkCapabilities(n);
+            return c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     static void attach(Context c) {
@@ -5639,28 +5964,67 @@ public final class NativeBridge {
                     return arr.toString();
                 }
                 case "net.dns_servers": {
+                    // NetInfo.systemDnsServers: DNS servers of the physical (non-VPN) network, in
+                    // Android's order, dropping wildcard/loopback/IPv6-link-local entries.
                     JSONArray arr = new JSONArray();
                     try {
                         ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
-                        Network n = cm == null ? null : cm.getActiveNetwork();
-                        LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
-                        if (lp != null) {
-                            for (InetAddress d : lp.getDnsServers()) arr.put(d.getHostAddress());
+                        if (cm != null) {
+                            Network act = cm.getActiveNetwork();
+                            Network pick = null;
+                            if (act != null && isPhysicalNetwork(cm, act)) pick = act;
+                            if (pick == null) {
+                                for (Network n : cm.getAllNetworks()) {
+                                    if (isPhysicalNetwork(cm, n)) {
+                                        pick = n;
+                                        break;
+                                    }
+                                }
+                            }
+                            LinkProperties lp = pick == null ? null : cm.getLinkProperties(pick);
+                            if (lp != null) {
+                                java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<String>();
+                                for (InetAddress d : lp.getDnsServers()) {
+                                    if (d == null || d.isAnyLocalAddress() || d.isLoopbackAddress()) continue;
+                                    if (d instanceof java.net.Inet6Address && d.isLinkLocalAddress()) continue;
+                                    String host = d.getHostAddress();
+                                    if (host == null) continue;
+                                    int pct = host.indexOf('%');
+                                    if (pct >= 0) host = host.substring(0, pct);
+                                    if (host.isEmpty() || "0.0.0.0".equals(host) || "::".equals(host)) continue;
+                                    seen.add(host);
+                                }
+                                for (String h : seen) arr.put(h);
+                            }
                         }
-                    } catch (Throwable ignored) {
+                    } catch (RuntimeException ignored) {
                     }
                     return arr.toString();
                 }
                 case "net.gateways": {
+                    // NetInfo.gatewayAddresses: the device's own usable addresses (not the route
+                    // gateway), skipping loopback/link-local/wildcard/multicast and tun interfaces.
                     JSONArray arr = new JSONArray();
                     try {
-                        ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
-                        Network n = cm == null ? null : cm.getActiveNetwork();
-                        LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
-                        if (lp != null) {
-                            for (RouteInfo r : lp.getRoutes()) {
-                                if (r.isDefaultRoute() && r.getGateway() != null) {
-                                    arr.put(r.getGateway().getHostAddress());
+                        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+                        Enumeration<NetworkInterface> en = NetworkInterface.getNetworkInterfaces();
+                        if (en != null) {
+                            for (NetworkInterface ni : Collections.list(en)) {
+                                try {
+                                    if (!ni.isUp()) continue;
+                                } catch (java.net.SocketException ignored) {
+                                    continue;
+                                }
+                                String iface = ni.getName();
+                                if (iface != null && iface.matches("(?i)^(lo|xraytun\\d*|tun\\d*)$")) continue;
+                                for (InetAddress addr : Collections.list(ni.getInetAddresses())) {
+                                    if (addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                                            || addr.isAnyLocalAddress() || addr.isMulticastAddress()) continue;
+                                    String host = addr.getHostAddress();
+                                    if (host == null) continue;
+                                    int pct = host.indexOf('%');
+                                    if (pct >= 0) host = host.substring(0, pct);
+                                    if (seen.add(host)) arr.put(host);
                                 }
                             }
                         }
@@ -6776,7 +7140,7 @@ mod tests {
         let first = shim_sources();
         let second = shim_sources();
         assert_eq!(first, second, "generator must be deterministic");
-        assert_eq!(first.len(), 31);
+        assert_eq!(first.len(), 35);
         let mut paths: Vec<&str> = first.iter().map(|(p, _)| p.as_str()).collect();
         paths.sort();
         paths.dedup();
@@ -6988,6 +7352,12 @@ mod tests {
         assert!(gri.contains("ConnectivityManager"));
         assert!(gri.contains("public static void main"));
         assert!(gri.contains("systemContext"));
+        let app = &classes["AppProcess.java"];
+        assert!(app.contains("libmv2r_android.so"));
+        assert!(app.contains("NativeBridge.nativeAttach"));
+        assert!(classes["DnsRefreshMain.java"].contains("NativeBridge.dnsRefreshMain"));
+        assert!(classes["SystemDnsMain.java"].contains("SystemDnsServer.serveStream"));
+        assert!(classes["UsersMain.java"].contains("NativeBridge.usersMainReport"));
 
         let tile = &classes["CoreTileService.java"];
         assert!(tile.contains("NativeBridge.tileRefresh"));
@@ -7017,6 +7387,7 @@ mod tests {
                     | "BinderContainer.java"
                     | "HotspotBridge.java"
                     | "GetRealInterface.java"
+                    | "SystemDnsMain.java"
             ) {
                 continue;
             }
@@ -7026,6 +7397,10 @@ mod tests {
             );
         }
         let bridge = &classes["NativeBridge.java"];
+        assert!(bridge
+            .contains("static native String dnsRefreshMain(String configPath, String helperPath)"));
+        assert!(bridge
+            .contains("static native String usersMainReport(String usersJson, String appsJson)"));
         assert!(bridge.contains("static String platform(Context ctx, String op, String argsJson)"));
         assert!(bridge.contains("@JavascriptInterface"));
         assert!(bridge.contains("class KsuJs"));
@@ -7114,6 +7489,10 @@ mod tests {
                     | "UidLookupServer"
                     | "SystemDnsServer"
                     | "GetRealInterface"
+                    | "AppProcess"
+                    | "DnsRefreshMain"
+                    | "SystemDnsMain"
+                    | "UsersMain"
             ) {
                 continue;
             }
