@@ -306,10 +306,19 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   for both ABIs (`xtask android --abi all`, payload 4/4). Remaining engine gaps:
   `MV_DNS_SYSTEM_FD` fd protocol approximated by platform resolver, `routing.process` not
   fed from Android UID yet, ECH rejected, Mux restrictions.
-- In flight 2026-12-22 06:30: emulator end-to-end test with the fixed engine + a
-  WebUI-generated config (android-34 x86_64 AVD `morphx`).
-- Next: record emulator result; release signing; NSIS/desktop release package; delete
-  reference trees.
+- **Emulator end-to-end with fixed engine: passed 2026-12-22 06:50** (AVD `morphx`,
+  android-34 x86_64, rebuilt x86_64 APK 20,364,685 B, installed via adb, VPN appop
+  `ACTIVATE_VPN allow` for direct service start). WebUI-schema config accepted (`xray run
+  -config .../config.nonroot.json`, child PID alive, only MTU warning); `tun0` 198.18.0.1/16
+  MTU 1350; notification posted; SOCKS inbound reachable (`05 00`); with `proxy` outbound
+  swapped to `freedom` (tag/rest of WebUI schema unchanged): shell `nc 1.1.1.1 80` through
+  tun0 returned 389-byte HTTP 301 with tun counters rising, SOCKS5 CONNECT returned 401-byte
+  response, `one.one.one.one` domain resolution worked; STOP broadcast removed xray, tun0
+  and notification. Notes: `vpnrun` execs into xray-rust (one child process while running);
+  JSON config must be BOM-free; direct service start needs ACTIVATE_VPN appop. Emulator
+  killed afterwards.
+- Next: release signing (keystore option), NSIS/desktop release package, 32-bit prebuilts,
+  delete old reference trees (Java/C/Go/JS) after a final dependency check.
 
 ## Tools available on this machine
 

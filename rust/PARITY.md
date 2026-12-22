@@ -342,6 +342,17 @@ decision because the original relies on a non-Rust third-party binary.
       `MV_DNS_SYSTEM_FD` protocol approximated by platform resolver; ECH rejected; Mux still
       restricted on non-VLESS/Trojan/SS/VMess outbounds (15 fixture configs); strict
       validation kept for truly malformed configs.
+- [x] **Emulator end-to-end with fixed engine (2026-12-22, AVD morphx android-34 x86_64,
+      rebuilt x86_64 APK):** WebUI-schema config (`dns.servers[].id`/`purpose`/`localdns`,
+      tun `mtu`, `socks-test-in`, routing rules) accepted and xray stays running
+      (`xray run -config .../config.nonroot.json`, only the expected MTU warning); tun0 up
+      (198.18.0.1/16, MTU 1350); live notification "Proxy is active / Node: Direct
+      Routing"; SOCKS5 fingerprinted at the pinned loopback; with the proxy outbound
+      switched to freedom for the test: HTTP through **tun0** (shell `nc 1.1.1.1 80` →
+      389-byte HTTP 301, tun counters increasing), through the **SOCKS inbound**
+      (401-byte SOCKS reply + HTTP 301) and **domain resolution** (`one.one.one.one`)
+      all work; stop broadcast removes xray, tun0 and the notification. (Real remote-node
+      proxy traffic through a real server was not exercised.)
 - [ ] Functional APK still needs: release signing, root-mode device pass, Shizuku/tethering
       live device test, real proxied-traffic test; ADB wireless-debugging pairing
       intentionally not bundled (requires Shizuku/root for hotspot).
