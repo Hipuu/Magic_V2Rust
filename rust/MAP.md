@@ -86,3 +86,16 @@ State values: `open`, `claimed by <session> <date>`, `done` (gate + parity passe
   data, Android SDK/Gradle, Rust crates. Everything written by the Magic V2Ray project is in scope.
 - Translating documentation and i18n *data* is not code; strings are carried over as data.
 
+
+## Alpha sync (`5ce42ed`, `v7.1.6-alpha`)
+
+Alpha deltas mapped to Rust targets (authoritative file-to-target map: `rust/upstream-map.json`; feature status: `PARITY.md` section 8):
+
+| upstream alpha area | Rust target |
+|---|---|
+| `app/src/main/assets/webroot/{helper,main,vars,i18n,settingsio,external,remote-override}.js` | `mv2r-core`, `mv2r-webui` (+ `rust/tools/*-oracle.mjs` fixtures) |
+| `app/src/main/assets/webroot/{index.html,login.html,style.css,favicon.*,apple-touch-icon.png}` | shipped `app/src/main/assets/webroot` (WASM `loader.js`/`pkg/` shell kept) |
+| `app/src/main/java/**` alpha delta (`SubUpdater`, `SubUpdateJobService`, `ExternalNodes`, `ExternalSession`, `NonRootEnv`, `RemoteWebServer`, `MainActivity`/`MagicVpnService` hooks) | `mv2r-android` (`sub_updater`, `android_jni`, `external_*`, `nonroot_env`, `remote_http`) + generated shim (`SubUpdateJobService`, platform op `subupdate.sync_job`, JNI exports) |
+| `native/jni/service/tproxy.c` + routing/iface/exclude/xray/netlink alpha delta | `mv2r-helper` (`service/tproxy`, `routing`, `iface`, `exclude`, `xray`, `runtime`, `xtables`, `applets/module`) |
+| `core/xray-core` `238bdaf` TLS spoof + freedom firewall/reply | `core/xray-rs` (`xray-config`, `xray-transport::tls_spoof`, `xray-core-rs` final rules/outbound) |
+| `app/src/main/res/drawable-nodpi/*`, `desktop/app.ico`, `module/module.prop` | app resources, `mv2r-desktop/assets/app.ico`, `xtask/src/modscripts.rs` |

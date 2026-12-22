@@ -14,8 +14,7 @@ use crate::context::ConvertContext;
 use crate::profiles::is_group_node;
 use crate::settings::dns_settings_for;
 use crate::util::{
-    arr, get, is_false, is_object_prototype_member, js_ordered_keys, js_to_string, js_trim, obj,
-    set, sv, truthy,
+    arr, get, is_false, is_true, js_ordered_keys, js_to_string, js_trim, obj, set, sv, truthy,
 };
 use serde_json::{Map, Value};
 
@@ -79,80 +78,342 @@ pub fn node_remark(node: &Value) -> String {
     js_to_string(&node_remark_value(node))
 }
 
-/// Strict-equality variant of [`find_node_by_remark`] taking the raw remark
-/// value (a numeric node name only matches a numeric rule tag, as in JS).
-pub fn find_node_by_remark_value(profiles: &Value, remark: &Value) -> Option<Value> {
-    for cat in own_keys(profiles) {
-        let Some(cat_val) = profiles.as_object().and_then(|m| m.get(&cat)) else {
+/// `_ruleOutboundFields(rule)`: `{ outboundTag, subscriptionId?, nodeId? }`.
+pub fn rule_outbound_fields(rule: &Value) -> Value {
+    let tag = match get(rule, "outboundTag") {
+        Some(v) if truthy(Some(v)) => js_to_string(v),
+        _ => "proxy".to_string(),
+    };
+    let mut entries: Vec<(&str, Value)> = vec![("outboundTag", sv(tag))];
+    if let Some(Value::String(s)) = get(rule, "subscriptionId") {
+        if !s.is_empty() {
+            entries.push(("subscriptionId", sv(s.clone())));
+        }
+    }
+    if let Some(Value::String(s)) = get(rule, "nodeId") {
+        if !s.is_empty() {
+            entries.push(("nodeId", sv(s.clone())));
+        }
+    }
+    obj(entries)
+}
+
+/// `_ruleOutboundType(rule)`: `"builtin"`, `"group"` or `"node"`.
+pub fn rule_outbound_type(rule: &Value) -> &'static str {
+    if truthy(get(rule, "subscriptionId")) || truthy(get(rule, "nodeId")) {
+        return "node";
+    }
+    let tag_val = get(rule, "outboundTag").filter(|v| truthy(Some(v)));
+    let tag = match tag_val {
+        Some(v) => js_to_string(v),
+        None => "proxy".to_string(),
+    };
+    if ROUTING_BUILTIN_TAGS_UI.contains(&tag.as_str()) {
+        return "builtin";
+    }
+    if tag.starts_with(POLICY_GROUP_PREFIX) {
+        "group"
+    } else {
+        "node"
+    }
+}
+
+fn cat_nodes(cat: &Value) -> Vec<Value> {
+    match get(cat, "nodes") {
+        Some(Value::Array(nodes)) => nodes.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn label_group_key(v: &Value, idx: usize) -> String {
+    match v {
+        Value::String(s) => format!("s:{}", s),
+        Value::Number(_) => format!("n:{}", js_to_string(v)),
+        Value::Bool(b) => format!("b:{}", b),
+        Value::Null => "null".to_string(),
+        // JS Map keys objects/arrays by identity: each node gets its own group.
+        _ => format!("o:{}", idx),
+    }
+}
+
+/// `_routeNodeLabels(category)`: display labels for the non-group nodes of a
+/// category, numbering duplicate remarks `"name (1)"`, `"name (2)"`, ... The
+/// `usize` is the node's index in `profiles[category].nodes`.
+pub fn route_node_labels(profiles: &Value, category: &str) -> Vec<(usize, Value)> {
+    let Some(cat) = profiles.as_object().and_then(|m| m.get(category)) else {
+        return Vec::new();
+    };
+    let Some(Value::Array(nodes)) = get(cat, "nodes") else {
+        return Vec::new();
+    };
+    let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut labels: Vec<Option<Value>> = vec![None; nodes.len()];
+    for (idx, n) in nodes.iter().enumerate() {
+        if is_group_node(n) {
+            continue;
+        }
+        let name_val = node_remark_value(n);
+        labels[idx] = Some(name_val.clone());
+        let key = label_group_key(&name_val, idx);
+        if let Some((_, items)) = groups.iter_mut().find(|(k, _)| k == &key) {
+            items.push(idx);
+        } else {
+            groups.push((key, vec![idx]));
+        }
+    }
+    for (_, items) in groups {
+        if items.len() > 1 {
+            for (i, idx) in items.into_iter().enumerate() {
+                let base = labels[idx].as_ref().map(js_to_string).unwrap_or_default();
+                labels[idx] = Some(sv(format!("{} ({})", base, i + 1)));
+            }
+        }
+    }
+    labels
+        .into_iter()
+        .enumerate()
+        .filter_map(|(idx, v)| v.map(|label| (idx, label)))
+        .collect()
+}
+
+/// `_uniqueRouteNode(nodes, name)`: the single non-group node whose remark
+/// strictly equals `name`, or `None` when there are zero or several.
+pub fn unique_route_node(nodes: &[Value], name: &Value) -> Option<Value> {
+    let matches: Vec<&Value> = nodes
+        .iter()
+        .filter(|n| !is_group_node(n) && &node_remark_value(n) == name)
+        .collect();
+    if matches.len() == 1 {
+        Some(matches[0].clone())
+    } else {
+        None
+    }
+}
+
+/// `_boundRouteNode(nodes, rule)`: by `rule.nodeId` when present, otherwise
+/// the unique node matching the rule's remark.
+pub fn bound_route_node(nodes: &[Value], rule: &Value) -> Option<Value> {
+    if truthy(get(rule, "nodeId")) {
+        let wanted = get(rule, "nodeId")?;
+        return nodes
+            .iter()
+            .find(|n| !is_group_node(n) && get(n, "id").map(|id| id == wanted).unwrap_or(false))
+            .cloned();
+    }
+    let tag = get(rule, "outboundTag").cloned().unwrap_or(Value::Null);
+    unique_route_node(nodes, &tag)
+}
+
+/// `_resolveRouteNode(rule)`: `{ category, node }` for a rule targeting a
+/// saved node, or `None`.
+pub fn resolve_route_node(profiles: &Value, rule: &Value) -> Option<(String, Value)> {
+    if truthy(get(rule, "nodeId")) && !truthy(get(rule, "subscriptionId")) {
+        return None;
+    }
+    let sub_id = get(rule, "subscriptionId").filter(|v| truthy(Some(v)));
+    let out_tag = get(rule, "outboundTag").cloned().unwrap_or(Value::Null);
+    for category in own_keys(profiles) {
+        let Some(cat) = profiles.as_object().and_then(|m| m.get(&category)) else {
             continue;
         };
-        let Some(Value::Array(nodes)) = get(cat_val, "nodes") else {
-            continue;
-        };
-        for n in nodes {
-            if !is_group_node(n) && &node_remark_value(n) == remark {
-                return Some(n.clone());
+        if let Some(sid) = sub_id {
+            if !get(cat, "id").map(|id| id == sid).unwrap_or(false) {
+                continue;
+            }
+            let nodes = cat_nodes(cat);
+            if let Some(node) = bound_route_node(&nodes, rule) {
+                return Some((category, node));
+            }
+        } else if truthy(Some(cat)) {
+            let nodes = cat_nodes(cat);
+            if let Some(node) = nodes
+                .iter()
+                .find(|n| !is_group_node(n) && node_remark_value(n) == out_tag)
+            {
+                return Some((category, node.clone()));
             }
         }
     }
     None
 }
 
-/// `_findNodeByRemark(remark)`: first non-group node in profile order whose
-/// remark equals `remark` (strict string equality, as in JS).
-pub fn find_node_by_remark(profiles: &Value, remark: &str) -> Option<Value> {
-    find_node_by_remark_value(profiles, &sv(remark))
+/// Result of [`sync_route_nodes`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SyncRouteNodesResult {
+    pub changed: bool,
+    pub missing: bool,
 }
 
-/// `_collectRouteNodeUris()`: `{ remark: rawUri }` for every enabled rule
-/// targeting a saved node by remark (first matching node wins). Remarks that
-/// are built-in tags, already present, or inherited `Object.prototype`
-/// properties (the original `remark in map` check) are skipped.
-pub fn collect_route_node_uris(settings: &Value, profiles: &Value) -> Value {
-    let mut out: Vec<(String, Value)> = Vec::new();
-    let Some(Value::Array(rules)) = get(settings, "routingRules") else {
-        return obj(vec![]);
+/// `_syncRouteNodes(cat, previous)`: rebinds rules bound to `cat.id` after a
+/// subscription refresh; mutates `settings.routingRules`.
+pub fn sync_route_nodes(
+    settings: &mut Value,
+    cat: &Value,
+    previous: &Value,
+) -> SyncRouteNodesResult {
+    let mut res = SyncRouteNodesResult::default();
+    let Some(cat_id) = get(cat, "id").filter(|v| truthy(Some(v))).cloned() else {
+        return res;
     };
-    for r in rules {
-        if !truthy(Some(r)) {
+    let prev_nodes: Vec<Value> = match previous {
+        Value::Array(a) => a.clone(),
+        _ => Vec::new(),
+    };
+    let cur_nodes = cat_nodes(cat);
+    let Some(Value::Array(rules)) = settings.get_mut("routingRules") else {
+        return res;
+    };
+    for rule in rules.iter_mut() {
+        if !truthy(Some(rule)) {
             continue;
         }
-        if is_false(get(r, "enabled")) {
+        if !get(rule, "subscriptionId")
+            .map(|v| v == &cat_id)
+            .unwrap_or(false)
+        {
             continue;
         }
-        let Some(remark_val) = get(r, "outboundTag") else {
-            continue;
-        };
-        if !truthy(Some(remark_val)) {
-            continue;
-        }
-        if let Some(s) = remark_val.as_str() {
-            if ROUTING_BUILTIN_TAGS_UI.contains(&s) {
+        let mut node = bound_route_node(&cur_nodes, rule);
+        if node.is_none() {
+            let rule_node_id = get(rule, "nodeId");
+            if !prev_nodes.iter().any(|n| get(n, "id") == rule_node_id) {
                 continue;
             }
-            if s.starts_with(POLICY_GROUP_PREFIX) {
+            let tag = get(rule, "outboundTag").cloned().unwrap_or(Value::Null);
+            let old = unique_route_node(&prev_nodes, &tag);
+            let old_matches = old.as_ref().and_then(|n| get(n, "id")) == rule_node_id;
+            if old_matches {
+                node = unique_route_node(&cur_nodes, &tag);
+            }
+            if node.is_none() {
+                res.missing = true;
                 continue;
             }
         }
-        let key = js_to_string(remark_val);
-        if out.iter().any(|(k, _)| k == &key) || is_object_prototype_member(&key) {
+        let node = node.unwrap();
+        let node_id = get(&node, "id").cloned().unwrap_or(Value::Null);
+        let remark = node_remark_value(&node);
+        let same_id = get(rule, "nodeId") == get(&node, "id");
+        let same_name = get(rule, "outboundTag") == Some(&remark);
+        if !same_id || !same_name {
+            set(rule, "nodeId", node_id);
+            set(rule, "outboundTag", remark);
+            res.changed = true;
+        }
+    }
+    res
+}
+
+/// `_syncRouteNodeName(cat, index, node)`: a renamed bound node updates the
+/// `outboundTag` of rules pointing at it. Returns whether anything changed
+/// (the caller then writes `settings.base64`).
+pub fn sync_route_node_name(settings: &mut Value, cat: &Value, index: usize, node: &Value) -> bool {
+    let name = node_remark_value(node);
+    let cat_id = match get(cat, "id").filter(|v| truthy(Some(v))) {
+        Some(v) => v.clone(),
+        None => return false,
+    };
+    let old_name = match get(cat, "nodes")
+        .and_then(Value::as_array)
+        .and_then(|a| a.get(index))
+    {
+        Some(n) => node_remark_value(n),
+        None => sv(""),
+    };
+    if name == old_name {
+        return false;
+    }
+    let node_id = get(node, "id");
+    let Some(Value::Array(rules)) = settings.get_mut("routingRules") else {
+        return false;
+    };
+    let mut changed = false;
+    for rule in rules.iter_mut() {
+        if !truthy(Some(rule)) {
             continue;
         }
-        let Some(node) = find_node_by_remark_value(profiles, remark_val) else {
+        if get(rule, "subscriptionId") == Some(&cat_id) && get(rule, "nodeId") == node_id {
+            set(rule, "outboundTag", name.clone());
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Result of [`resolve_route_targets`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct RouteTargets {
+    pub routing_rules: Vec<Value>,
+    pub route_node_uris: Value,
+}
+
+/// `_resolveRouteTargets()`: generated-copy routing rules with bound nodes
+/// given private remarks (`ref:id:<sub>:<node>` / `ref:name:<tag>`) and the
+/// matching `routeNodeUris` map.
+pub fn resolve_route_targets(settings: &Value, profiles: &Value) -> RouteTargets {
+    let mut route_uris: Vec<(String, Value)> = Vec::new();
+    let mut rules_out: Vec<Value> = Vec::new();
+    let Some(Value::Array(rules)) = get(settings, "routingRules") else {
+        return RouteTargets {
+            routing_rules: Vec::new(),
+            route_node_uris: obj(vec![]),
+        };
+    };
+    for rule in rules {
+        // `.map(...).filter(Boolean)`: falsy entries are dropped entirely.
+        if !truthy(Some(rule)) {
+            continue;
+        }
+        if is_false(get(rule, "enabled")) || is_true(get(rule, "ext")) {
+            rules_out.push(rule.clone());
+            continue;
+        }
+        if rule_outbound_type(rule) != "node" {
+            rules_out.push(rule.clone());
+            continue;
+        }
+        let tag_val = get(rule, "outboundTag").cloned().unwrap_or(Value::Null);
+        let tag = js_to_string(&tag_val);
+        let node = resolve_route_node(profiles, rule).map(|(_, n)| n);
+        let Some(node) = node else {
             continue;
         };
-        let Some(uri) = get(&node, "rawUri") else {
+        let Some(raw_uri) = get(&node, "rawUri").filter(|v| truthy(Some(v))).cloned() else {
             continue;
         };
-        if truthy(Some(uri)) {
-            out.push((key, uri.clone()));
+        let sub_id = get(rule, "subscriptionId").filter(|v| truthy(Some(v)));
+        let key = if let Some(sid) = sub_id {
+            format!(
+                "ref:id:{}:{}",
+                js_to_string(sid),
+                js_to_string(get(&node, "id").unwrap_or(&Value::Null))
+            )
+        } else if tag.starts_with("ref:") {
+            format!("ref:name:{}", tag)
+        } else {
+            tag.clone()
+        };
+        if let Some(entry) = route_uris.iter_mut().find(|(k, _)| k == &key) {
+            entry.1 = raw_uri;
+        } else {
+            route_uris.push((key.clone(), raw_uri));
+        }
+        if key == tag {
+            rules_out.push(rule.clone());
+        } else {
+            let mut r = rule.clone();
+            set(&mut r, "outboundTag", sv(key));
+            rules_out.push(r);
         }
     }
     let mut map = Map::new();
-    for (k, v) in out {
+    for (k, v) in route_uris {
         map.insert(k, v);
     }
-    Value::Object(map)
+    RouteTargets {
+        routing_rules: rules_out,
+        route_node_uris: Value::Object(map),
+    }
 }
 
 fn to_group(cat: &str, n: &Value) -> Value {
@@ -281,7 +542,7 @@ pub fn policy_group_nodes(profiles: &Value, group: &Value) -> Vec<Value> {
 }
 
 /// `_enabledGroupRuleIds()`: ids of policy groups referenced by enabled
-/// rules (`outboundTag` starting with `group:`), de-duplicated in rule order.
+/// rules (type `group`), de-duplicated in rule order.
 pub fn enabled_group_rule_ids(settings: &Value) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
     let Some(Value::Array(rules)) = get(settings, "routingRules") else {
@@ -289,6 +550,9 @@ pub fn enabled_group_rule_ids(settings: &Value) -> Vec<String> {
     };
     for r in rules {
         if !truthy(Some(r)) || is_false(get(r, "enabled")) {
+            continue;
+        }
+        if rule_outbound_type(r) != "group" {
             continue;
         }
         let tag = match get(r, "outboundTag") {
@@ -471,9 +735,14 @@ pub fn resolve_xray_config(
     if !gen.is_object() {
         gen = obj(vec![]);
     }
-    let route_uris = collect_route_node_uris(settings, profiles);
+    let targets = resolve_route_targets(settings, profiles);
     let collected = collect_policy_groups_resolved(profiles, settings, None);
-    set(&mut gen, "routeNodeUris", route_uris);
+    set(
+        &mut gen,
+        "routingRules",
+        Value::Array(targets.routing_rules.clone()),
+    );
+    set(&mut gen, "routeNodeUris", targets.route_node_uris);
     set(
         &mut gen,
         "policyGroupsResolved",

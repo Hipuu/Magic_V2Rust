@@ -29,7 +29,8 @@ pub const EXT_PG_MAX: usize = 256;
 pub const EXT_SETTINGS_SLIM_AT: usize = 1_000_000;
 pub const EXT_OV_LOG_MAX: usize = 65536;
 pub const DIRECT_NODE_URI: &str = "freedom://direct";
-pub const POLICY_GROUP_TYPES: [&str; 4] = ["random", "roundRobin", "leastPing", "leastLoad"];
+pub const POLICY_GROUP_TYPES: [&str; 5] =
+    ["random", "roundRobin", "leastPing", "leastLoad", "failover"];
 pub const VPN_IFACE_PATTERN: &str = "tun+";
 pub const APP_LOG_BAD: [&str; 4] = [
     "connect_denied",
@@ -611,6 +612,25 @@ pub fn ext_merge_settings(adv: &Value, ov: &Value) -> Value {
     };
     if truthy(ov.get("traffic")) {
         if let Some(t) = ov.get("traffic") {
+            // Overridden DNS lists must beat a built-in set: materialize the set,
+            // then continue as Custom.
+            let dns_keys = [
+                "foreignDns",
+                "directDns",
+                "directDnsDomains",
+                "dnsOutboundDomain",
+            ];
+            let has_dns = t
+                .as_object()
+                .map(|o| dns_keys.iter().any(|k| o.contains_key(*k)))
+                .unwrap_or(false);
+            if has_dns {
+                let applied = mv2r_core::dns::apply_dns_preset(&Value::Object(m.clone()));
+                if let Some(applied_map) = applied.as_object() {
+                    m = applied_map.clone();
+                    m.insert("dnsPreset".to_string(), Value::String("custom".to_string()));
+                }
+            }
             assign_object(&mut m, t);
         }
     }

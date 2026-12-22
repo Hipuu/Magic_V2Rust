@@ -781,3 +781,330 @@ fn ip_header_cidr_iface_encoding() {
     assert_eq!(v6_any[131], 0);
     assert_eq!(v6_any[132], 0);
 }
+
+#[test]
+fn gid_owner_and_combined_owner_wire_bytes() {
+    // GID-only owner match: gid_min/max at offsets 8/12, XT_OWNER_GID (2).
+    let gid = one_rule(
+        Family::V4,
+        &IptSpec {
+            gid_owner: true,
+            gid_lo: 999_909_999,
+            gid_hi: 999_909_999,
+            target: Target::Return,
+            ..IptSpec::default()
+        },
+    );
+    let owner = wire::find_match(&gid, Family::V4, "owner").unwrap();
+    assert_eq!(owner[16], 2);
+    assert_eq!(owner[17], 0);
+    assert_eq!(&owner[8..12], &999_909_999u32.to_le_bytes());
+    assert_eq!(&owner[12..16], &999_909_999u32.to_le_bytes());
+    assert!(owner[0..8].iter().all(|&b| b == 0));
+
+    // Combined uid + gid match is still a single owner match with both bits.
+    let both = one_rule(
+        Family::V4,
+        &IptSpec {
+            owner: true,
+            owner_inv: true,
+            uid_lo: 1000,
+            uid_hi: 2000,
+            gid_owner: true,
+            gid_inv: true,
+            gid_lo: 3000,
+            gid_hi: 4000,
+            target: Target::Accept,
+            ..IptSpec::default()
+        },
+    );
+    let matches = wire::entry_matches(&both, Family::V4);
+    assert_eq!(matches.len(), 1);
+    let owner = wire::find_match(&both, Family::V4, "owner").unwrap();
+    assert_eq!(owner[16], 3);
+    assert_eq!(owner[17], 3);
+    assert_eq!(&owner[0..4], &1000u32.to_le_bytes());
+    assert_eq!(&owner[4..8], &2000u32.to_le_bytes());
+    assert_eq!(&owner[8..12], &3000u32.to_le_bytes());
+    assert_eq!(&owner[12..16], &4000u32.to_le_bytes());
+}
+
+#[test]
+fn socket_match_wire_bytes_on_fake_backend() {
+    // Fake backend: socket match uses revision 1 with a one-byte flags payload.
+    let sk = one_rule(
+        Family::V4,
+        &IptSpec {
+            in_if: Some("lo".into()),
+            proto: proto::TCP,
+            sock_match: true,
+            sock_transparent: true,
+            sock_nowildcard: true,
+            target: Target::Mark,
+            set_mark: 0x4000_0000,
+            set_mask: 0x4000_0000,
+            ..IptSpec::default()
+        },
+    );
+    let matches = wire::entry_matches(&sk, Family::V4);
+    let sock = matches.iter().find(|m| m.name == "socket").unwrap();
+    assert_eq!(sock.revision, 1);
+    assert_eq!(sock.raw.len(), 40); // 32 header + 1 byte padded to 8
+    assert_eq!(sock.data[0], 0x3);
+    assert!(sock.data[1..].iter().all(|&b| b == 0));
+}
+
+#[test]
+fn tproxy_target_v1_wire_bytes() {
+    let v4 = one_rule(
+        Family::V4,
+        &IptSpec {
+            proto: proto::TCP,
+            target: Target::Tproxy,
+            tproxy_ip: Some("127.0.0.1".into()),
+            tproxy_port: 810,
+            set_mark: 0x4000_0000,
+            set_mask: 0x4000_0000,
+            ..IptSpec::default()
+        },
+    );
+    let t = wire::entry_target(&v4, Family::V4).unwrap();
+    assert_eq!(t.name, "TPROXY");
+    assert_eq!(t.revision, 1);
+    assert_eq!(t.raw.len(), 64); // 32 + 28 padded to 8
+    assert_eq!(wire::rd32(t.data, 0), 0x4000_0000);
+    assert_eq!(wire::rd32(t.data, 4), 0x4000_0000);
+    assert_eq!(&t.data[8..12], &[127, 0, 0, 1]);
+    assert!(t.data[12..24].iter().all(|&b| b == 0));
+    assert_eq!(&t.data[24..26], &810u16.to_be_bytes());
+    assert!(t.data[26..28].iter().all(|&b| b == 0));
+
+    let v6 = one_rule(
+        Family::V6,
+        &IptSpec {
+            proto: proto::UDP,
+            target: Target::Tproxy,
+            tproxy_ip: Some("::1".into()),
+            tproxy_port: 810,
+            ..IptSpec::default()
+        },
+    );
+    let t = wire::entry_target(&v6, Family::V6).unwrap();
+    assert_eq!(t.name, "TPROXY");
+    assert_eq!(t.revision, 1);
+    assert_eq!(wire::rd32(t.data, 0), 0); // no mark: mask 0, value 0
+    assert_eq!(wire::rd32(t.data, 4), 0);
+    let mut lo6 = [0u8; 16];
+    lo6[15] = 1;
+    assert_eq!(&t.data[8..24], &lo6);
+    assert_eq!(&t.data[24..26], &810u16.to_be_bytes());
+    // No --on-ip: all-zero address.
+    let any = one_rule(
+        Family::V6,
+        &IptSpec {
+            proto: proto::TCP,
+            target: Target::Tproxy,
+            tproxy_port: 810,
+            ..IptSpec::default()
+        },
+    );
+    let t = wire::entry_target(&any, Family::V6).unwrap();
+    assert!(t.data[8..24].iter().all(|&b| b == 0));
+}
+
+#[test]
+fn tproxy_invalid_specs_and_mask_rule() {
+    let bad = |spec: IptSpec, family: Family| encode_rules(family, &[spec]).unwrap_err();
+    assert_eq!(
+        bad(
+            IptSpec {
+                proto: proto::ICMP,
+                target: Target::Tproxy,
+                tproxy_port: 810,
+                ..IptSpec::default()
+            },
+            Family::V4
+        ),
+        -22
+    );
+    assert_eq!(
+        bad(
+            IptSpec {
+                proto: proto::TCP,
+                target: Target::Tproxy,
+                tproxy_port: 0,
+                ..IptSpec::default()
+            },
+            Family::V4
+        ),
+        -22
+    );
+    assert_eq!(
+        bad(
+            IptSpec {
+                proto: proto::TCP,
+                target: Target::Tproxy,
+                tproxy_ip: Some("::1".into()),
+                tproxy_port: 810,
+                ..IptSpec::default()
+            },
+            Family::V4
+        ),
+        -22
+    );
+    assert_eq!(
+        bad(
+            IptSpec {
+                proto: proto::TCP,
+                target: Target::Tproxy,
+                tproxy_ip: Some("127.0.0.1".into()),
+                tproxy_port: 810,
+                ..IptSpec::default()
+            },
+            Family::V6
+        ),
+        -22
+    );
+    // set_mask 0 with set_mark != 0 => mask 0xffffffff, value set_mark & mask.
+    let rule = one_rule(
+        Family::V4,
+        &IptSpec {
+            proto: proto::TCP,
+            target: Target::Tproxy,
+            tproxy_port: 810,
+            set_mark: 0x4000_0000,
+            set_mask: 0,
+            ..IptSpec::default()
+        },
+    );
+    let t = wire::entry_target(&rule, Family::V4).unwrap();
+    assert_eq!(wire::rd32(t.data, 0), 0xffff_ffff);
+    assert_eq!(wire::rd32(t.data, 4), 0x4000_0000);
+}
+
+/// Kernel double that reports real-backend probing so the legacy revision 0
+/// paths (TPROXY v0 target and socket rev 0 match) are exercised.
+struct RevKernel {
+    inner: FakeKernel,
+}
+
+impl mv2r_helper::xtables::Kernel for RevKernel {
+    fn load(&self, family: Family, table: &str, out: &mut IptImage) -> i32 {
+        self.inner.load(family, table, out)
+    }
+    fn store(&self, family: Family, table: &str, image: &IptImage, old: u32) -> i32 {
+        self.inner.store(family, table, image, old)
+    }
+    fn is_real_backend(&self) -> bool {
+        true
+    }
+    fn probe_revision(
+        &self,
+        _family: Family,
+        name: &str,
+        is_target: bool,
+        min_rev: i32,
+        max_rev: i32,
+    ) -> i32 {
+        if name == "TPROXY" && is_target {
+            if min_rev <= 0 {
+                return 0;
+            }
+            return if max_rev >= 1 { 1 } else { -2 };
+        }
+        if name == "socket" && !is_target {
+            if min_rev <= 0 && max_rev >= 0 {
+                return 0;
+            }
+            return if max_rev >= 1 { 1 } else { -2 };
+        }
+        max_rev
+    }
+}
+
+fn encode_with(
+    kernel: &dyn mv2r_helper::xtables::Kernel,
+    family: Family,
+    spec: &IptSpec,
+) -> Result<Vec<u8>, i32> {
+    let mut tx = IptTx::begin(kernel, family, "t")?;
+    let _ = tx.new_chain("T");
+    let rc = tx.append("T", spec);
+    if rc < 0 {
+        tx.abort();
+        return Err(rc);
+    }
+    assert_eq!(tx.commit(kernel), 0);
+    // Read back the first rule of chain T by walking the raw image.
+    let img = kernel_image(kernel, family);
+    let layout = family.layout();
+    let off = layout.hdr + wire::ERR_TARGET_SIZE;
+    let len = wire::rd16(&img, off + layout.next_offset) as usize;
+    Ok(img[off..off + len].to_vec())
+}
+
+fn kernel_image(kernel: &dyn mv2r_helper::xtables::Kernel, family: Family) -> Vec<u8> {
+    let mut im = IptImage::default();
+    assert_eq!(kernel.load(family, "t", &mut im), 0);
+    im.entries[..im.size as usize].to_vec()
+}
+
+#[test]
+fn tproxy_v0_target_and_socket_rev0_on_real_backend_probe() {
+    let kernel = RevKernel {
+        inner: FakeKernel::new(),
+    };
+    kernel
+        .inner
+        .set_image(Family::V4, "t", empty_table(Family::V4));
+    // v4 TPROXY probes revision 0 on the real backend => v0 target (16 bytes).
+    let rule = encode_with(
+        &kernel,
+        Family::V4,
+        &IptSpec {
+            proto: proto::TCP,
+            target: Target::Tproxy,
+            tproxy_ip: Some("127.0.0.1".into()),
+            tproxy_port: 810,
+            set_mark: 0x4000_0000,
+            set_mask: 0x4000_0000,
+            ..IptSpec::default()
+        },
+    )
+    .unwrap();
+    let t = wire::entry_target(&rule, Family::V4).unwrap();
+    assert_eq!(t.name, "TPROXY");
+    assert_eq!(t.revision, 0);
+    assert_eq!(t.raw.len(), 48); // 32 + 16
+    assert_eq!(wire::rd32(t.data, 0), 0x4000_0000);
+    assert_eq!(wire::rd32(t.data, 4), 0x4000_0000);
+    assert_eq!(&t.data[8..12], &[127, 0, 0, 1]);
+    assert_eq!(&t.data[12..14], &810u16.to_be_bytes());
+    assert!(t.data[14..16].iter().all(|&b| b == 0));
+
+    // v4 plain socket match probes 0..3 => revision 0, no payload at all.
+    let kernel2 = RevKernel {
+        inner: FakeKernel::new(),
+    };
+    kernel2
+        .inner
+        .set_image(Family::V4, "t", empty_table(Family::V4));
+    let sk = encode_with(
+        &kernel2,
+        Family::V4,
+        &IptSpec {
+            proto: proto::TCP,
+            sock_match: true,
+            target: Target::Return,
+            ..IptSpec::default()
+        },
+    )
+    .unwrap();
+    let m = wire::entry_matches(&sk, Family::V4)
+        .into_iter()
+        .find(|m| m.name == "socket")
+        .unwrap();
+    assert_eq!(m.revision, 0);
+    assert_eq!(m.raw.len(), 32);
+    assert!(m.data.is_empty());
+}

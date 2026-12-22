@@ -88,7 +88,7 @@ fn network_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"^(networkMode|allowTether|shizuku.*|bypass.*|upstreamIface|lanProxyCidrs|enableIPv6.*)$",
+            r"^(networkMode|allowTether|rootEngine|shizuku.*|bypass.*|upstreamIface|lanProxyCidrs|enableIPv6.*)$",
         )
         .expect("valid regex")
     })
@@ -929,6 +929,20 @@ mod web {
                     }
                 }
             }
+            if id == "dns" {
+                // Backups made before the built-in DNS sets: let migrateDnsSettings()
+                // infer the set from the lists.
+                let has_preset = d
+                    .get("adv")
+                    .and_then(|a| a.as_object())
+                    .map(|m| m.contains_key("dnsPreset"))
+                    .unwrap_or(false);
+                if d.get("adv").map(|a| a.is_object()).unwrap_or(false) && !has_preset {
+                    if let Value::Object(map) = &mut adv_settings {
+                        map.shift_remove("dnsPreset");
+                    }
+                }
+            }
             merge_adv(id, d.get("adv"), &mut adv_settings);
             touched_adv = true;
             if id != "appearance" {
@@ -1204,7 +1218,7 @@ mod tests {
             ("directDnsServers", "dns"),
             ("loglevel", "traffic"),
             ("mtu", "traffic"),
-            ("rootEngine", "traffic"),
+            ("rootEngine", "network"),
             ("sniffing", "traffic"),
             ("", "traffic"),
             ("DNS", "traffic"),

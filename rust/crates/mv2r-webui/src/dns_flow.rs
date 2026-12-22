@@ -583,28 +583,69 @@ pub(crate) mod web {
         Vec::new()
     }
 
-    pub(crate) async fn resolve_domain_cached_impl(
+    /// `_resolveDomainViaServers` bounded by a shared deadline. Returns
+    /// `None` when the timeout wins (the caller then records no IPs).
+    async fn resolve_domain_via_servers_deadline(
         domain: &str,
         servers: &[String],
-    ) -> Vec<String> {
+        deadline_ms: f64,
+    ) -> Option<Vec<String>> {
+        if crate::main_logic::is_reserved_local_name(domain) {
+            return Some(Vec::new());
+        }
+        for server in servers.iter().take(SYSDNS_MAX_SERVERS) {
+            if js_sys::Date::now() >= deadline_ms {
+                return None;
+            }
+            let ips = dnsjson_query_impl(domain, server).await;
+            if js_sys::Date::now() >= deadline_ms {
+                return None;
+            }
+            if !ips.is_empty() {
+                let mut out: Vec<String> = Vec::new();
+                for ip in ips {
+                    if !out.contains(&ip) {
+                        out.push(ip);
+                    }
+                }
+                return Some(out);
+            }
+        }
+        Some(Vec::new())
+    }
+
+    async fn resolve_domain_cached_deadline(
+        domain: &str,
+        servers: &[String],
+        deadline_ms: f64,
+    ) -> Option<Vec<String>> {
         let key = format!("{}|{}", domain, servers.join(","));
         let now = js_sys::Date::now();
         {
             let cache = probe_cache().lock().unwrap_or_else(|e| e.into_inner());
             if let Some((at, ips)) = cache.get(&key) {
                 if now - *at < SYSDNS_PROBE_TTL_MS {
-                    return ips.clone();
+                    return Some(ips.clone());
                 }
             }
         }
-        let ips = resolve_domain_via_servers_impl(domain, servers).await;
+        let ips = resolve_domain_via_servers_deadline(domain, servers, deadline_ms).await?;
         let mut cache = probe_cache().lock().unwrap_or_else(|e| e.into_inner());
         if ips.is_empty() {
             cache.remove(&key);
         } else {
             cache.insert(key, (js_sys::Date::now(), ips.clone()));
         }
-        ips
+        Some(ips)
+    }
+
+    pub(crate) async fn resolve_domain_cached_impl(
+        domain: &str,
+        servers: &[String],
+    ) -> Vec<String> {
+        resolve_domain_cached_deadline(domain, servers, f64::INFINITY)
+            .await
+            .unwrap_or_default()
     }
 
     pub(crate) async fn resolve_outbound_via_system_dns_impl(
@@ -639,19 +680,19 @@ pub(crate) mod web {
             .and_then(Value::as_f64)
             .filter(|v| v.is_finite() && *v > 0.0)
             .unwrap_or(SYSDNS_TOTAL_TIMEOUT_MS as f64);
-        let start = js_sys::Date::now();
+        // One deadline, applied per domain: a slow DoH server name must not throw
+        // away the node's own answer.
+        let deadline = js_sys::Date::now() + timeout_ms;
         let mut results: Vec<(String, Vec<String>)> = Vec::new();
         for d in &domains {
             let ips = if use_cache {
-                resolve_domain_cached_impl(d, &servers).await
+                resolve_domain_cached_deadline(d, &servers, deadline).await
+            } else if js_sys::Date::now() >= deadline {
+                None
             } else {
-                resolve_domain_via_servers_impl(d, &servers).await
+                resolve_domain_via_servers_deadline(d, &servers, deadline).await
             };
-            results.push((d.clone(), ips));
-            if js_sys::Date::now() - start >= timeout_ms {
-                // Promise.race timeout wins -> results null -> config untouched.
-                return config_str;
-            }
+            results.push((d.clone(), ips.unwrap_or_default()));
         }
         apply_resolved_outbound_dns(&config_str, &results)
     }

@@ -73,6 +73,7 @@ pub fn shim_classes() -> Vec<(&'static str, String)> {
         ("SystemDnsMain.java", system_dns_main()),
         ("UsersMain.java", users_main()),
         ("UpdateJobService.java", update_job_service()),
+        ("SubUpdateJobService.java", sub_update_job_service()),
         (
             "StopProxyReceiver.java",
             receiver("StopProxyReceiver", false),
@@ -4695,6 +4696,45 @@ public class UpdateJobService extends JobService {
     )
 }
 
+fn sub_update_job_service() -> String {
+    java_file(
+        r##"package com.huskydg.magicv2ray;
+
+import android.app.job.JobParameters;
+import android.app.job.JobService;
+
+import org.json.JSONObject;
+
+/** Non-root hourly subscription auto-update job. Gate logic and the update loop live in Rust. */
+public class SubUpdateJobService extends JobService {
+    @Override
+    public boolean onStartJob(final JobParameters params) {
+        NativeBridge.attach(this);
+        final JSONObject p = NativeBridge.executePlan(this, null, NativeBridge.subUpdateJobOnStart());
+        if (p == null || !p.optBoolean("work", false)) return false;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    NativeBridge.executePlan(getApplicationContext(), null, NativeBridge.subUpdateJobRun());
+                } finally {
+                    jobFinished(params, false);
+                }
+            }
+        }, "mv-sub-update").start();
+        return true;
+    }
+
+    @Override
+    public boolean onStopJob(JobParameters params) {
+        NativeBridge.executePlan(getApplicationContext(), null, NativeBridge.subUpdateJobOnStop());
+        return false;
+    }
+}
+"##,
+    )
+}
+
 fn apk_install_receiver() -> String {
     java_file(
         r##"package com.huskydg.magicv2ray;
@@ -4912,6 +4952,11 @@ public final class NativeBridge {
     static native String updateJobRun();
     static native String updateJobOnStop();
     static native String apkInstallRun();
+
+    // ---- SubUpdateJobService
+    static native String subUpdateJobOnStart();
+    static native String subUpdateJobRun();
+    static native String subUpdateJobOnStop();
     static native String apkInstallCancel();
 
     // ---- HotspotService (AIDL)
@@ -6127,6 +6172,27 @@ public final class NativeBridge {
                     }
                     return null;
                 }
+                case "subupdate.sync_job": {
+                    JobScheduler js = (JobScheduler) app.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+                    if (js == null) return null;
+                    int jobId = 0x4d57;
+                    try {
+                        if (!"nonroot".equals(app.getSharedPreferences("run_mode", Context.MODE_PRIVATE)
+                                .getString("mode", null))) {
+                            js.cancel(jobId);
+                            return null;
+                        }
+                        if (js.getPendingJob(jobId) != null) return null;
+                        js.schedule(new JobInfo.Builder(jobId, new ComponentName(app, SubUpdateJobService.class))
+                                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                                .setPeriodic(3600 * 1000L)
+                                .setPersisted(true)
+                                .build());
+                    } catch (RuntimeException e) {
+                        android.util.Log.w("SubUpdate", "cannot schedule: " + e.getMessage());
+                    }
+                    return null;
+                }
                 case "run_mode.set":
                     app.getSharedPreferences("run_mode", Context.MODE_PRIVATE).edit()
                             .putString("mode", a.optString("mode")).apply();
@@ -7042,6 +7108,12 @@ pub fn manifest(version_name: &str, version_code: u32) -> String {
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Non-root: hourly subscription auto-update. -->
+        <service
+            android:name=".SubUpdateJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- sendBroadcast entry of the external control API. -->
         <receiver
             android:name=".ExternalControlReceiver"
@@ -7140,7 +7212,7 @@ mod tests {
         let first = shim_sources();
         let second = shim_sources();
         assert_eq!(first, second, "generator must be deterministic");
-        assert_eq!(first.len(), 35);
+        assert_eq!(first.len(), 36);
         let mut paths: Vec<&str> = first.iter().map(|(p, _)| p.as_str()).collect();
         paths.sort();
         paths.dedup();
@@ -7412,6 +7484,9 @@ mod tests {
             "externalProviderCall",
             "remoteWebOnStart",
             "updateJobOnStart",
+            "subUpdateJobOnStart",
+            "subUpdateJobRun",
+            "subUpdateJobOnStop",
             "hotspotPrepare",
             "apkInstallOnReceive",
         ] {

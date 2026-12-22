@@ -1,10 +1,11 @@
 //! Port of `native/tests/test_ipt.c`: offline xtables engine tests against a
 //! validating fake kernel (same rule setups, same assertions, IPv4 + IPv6).
 
-use mv2r_helper::xtables::errno::{EEXIST, ENOENT, EPROTO};
+use mv2r_helper::xtables::errno::{EEXIST, EINVAL, ENOENT, EPROTO};
 use mv2r_helper::xtables::wire;
 use mv2r_helper::xtables::{
-    diagnose, proto, FakeKernel, Family, IptImage, IptSpec, IptTx, RejectWith, Target,
+    diagnose, probe_match, probe_target, proto, FakeKernel, Family, IptImage, IptSpec, IptTx,
+    RejectWith, Target,
 };
 
 fn init_table(family: Family, valid: u32, netd_chain: bool) -> IptImage {
@@ -355,6 +356,145 @@ fn tun_block_scenario(family: Family, v6: bool) {
     );
     assert_eq!(cur.entries, orig, "tun-block teardown left residue (bytes)");
     let _ = v6;
+}
+
+/// Port of `tproxy_scenario` from `native/tests/test_ipt.c`: TPROXY target +
+/// socket match + gid-owner match round-trip through EAGAIN replay and full
+/// teardown.
+fn tproxy_scenario(family: Family, v6: bool) {
+    let image = init_table(family, 0x1f, true);
+    let osz = image.size as usize;
+    let orig = image.entries.clone();
+    let kernel = FakeKernel::new().with_validation(true);
+    kernel.set_image(family, "mangle", image);
+    let on_ip = if v6 { "::1" } else { "127.0.0.1" };
+    let tp_tcp = IptSpec {
+        in_if: Some("lo".into()),
+        proto: proto::TCP,
+        mark_match: true,
+        mark_val: 0x4000_0000,
+        mark_mask: 0x4000_0000,
+        target: Target::Tproxy,
+        tproxy_ip: Some(on_ip.into()),
+        tproxy_port: 810,
+        set_mark: 0x4000_0000,
+        set_mask: 0x4000_0000,
+        ..IptSpec::default()
+    };
+    let tp_udp = IptSpec {
+        proto: proto::UDP,
+        ..tp_tcp.clone()
+    };
+    let div_sk = IptSpec {
+        in_if: Some("lo".into()),
+        proto: proto::TCP,
+        sock_match: true,
+        sock_transparent: true,
+        target: Target::Mark,
+        set_mark: 0x4000_0000,
+        set_mask: 0x4000_0000,
+        ..IptSpec::default()
+    };
+    let gid_bp = IptSpec {
+        gid_owner: true,
+        gid_lo: 999_909_999,
+        gid_hi: 999_909_999,
+        target: Target::Return,
+        ..IptSpec::default()
+    };
+
+    {
+        let mut t = IptTx::begin(&kernel, family, "mangle").expect("begin mangle");
+        assert_eq!(t.new_chain("XRAY_TP_PRE"), 0);
+        assert_eq!(t.new_chain("XRAY_TP_OUT"), 0);
+        // invalid TPROXY specs must fail cleanly without dirtying the chain
+        assert_eq!(
+            t.append(
+                "XRAY_TP_PRE",
+                &IptSpec {
+                    target: Target::Tproxy,
+                    tproxy_port: 810,
+                    ..IptSpec::default()
+                }
+            ),
+            -EINVAL
+        );
+        assert_eq!(
+            t.append(
+                "XRAY_TP_PRE",
+                &IptSpec {
+                    proto: proto::TCP,
+                    target: Target::Tproxy,
+                    tproxy_port: 0,
+                    ..IptSpec::default()
+                }
+            ),
+            -EINVAL
+        );
+        assert_eq!(
+            t.append(
+                "XRAY_TP_PRE",
+                &IptSpec {
+                    proto: proto::TCP,
+                    target: Target::Tproxy,
+                    tproxy_ip: Some(if v6 { "127.0.0.1" } else { "::1" }.into()),
+                    tproxy_port: 810,
+                    ..IptSpec::default()
+                }
+            ),
+            -EINVAL
+        );
+        assert_eq!(t.append("XRAY_TP_PRE", &div_sk), 0);
+        assert_eq!(t.append("XRAY_TP_PRE", &tp_tcp), 0);
+        assert_eq!(t.append("XRAY_TP_PRE", &tp_udp), 0);
+        assert_eq!(t.append("XRAY_TP_OUT", &gid_bp), 0);
+        assert_eq!(t.insert("PREROUTING", 1, &jump("XRAY_TP_PRE")), 0);
+        assert_eq!(t.append("OUTPUT", &jump("XRAY_TP_OUT")), 0);
+        kernel.force_eagain_once(); // exercises spec_store copy/fixup of tproxy_ip
+        assert_eq!(t.commit(&kernel), 0);
+    }
+    {
+        let mut t = IptTx::begin(&kernel, family, "mangle").expect("begin mangle 2");
+        assert_eq!(t.check("XRAY_TP_PRE", &div_sk), 0);
+        assert_eq!(t.check("XRAY_TP_PRE", &tp_tcp), 0);
+        assert_eq!(t.check("XRAY_TP_PRE", &tp_udp), 0);
+        assert_eq!(t.check("XRAY_TP_OUT", &gid_bp), 0);
+        assert_eq!(t.delete("PREROUTING", &jump("XRAY_TP_PRE")), 0);
+        assert_eq!(t.delete("OUTPUT", &jump("XRAY_TP_OUT")), 0);
+        assert_eq!(t.flush_chain("XRAY_TP_PRE"), 0);
+        assert_eq!(t.delete_chain("XRAY_TP_PRE"), 0);
+        assert_eq!(t.flush_chain("XRAY_TP_OUT"), 0);
+        assert_eq!(t.delete_chain("XRAY_TP_OUT"), 0);
+        assert_eq!(t.commit(&kernel), 0);
+    }
+    let cur = kernel.image(family, "mangle").expect("table present");
+    assert_eq!(
+        cur.size as usize, osz,
+        "tproxy teardown left residue (size)"
+    );
+    assert_eq!(cur.entries, orig, "tproxy teardown left residue (bytes)");
+}
+
+#[test]
+fn tproxy_v4() {
+    tproxy_scenario(Family::V4, false);
+}
+
+#[test]
+fn tproxy_v6() {
+    tproxy_scenario(Family::V6, true);
+}
+
+#[test]
+fn probe_revision_fake_backend_contract() {
+    let kernel = FakeKernel::new();
+    assert_eq!(probe_target(&kernel, Family::V4, "TPROXY", 0, 1), 1);
+    assert_eq!(probe_target(&kernel, Family::V6, "TPROXY", 1, 1), 1);
+    assert_eq!(probe_match(&kernel, Family::V6, "socket", 1, 3), 3);
+    assert_eq!(probe_target(&kernel, Family::V4, "", 0, 1), -EINVAL);
+    assert_eq!(probe_target(&kernel, Family::V4, "x", -1, 1), -EINVAL);
+    assert_eq!(probe_target(&kernel, Family::V4, "x", 2, 1), -EINVAL);
+    assert_eq!(probe_target(&kernel, Family::V4, "x", 0, 256), -EINVAL);
 }
 
 #[test]

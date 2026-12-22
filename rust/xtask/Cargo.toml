@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 # APK assembly: rewrite the aapt2 resource APK and add classes.dex / lib/<abi>/*.so.
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
+serde_json.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

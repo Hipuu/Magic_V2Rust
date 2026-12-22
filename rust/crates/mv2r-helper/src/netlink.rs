@@ -29,6 +29,10 @@ pub const RT_TABLE_DEFAULT: u8 = 253;
 pub const RT_TABLE_MAIN: u8 = 254;
 pub const RT_TABLE_LOCAL: u8 = 255;
 
+/// `NL_TABLE_UNREACH`: `nl_uid_rule_exists()` / `nl_rule_exists()` match an
+/// `unreachable` rule instead of a table lookup.
+pub const NL_TABLE_UNREACH: i32 = -2;
+
 // Route types / scopes / protocol.
 pub const RTN_UNICAST: u8 = 1;
 pub const RTN_LOCAL: u8 = 2;
@@ -719,6 +723,18 @@ pub struct AddrInfo {
     pub cacheinfo: Option<(u32, u32)>,
 }
 
+/// One interface address from an `RTM_GETADDR` dump (with interface index and
+/// tentative flag), as the tproxy collector needs it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddrEntry {
+    pub family: i32,
+    pub index: u32,
+    pub dev: String,
+    pub addr: IpAddr,
+    pub plen: u8,
+    pub tentative: bool,
+}
+
 /// Parses an `RTM_NEWADDR` payload (`ifaddrmsg` + attrs).
 pub fn parse_addr(payload: &[u8]) -> Option<AddrInfo> {
     if payload.len() < 8 {
@@ -1051,9 +1067,21 @@ pub trait NetlinkBackend: Send + Sync {
     fn list_interfaces(&self) -> Vec<(String, u32)>;
     fn link_set_mtu(&self, dev: &str, mtu: i32) -> i32;
     fn link_set_up(&self, dev: &str, up: bool) -> i32;
+    /// `IFF_UP` state of an interface (SIOCGIFFLAGS; `is_iface_up` in iface.c,
+    /// which treats a failed socket open as "up").
+    fn link_is_up(&self, dev: &str) -> bool;
+    /// Same probe for tproxy's hotspot scan (`iface_up` in tproxy.c, which
+    /// treats a failed socket open as "down").
+    fn hotspot_iface_up(&self, dev: &str) -> bool {
+        self.link_is_up(dev)
+    }
+    /// All addresses of `family` from an `RTM_GETADDR` dump.
+    fn addr_dump(&self, family: i32) -> Vec<AddrEntry>;
 
     /// Opens the `RTMGRP_IPV4_ROUTE|RULE|IPV6_ROUTE|RULE` monitor socket.
     fn monitor_open(&self) -> Result<i32, i32>;
+    /// Opens the `RTMGRP_LINK|IPV4_IFADDR|IPV6_IFADDR` monitor socket.
+    fn link_addr_monitor_open(&self) -> Result<i32, i32>;
 }
 
 // ============================================================ FakeNetlink
@@ -1190,13 +1218,25 @@ fn rule_matches(r: &NlRule, sel: &NlRule) -> bool {
     sel.suppress_plen < 0 || r.suppress_plen == sel.suppress_plen
 }
 
-fn fake_rule_table_impl(
+/// Effective `fib_rule_hdr.action` as the kernel stores it: a rule with a
+/// table and action 0 is sent as `FR_ACT_TO_TBL` (`rule_msg` in netlink.c).
+fn effective_rule_action(r: &NlRule) -> u8 {
+    if r.action == 0 && r.table >= 0 {
+        FR_ACT_TO_TBL
+    } else {
+        r.action
+    }
+}
+
+/// `ex_cb` lookup: returns `found_table` (`-1` when the matched rule's action
+/// is not `FR_ACT_TO_TBL`), or `None` when no rule matches.
+fn fake_rule_lookup(
     state: &FakeState,
     sel: &NlRule,
     has_mark: bool,
     has_uid: bool,
-    want_table: i32,
-) -> Option<u32> {
+    want_table: Option<i32>,
+) -> Option<i32> {
     for r in &state.rules {
         if r.family != sel.family || r.pref != sel.pref {
             continue;
@@ -1207,10 +1247,20 @@ fn fake_rule_table_impl(
         if has_uid && (!r.has_uid || r.uid_lo != sel.uid_lo || r.uid_hi != sel.uid_hi) {
             continue;
         }
-        if want_table >= 0 && r.table != want_table {
-            continue;
+        match want_table {
+            Some(t) if t == NL_TABLE_UNREACH => {
+                if r.action != FR_ACT_UNREACHABLE {
+                    continue;
+                }
+            }
+            Some(t) if t >= 0 && (r.action != FR_ACT_TO_TBL || r.table != t) => continue,
+            _ => {}
         }
-        return Some(r.table.max(0) as u32);
+        return Some(if r.action != FR_ACT_TO_TBL {
+            -1
+        } else {
+            r.table
+        });
     }
     None
 }
@@ -1219,11 +1269,12 @@ impl NetlinkBackend for FakeNetlink {
     fn rule_add(&self, r: &NlRule) -> i32 {
         let mut s = self.state.lock().unwrap();
         s.calls.push(format!("rule_add pref={}", r.pref));
+        let action = effective_rule_action(r);
         let exists = s.rules.iter().any(|x| {
             x.family == r.family
                 && x.pref == r.pref
                 && x.table == r.table
-                && x.action == r.action
+                && x.action == action
                 && x.has_mark == r.has_mark
                 && x.mark == r.mark
                 && x.mask == r.mask
@@ -1241,7 +1292,9 @@ impl NetlinkBackend for FakeNetlink {
         if exists {
             return -17; // -EEXIST
         }
-        s.rules.push(r.clone());
+        let mut stored = r.clone();
+        stored.action = action;
+        s.rules.push(stored);
         0
     }
 
@@ -1270,7 +1323,7 @@ impl NetlinkBackend for FakeNetlink {
         sel.pref = pref;
         sel.has_mark = has_mark;
         sel.mark = mark;
-        fake_rule_table_impl(&s, &sel, has_mark, false, table).is_some()
+        fake_rule_lookup(&s, &sel, has_mark, false, Some(table)).is_some()
     }
 
     fn uid_rule_exists(&self, family: i32, pref: u32, uid: u32, table: i32) -> bool {
@@ -1280,7 +1333,7 @@ impl NetlinkBackend for FakeNetlink {
         sel.has_uid = true;
         sel.uid_lo = uid;
         sel.uid_hi = uid;
-        fake_rule_table_impl(&s, &sel, false, true, table).is_some()
+        fake_rule_lookup(&s, &sel, false, true, Some(table)).is_some()
     }
 
     fn uid_rule_table(&self, family: i32, pref: u32, uid: u32) -> i32 {
@@ -1290,9 +1343,7 @@ impl NetlinkBackend for FakeNetlink {
         sel.has_uid = true;
         sel.uid_lo = uid;
         sel.uid_hi = uid;
-        fake_rule_table_impl(&s, &sel, false, true, -1)
-            .map(|t| t as i32)
-            .unwrap_or(-1)
+        fake_rule_lookup(&s, &sel, false, true, None).unwrap_or(-1)
     }
 
     fn rule_table(&self, family: i32, pref: u32, has_mark: bool, mark: u32) -> i32 {
@@ -1301,9 +1352,7 @@ impl NetlinkBackend for FakeNetlink {
         sel.pref = pref;
         sel.has_mark = has_mark;
         sel.mark = mark;
-        fake_rule_table_impl(&s, &sel, has_mark, false, -1)
-            .map(|t| t as i32)
-            .unwrap_or(-1)
+        fake_rule_lookup(&s, &sel, has_mark, false, None).unwrap_or(-1)
     }
 
     fn default_table(&self) -> i32 {
@@ -1785,6 +1834,39 @@ impl NetlinkBackend for FakeNetlink {
         }
     }
 
+    fn link_is_up(&self, dev: &str) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .links
+            .iter()
+            .find(|l| l.name == dev)
+            .map(|l| l.up)
+            .unwrap_or(false)
+    }
+
+    fn addr_dump(&self, family: i32) -> Vec<AddrEntry> {
+        let s = self.state.lock().unwrap();
+        let mut out = Vec::new();
+        for a in &s.addrs {
+            if a.family != family {
+                continue;
+            }
+            let Some(link) = s.links.iter().find(|l| l.name == a.dev) else {
+                continue; // if_indextoname() would fail
+            };
+            out.push(AddrEntry {
+                family: a.family,
+                index: link.index,
+                dev: a.dev.clone(),
+                addr: a.addr,
+                plen: a.plen,
+                tentative: false,
+            });
+        }
+        out
+    }
+
     fn monitor_open(&self) -> Result<i32, i32> {
         let mut s = self.state.lock().unwrap();
         s.monitor_opens += 1;
@@ -1792,6 +1874,14 @@ impl NetlinkBackend for FakeNetlink {
             return Err(s.monitor_fail);
         }
         Ok(1000)
+    }
+
+    fn link_addr_monitor_open(&self) -> Result<i32, i32> {
+        let s = self.state.lock().unwrap();
+        if s.monitor_fail != 0 {
+            return Err(s.monitor_fail);
+        }
+        Ok(1001)
     }
 }
 
@@ -1982,8 +2072,33 @@ mod real {
         out
     }
 
-    /// Opens the rtnetlink monitor socket with the four route/rule groups.
-    pub fn monitor_open_real() -> Result<i32, i32> {
+    pub fn link_is_up_real(dev: &str, open_fail_up: bool) -> bool {
+        #[repr(C)]
+        struct IfReq {
+            name: [u8; 16],
+            data: [u8; 24],
+        }
+        // SAFETY: socket(2) scalar args.
+        let s = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0) };
+        if s < 0 {
+            return open_fail_up;
+        }
+        let mut ifr = IfReq {
+            name: [0; 16],
+            data: [0; 24],
+        };
+        let b = dev.as_bytes();
+        let n = b.len().min(15);
+        ifr.name[..n].copy_from_slice(&b[..n]);
+        // SAFETY: ifr valid ifreq for SIOCGIFFLAGS.
+        let rc = unsafe { libc::ioctl(s, 0x8913 as _, &mut ifr) };
+        let up = rc == 0 && (i16::from_ne_bytes([ifr.data[0], ifr.data[1]]) & 0x1) != 0;
+        // SAFETY: s owned.
+        unsafe { libc::close(s) };
+        up
+    }
+
+    fn monitor_open_groups_real(groups: &[i32]) -> Result<i32, i32> {
         // SAFETY: socket(2) with scalar args.
         let fd = unsafe {
             libc::socket(
@@ -2015,12 +2130,7 @@ mod real {
             unsafe { libc::close(fd) };
             return Err(-e);
         }
-        for g in [
-            RTNLGRP_IPV4_ROUTE,
-            RTNLGRP_IPV4_RULE,
-            RTNLGRP_IPV6_ROUTE,
-            RTNLGRP_IPV6_RULE,
-        ] {
+        for &g in groups {
             // SAFETY: setsockopt with scalar group value.
             unsafe {
                 libc::setsockopt(
@@ -2033,6 +2143,24 @@ mod real {
             }
         }
         Ok(fd)
+    }
+
+    /// Opens the rtnetlink monitor socket with the four route/rule groups.
+    pub fn monitor_open_real() -> Result<i32, i32> {
+        monitor_open_groups_real(&[
+            RTNLGRP_IPV4_ROUTE,
+            RTNLGRP_IPV4_RULE,
+            RTNLGRP_IPV6_ROUTE,
+            RTNLGRP_IPV6_RULE,
+        ])
+    }
+
+    /// Opens the rtnetlink monitor socket with the link/address groups.
+    pub fn link_addr_monitor_open_real() -> Result<i32, i32> {
+        const RTNLGRP_LINK: i32 = 1;
+        const RTNLGRP_IPV4_IFADDR: i32 = 5;
+        const RTNLGRP_IPV6_IFADDR: i32 = 9;
+        monitor_open_groups_real(&[RTNLGRP_LINK, RTNLGRP_IPV4_IFADDR, RTNLGRP_IPV6_IFADDR])
     }
 
     /// Non-blocking drain of a monitor socket; returns message count.
@@ -2159,6 +2287,52 @@ mod real {
     }
 }
 
+/// `ex_cb` selection over dumped rules (`rule_dump_found`): returns
+/// `found_table` (`-1` when the rule action is not `FR_ACT_TO_TBL`).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn rule_dump_found(
+    msgs: &[Vec<u8>],
+    family: i32,
+    pref: u32,
+    has_mark: bool,
+    mark: u32,
+    uid: Option<(u32, u32)>,
+    table: Option<i32>,
+) -> Option<i32> {
+    for p in msgs {
+        let Some(info) = parse_rule(p) else {
+            continue;
+        };
+        if info.family != family || info.pref != pref {
+            continue;
+        }
+        if has_mark && info.fwmark.unwrap_or(0) != mark {
+            continue;
+        }
+        if let Some((lo, hi)) = uid {
+            match info.uid {
+                Some((a, b)) if a == lo && b == hi => {}
+                _ => continue,
+            }
+        }
+        if let Some(t) = table {
+            if t == NL_TABLE_UNREACH {
+                if info.action != FR_ACT_UNREACHABLE {
+                    continue;
+                }
+            } else if t >= 0 && (info.action != FR_ACT_TO_TBL || info.table as i32 != t) {
+                continue;
+            }
+        }
+        return Some(if info.action != FR_ACT_TO_TBL {
+            -1
+        } else {
+            info.table as i32
+        });
+    }
+    None
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 impl NetlinkBackend for RealNetlink {
     fn rule_add(&self, r: &NlRule) -> i32 {
@@ -2185,23 +2359,16 @@ impl NetlinkBackend for RealNetlink {
             Ok(v) => v,
             Err(_) => return false,
         };
-        for p in msgs {
-            if let Some(info) = parse_rule(&p) {
-                if info.pref == pref
-                    && info.family == family
-                    && (!has_mark || info.fwmark.unwrap_or(0) == mark)
-                    && (table < 0 || info.table as i32 == table)
-                {
-                    return true;
-                }
-            }
-        }
-        false
+        rule_dump_found(&msgs, family, pref, has_mark, mark, None, Some(table)).is_some()
     }
 
     fn uid_rule_exists(&self, family: i32, pref: u32, uid: u32, table: i32) -> bool {
-        self.uid_rule_table(family, pref, uid) >= 0
-            && (table < 0 || self.uid_rule_table(family, pref, uid) == table)
+        let req = encode_rule_dump(family, self.next_seq());
+        let msgs = match real::send_dump_bytes(req) {
+            Ok(v) => v,
+            Err(_) => return false,
+        };
+        rule_dump_found(&msgs, family, pref, false, 0, Some((uid, uid)), Some(table)).is_some()
     }
 
     fn uid_rule_table(&self, family: i32, pref: u32, uid: u32) -> i32 {
@@ -2210,18 +2377,7 @@ impl NetlinkBackend for RealNetlink {
             Ok(v) => v,
             Err(_) => return -1,
         };
-        for p in msgs {
-            if let Some(info) = parse_rule(&p) {
-                if info.family == family && info.pref == pref {
-                    if let Some((lo, hi)) = info.uid {
-                        if lo == uid && hi == uid {
-                            return info.table as i32;
-                        }
-                    }
-                }
-            }
-        }
-        -1
+        rule_dump_found(&msgs, family, pref, false, 0, Some((uid, uid)), None).unwrap_or(-1)
     }
 
     fn rule_table(&self, family: i32, pref: u32, has_mark: bool, mark: u32) -> i32 {
@@ -2230,17 +2386,7 @@ impl NetlinkBackend for RealNetlink {
             Ok(v) => v,
             Err(_) => return -1,
         };
-        for p in msgs {
-            if let Some(info) = parse_rule(&p) {
-                if info.family == family
-                    && info.pref == pref
-                    && (!has_mark || info.fwmark.unwrap_or(0) == mark)
-                {
-                    return info.table as i32;
-                }
-            }
-        }
-        -1
+        rule_dump_found(&msgs, family, pref, has_mark, mark, None, None).unwrap_or(-1)
     }
 
     fn default_table(&self) -> i32 {
@@ -2711,8 +2857,65 @@ impl NetlinkBackend for RealNetlink {
         real::link_set_up_real(dev, up)
     }
 
+    fn link_is_up(&self, dev: &str) -> bool {
+        real::link_is_up_real(dev, true)
+    }
+
+    fn hotspot_iface_up(&self, dev: &str) -> bool {
+        real::link_is_up_real(dev, false)
+    }
+
+    fn addr_dump(&self, family: i32) -> Vec<AddrEntry> {
+        let req = encode_addr_dump(family, self.next_seq());
+        let msgs = match real::send_dump_bytes(req) {
+            Ok(v) => v,
+            Err(_) => return Vec::new(),
+        };
+        let mut out = Vec::new();
+        for p in msgs {
+            let Some(a) = parse_addr(&p) else {
+                continue;
+            };
+            if a.family != family {
+                continue;
+            }
+            let Some(dev) = real::if_indextoname_real(a.index) else {
+                continue;
+            };
+            let addr = if family == AF_INET {
+                if a.addr.len() < 4 {
+                    continue;
+                }
+                IpAddr::V4(std::net::Ipv4Addr::new(
+                    a.addr[0], a.addr[1], a.addr[2], a.addr[3],
+                ))
+            } else {
+                if a.addr.len() < 16 {
+                    continue;
+                }
+                let mut b = [0u8; 16];
+                b.copy_from_slice(&a.addr[..16]);
+                IpAddr::V6(std::net::Ipv6Addr::from(b))
+            };
+            let flags = a.flags_ext.unwrap_or(a.flags as u32);
+            out.push(AddrEntry {
+                family,
+                index: a.index,
+                dev,
+                addr,
+                plen: a.prefixlen,
+                tentative: flags & 0x40 != 0,
+            });
+        }
+        out
+    }
+
     fn monitor_open(&self) -> Result<i32, i32> {
         real::monitor_open_real()
+    }
+
+    fn link_addr_monitor_open(&self) -> Result<i32, i32> {
+        real::link_addr_monitor_open_real()
     }
 }
 
@@ -3284,5 +3487,88 @@ mod tests {
         let (n, s) = net.addr_list_v6("wlan0", 128);
         assert_eq!(n, 1);
         assert_eq!(s, "2001:db8::1");
+    }
+
+    #[test]
+    fn fake_unreachable_and_action_aware_rule_lookups() {
+        let net = FakeNetlink::new();
+        // No network: uid 9999 -> unreachable at pref 1000.
+        let mut u = NlRule::new(AF_INET);
+        u.pref = 1000;
+        u.has_uid = true;
+        u.uid_lo = 9999;
+        u.uid_hi = 9999;
+        u.action = FR_ACT_UNREACHABLE;
+        assert_eq!(net.rule_add(&u), 0);
+        assert_eq!(net.rule_add(&u), -17);
+        assert!(net.uid_rule_exists(AF_INET, 1000, 9999, NL_TABLE_UNREACH));
+        assert!(!net.uid_rule_exists(AF_INET, 1000, 9999, 1002));
+        assert!(!net.uid_rule_exists(AF_INET6, 1000, 9999, NL_TABLE_UNREACH));
+        // Found rule whose action is not FR_ACT_TO_TBL reports found_table -1.
+        assert_eq!(net.uid_rule_table(AF_INET, 1000, 9999), -1);
+        // ...but replacing it with an iface table rule reports the table.
+        let mut d = NlRule::new(AF_INET);
+        d.pref = 1000;
+        d.has_uid = true;
+        d.uid_lo = 9999;
+        d.uid_hi = 9999;
+        assert_eq!(net.rule_del_all(&d), 1);
+        let mut ok = NlRule::new(AF_INET);
+        ok.pref = 1000;
+        ok.table = 1002;
+        ok.has_uid = true;
+        ok.uid_lo = 9999;
+        ok.uid_hi = 9999;
+        assert_eq!(net.rule_add(&ok), 0);
+        assert_eq!(net.uid_rule_table(AF_INET, 1000, 9999), 1002);
+        assert!(net.uid_rule_exists(AF_INET, 1000, 9999, 1002));
+        assert!(!net.uid_rule_exists(AF_INET, 1000, 9999, NL_TABLE_UNREACH));
+
+        // TPROXY mark rule: pref 990 fwmark 0x40000000 lookup 100.
+        let mut m = NlRule::new(AF_INET);
+        m.pref = 990;
+        m.table = 100;
+        m.has_mark = true;
+        m.mark = 0x4000_0000;
+        m.mask = 0x4000_0000;
+        assert_eq!(net.rule_add(&m), 0);
+        assert!(net.rule_exists(AF_INET, 990, true, 0x4000_0000, 100));
+        assert_eq!(net.rule_table(AF_INET, 990, true, 0x4000_0000), 100);
+        // An unreachable rule at another pref: table match requires TO_TBL.
+        let mut un = NlRule::new(AF_INET);
+        un.pref = 995;
+        un.action = FR_ACT_UNREACHABLE;
+        assert_eq!(net.rule_add(&un), 0);
+        assert!(!net.rule_exists(AF_INET, 995, false, 0, 106));
+        assert!(net.rule_exists(AF_INET, 995, false, 0, NL_TABLE_UNREACH));
+        assert_eq!(net.rule_table(AF_INET, 995, false, 0), -1);
+    }
+
+    #[test]
+    fn fake_link_up_and_addr_dump() {
+        let net = FakeNetlink::new();
+        net.add_link("lo", 1, true);
+        net.add_link("wlan0", 3, false);
+        assert!(net.link_is_up("lo"));
+        assert!(!net.link_is_up("wlan0"));
+        assert!(!net.link_is_up("missing"));
+        let a: IpAddr = "10.0.0.2".parse().unwrap();
+        net.addr_add(AF_INET, "wlan0", a, 24, 0, false);
+        let v6: IpAddr = "2001:db8::2".parse().unwrap();
+        net.addr_add(AF_INET6, "wlan0", v6, 64, 0, false);
+        // Addresses on unknown interfaces are skipped like if_indextoname().
+        let stray: IpAddr = "10.9.9.9".parse().unwrap();
+        net.addr_add(AF_INET, "ghost0", stray, 8, 0, false);
+        let dump = net.addr_dump(AF_INET);
+        assert_eq!(dump.len(), 1);
+        assert_eq!(dump[0].index, 3);
+        assert_eq!(dump[0].dev, "wlan0");
+        assert_eq!(dump[0].addr, a);
+        assert_eq!(dump[0].plen, 24);
+        assert!(!dump[0].tentative);
+        let dump6 = net.addr_dump(AF_INET6);
+        assert_eq!(dump6.len(), 1);
+        assert_eq!(dump6[0].addr, v6);
+        assert_eq!(dump6[0].plen, 64);
     }
 }

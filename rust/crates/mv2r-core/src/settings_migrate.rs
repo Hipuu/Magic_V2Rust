@@ -9,8 +9,8 @@
 use crate::profiles::extract_uris_from_text;
 use crate::settings::{lan_bypass_cidrs, LOCAL_DNS_HOST};
 use crate::util::{
-    decode_base64, get, is_js_whitespace, is_true, js_array_index, js_ordered_keys, js_to_string,
-    js_trim, obj, parse_js_json, sv, to_js_json_pretty, truthy,
+    decode_base64, get, is_false, is_js_whitespace, is_true, js_array_index, js_ordered_keys,
+    js_to_string, js_trim, obj, parse_js_json, sv, to_js_json_pretty, truthy,
 };
 use indexmap::IndexMap;
 use serde_json::{Map, Value};
@@ -64,6 +64,35 @@ pub fn migrate_dns_settings(settings: &mut Value) {
             "dnsOutboundDomain".into(),
             sv(format!("{}, {}", LOCAL_DNS_HOST, DEFAULT_FOREIGN_DNS)),
         );
+    }
+    // Saved before the built-in sets existed: untouched lists are the Chinese
+    // set, anything else is Custom.
+    if !matches!(get(settings, "dnsPreset"), Some(Value::String(_))) {
+        let same_lists = get(settings, "directDns")
+            .map(|v| v == &sv("quic+local://223.5.5.5"))
+            .unwrap_or(false)
+            && get(settings, "directDnsDomains")
+                .map(|v| v == &sv(DEFAULT_DIRECT_DNS_DOMAINS))
+                .unwrap_or(false)
+            && get(settings, "foreignDns")
+                .map(|v| v == &sv(DEFAULT_FOREIGN_DNS))
+                .unwrap_or(false);
+        let outbound = get(settings, "dnsOutboundDomain");
+        let default_outbound = format!("{}, {}", LOCAL_DNS_HOST, DEFAULT_FOREIGN_DNS);
+        let same_outbound = outbound.map(|v| v == &sv("localdns")).unwrap_or(false)
+            || (!is_false(get(settings, "dnsSystemResolveOutbound"))
+                && outbound
+                    .map(|v| v == &sv(default_outbound.clone()))
+                    .unwrap_or(false));
+        let preset = if same_lists && same_outbound {
+            "chinese"
+        } else {
+            "custom"
+        };
+        settings
+            .as_object_mut()
+            .unwrap()
+            .insert("dnsPreset".into(), sv(preset));
     }
 }
 

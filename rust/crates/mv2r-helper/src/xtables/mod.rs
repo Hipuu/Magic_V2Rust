@@ -49,7 +49,7 @@ pub mod traffic;
 pub mod wire;
 
 pub use image::IptImage;
-pub use kernel::{FakeKernel, Kernel};
+pub use kernel::{probe_match, probe_target, FakeKernel, Kernel};
 pub use tx::{diagnose, IptTx};
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -127,6 +127,8 @@ pub enum Target {
     Tcpmss,
     Dnat,
     Redirect,
+    /// mangle PREROUTING only (v4 + v6).
+    Tproxy,
     /// No target: counter-only rule (the packet keeps walking the chain).
     Count,
 }
@@ -181,6 +183,15 @@ pub struct IptSpec {
     pub owner_inv: bool,
     pub uid_lo: u32,
     pub uid_hi: u32,
+    /// `-m owner --gid-owner lo[-hi]`.
+    pub gid_owner: bool,
+    pub gid_inv: bool,
+    pub gid_lo: u32,
+    pub gid_hi: u32,
+    /// `-m socket [--transparent] [--nowildcard]`.
+    pub sock_match: bool,
+    pub sock_transparent: bool,
+    pub sock_nowildcard: bool,
     /// `-m mac --mac-source aa:bb:cc:dd:ee:ff`.
     pub mac: Option<String>,
     pub mac_inv: bool,
@@ -192,7 +203,8 @@ pub struct IptSpec {
     pub icmp_type: u8,
     pub target: Target,
     pub jump_chain: Option<String>,
-    /// `MVT_MARK`: `--set-xmark value[/mask]` (mask 0 means `0xffffffff`).
+    /// `MVT_MARK` / `MVT_TPROXY`: `--set-xmark value[/mask]` (mask 0 means
+    /// `0xffffffff` when `set_mark != 0`).
     pub set_mark: u32,
     pub set_mask: u32,
     pub reject_with: RejectWith,
@@ -200,6 +212,10 @@ pub struct IptSpec {
     pub mss: u16,
     /// `MVT_DNAT`, IPv4 address.
     pub dnat_to: Option<String>,
+    /// `MVT_TPROXY`: `--on-ip` (`None` => `0.0.0.0` / `::`).
+    pub tproxy_ip: Option<String>,
+    /// `MVT_TPROXY`: `--on-port` (host byte order, > 0).
+    pub tproxy_port: u16,
 }
 
 impl Default for IptSpec {
@@ -228,6 +244,13 @@ impl Default for IptSpec {
             owner_inv: false,
             uid_lo: 0,
             uid_hi: 0,
+            gid_owner: false,
+            gid_inv: false,
+            gid_lo: 0,
+            gid_hi: 0,
+            sock_match: false,
+            sock_transparent: false,
+            sock_nowildcard: false,
             mac: None,
             mac_inv: false,
             quota_on: false,
@@ -241,6 +264,8 @@ impl Default for IptSpec {
             reject_with: RejectWith::Default,
             mss: 0,
             dnat_to: None,
+            tproxy_ip: None,
+            tproxy_port: 0,
         }
     }
 }

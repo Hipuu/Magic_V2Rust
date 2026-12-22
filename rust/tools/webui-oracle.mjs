@@ -304,7 +304,7 @@ function buildI18nFixtures() {
   for (const lang of Object.keys(table)) {
     if (Object.keys(table[lang]).length !== enKeys.length) throw new Error('i18n key count mismatch: ' + lang);
   }
-  if (enKeys.length !== 959) throw new Error('unexpected i18n key count ' + enKeys.length);
+  if (enKeys.length !== 979) throw new Error('unexpected i18n key count ' + enKeys.length);
 
   writeFixture('i18n.json', { translate, detect });
 }
@@ -1543,6 +1543,8 @@ async function buildExternalFixtures() {
   // merge settings
   const advBase = {
     mux: true, bypassIfaces: 'old', excludeApps: false,
+    dnsPreset: 'chinese', directDns: 'old-direct', directDnsDomains: 'old-dom',
+    foreignDns: 'old-foreign', dnsOutboundDomain: 'old-out',
     routingRules: [{ r: 'base1' }, { r: 'base2' }], domainStrategy: 'AsIs', keep: 'yes'
   };
   const mergeOvCases = [
@@ -1558,6 +1560,9 @@ async function buildExternalFixtures() {
     { exclude: {}, routing: { rules: [{ r: 'only' }] } },
     { traffic: { a: 1 }, network: { b: 2 }, exclude: { enabled: true }, routing: { outbounds: [] } },
     { exclude: { enabled: 'false' }, routing: { rules: [], mode: 'prepend' } },
+    { traffic: { directDns: '1.1.1.1' } },
+    { traffic: { foreignDns: '8.8.8.8', mux: true } },
+    { traffic: { dnsOutboundDomain: 'localdns' } },
     {},
   ];
   const mergeSettings = mergeOvCases.map(ov => {
@@ -2070,6 +2075,30 @@ async function buildRemoteOverrideFixtures() {
   ctx.utoa = (s) => Buffer.from(String(s), 'utf8').toString('base64');
   vm.runInContext('const OBS_WAIT_MS = 12000; const OBS_SUBJECT = "proxy";', ctx);
   vm.runInContext(read('remote-override.js'), ctx, { filename: 'remote-override.js' });
+  // Keep the reference _pinProbeDns reachable, then restore the simple stub
+  // for the _runObsProbe cases (which only check that it is called and its
+  // result is used).
+  ctx.__realPinProbeDns = ctx._pinProbeDns;
+  ctx._pinProbeDns = async (cfg) => { ctx.__pinnedArg = cfg; return '{"final":true}'; };
+  ctx._collectOutboundDomains = (cfg) => (cfg && Array.isArray(cfg.__domains)) ? cfg.__domains : [];
+  const pinCases = [];
+  for (const c of [
+    { id: 'resolve-one', cfg: { __domains: ['a.example.com'], outbounds: [] }, resp: { '/api/resolve': { ok: true, ips: ['1.2.3.4', ''] } } },
+    { id: 'existing-host-wins', cfg: { __domains: ['a.example.com'], dns: { hosts: { 'a.example.com': ['9.9.9.9'] } } }, resp: { '/api/resolve': { ok: true, ips: ['1.2.3.4'] } } },
+    { id: 'reserved-skipped', cfg: { __domains: ['localdns'] }, resp: { '/api/resolve': { ok: true, ips: ['1.2.3.4'] } } },
+    { id: 'no-domains', cfg: { outbounds: [] }, resp: { '/api/resolve': { ok: true, ips: ['1.2.3.4'] } } },
+    { id: 'empty-answer', cfg: { __domains: ['none.example'], dns: { hosts: {} } }, resp: { '/api/resolve': { ok: false } } },
+    { id: 'two-domains', cfg: { __domains: ['a.example.com', 'b.example.com'], dns: null }, resp: { '/api/resolve': { ok: true, ips: ['5.6.7.8'] } } },
+  ]) {
+    ctx.__xhrs = [];
+    ctx.__xhrResponder = (method, path) => path === '/api/resolve' ? c.resp['/api/resolve'] || { ok: false } : { ok: true };
+    let res = null, err = null;
+    try { res = await ctx.__realPinProbeDns(JSON.stringify(c.cfg)); } catch (e) { err = String(e && e.message || e); }
+    pinCases.push({
+      input: c,
+      expected: { result: res === null ? null : JSON.parse(res), error: err, xhrs: clone(ctx.__xhrs) },
+    });
+  }
 
   // writeFileB64 remote override
   const writeCases = [];
@@ -2151,7 +2180,7 @@ async function buildRemoteOverrideFixtures() {
   }
 
   writeFixture('remote_override.json', {
-    writeCases, noCbXhrs, dns, resolveCases, probeCases, stopCases, obsCases,
+    writeCases, noCbXhrs, dns, resolveCases, probeCases, stopCases, obsCases, pinCases,
   });
 }
 
@@ -2422,7 +2451,7 @@ function buildMainLogicFixtures() {
     const ctx = makeMainCtx();
     const fn = loadMainExtras(ctx, main, [
       '_isReservedLocalName', '_hostOf', '_collectOutboundDomains', '_collectDnsServerDomains',
-      '_getSystemDnsServers', '_getOutboundResolverServers', 'dnsSetting',
+      '_getSystemDnsServers', '_getOutboundResolverServers', 'dnsSettingsFor', 'dnsSetting',
     ], [], ['RESERVED_LOCAL_NAMES', 'RESERVED_LOCAL_SUFFIX_RE', 'SYSDNS_DOMAIN_RE']);
     fx.hostOf = ['example.com', 'example.com:443', '[2001:db8::1]:443', '[2001:db8::1]',
       'https://Foo.COM:8443/path?x=1#frag', 'quic+local://223.5.5.5', '  spaced  ', '',
@@ -2672,8 +2701,9 @@ function buildMainLogicFixtures() {
   {
     const ctx = makeMainCtx({ fakeDom: true });
     const fn = loadMainExtras(ctx, main, ['_collectEditFormData']);
-    const projKeys = ['name', 'address', 'port', 'uuid', 'vlessEncryption', 'security', 'sni', 'alpn',
-      'fingerprint', 'pcs', 'vcn', 'ech', 'allowInsecure', 'finalMask', 'masqueHeaders', 'xdriveExtra',
+    const projKeys = ['name', 'address', 'port', 'uuid', 'vlessEncryption', 'security', 'sni',
+      'fingerprint', 'spoof', 'spoofMethod', 'spoofCount', 'spoofTTL', 'alpn',
+      'pcs', 'vcn', 'ech', 'allowInsecure', 'finalMask', 'masqueHeaders', 'xdriveExtra',
       'hy2ObfsType', 'hy2ObfsPassword', 'hy2MinPacket', 'hy2MaxPacket', 'wgLocalAddress', 'wgMTU',
       'alterId', 'tcpHttpPath', 'wsPath', 'httpupgradePath', 'xhttpPath', 'h2Path'];
     const collectCases = [
@@ -2694,11 +2724,15 @@ function buildMainLogicFixtures() {
       { id: 'fields-custom', protocol: 'vless', inputs: { 'edit-remarks': ' My Node ', 'edit-address': ' example.com ', 'edit-port': ' 8443 ', 'edit-uuid': ' uuid ', 'edit-vless-encryption': ' mlkem ', 'edit-wg-mtu': ' 1400 ', 'edit-wg-local-address': ' 10.0.0.2/32 ', 'edit-alterid': ' 2 ', 'edit-tcp-http-path': ' /tcp ', 'edit-ws-path': ' ', 'edit-httpupgrade-path': '/hu', 'edit-xhttp-path': '/xh', 'edit-h2-path': '/h2', 'edit-allowinsecure': true } },
       { id: 'wg-mtu-bad', protocol: 'wireguard', inputs: { 'edit-wg-mtu': ' abc ' } },
       { id: 'wg-mtu-zero', protocol: 'wireguard', inputs: { 'edit-wg-mtu': '0' } },
+      { id: 'spoof-on', protocol: 'vless', inputs: { 'edit-spoof-enabled': true, 'edit-spoof': ' www.example.com ', 'edit-spoof-method': 'low-ttl', 'edit-spoof-count': ' 3 ', 'edit-spoof-ttl': ' 5 ' } },
+      { id: 'spoof-off', protocol: 'vless', inputs: { 'edit-spoof': ' www.example.com ', 'edit-spoof-method': 'decoy222', 'edit-spoof-count': ' ', 'edit-spoof-ttl': ' ' } },
+      { id: 'spoof-on-defaults', protocol: 'vless', inputs: { 'edit-spoof-enabled': true, 'edit-spoof': ' example.org ', 'edit-spoof-method': 'wrong-ack' } },
+      { id: 'spoof-on-blank', protocol: 'vless', inputs: { 'edit-spoof-enabled': true, 'edit-spoof': '   ', 'edit-spoof-method': 'decoy222', 'edit-spoof-count': '2', 'edit-spoof-ttl': 'abc' } },
     ];
     const expectedCollect = collectCases.map((c) => {
       ctx.document._els = {};
       for (const [id, v] of Object.entries(c.inputs)) {
-        if (id === 'edit-hy2-allowinsecure') ctx.document._els[id] = Object.assign(ctx.document.getElementById(id), { checked: !!v });
+        if (id === 'edit-hy2-allowinsecure' || id === 'edit-spoof-enabled') ctx.document._els[id] = Object.assign(ctx.document.getElementById(id), { checked: !!v });
         else ctx.document._els[id] = Object.assign(ctx.document.getElementById(id), { value: String(v) });
       }
       setMainProfiles(ctx, {});
@@ -3265,8 +3299,10 @@ function makeRichEl(tag, doc) {
       return this.parentNode.children[i + 1] || null;
     },
     get firstElementChild() { return this.children[0] || null; },
+    get childElementCount() { return this.children.length; },
     get options() { return this.children.filter((c) => c.tagName === 'OPTION'); },
     appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+    replaceChildren(...cs) { this.children = []; this._text = ''; for (const c of cs) this.appendChild(c); },
     append(...cs) { for (const c of cs) { c.parentNode = this; this.children.push(c); } },
     removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) { this.children.splice(i, 1); c.parentNode = null; } return c; },
     replaceChild(n, o) { const i = this.children.indexOf(o); if (i >= 0) { n.parentNode = this; this.children[i] = n; o.parentNode = null; } return o; },
@@ -3341,6 +3377,7 @@ function makeRichDom() {
 
 function makeFullPageCtx() {
   const dom = makeRichDom();
+  let cryptoSeq = 0;
   const ctx = {
     console: { ...console, warn() {}, error() {}, log() {} },
     JSON, Math, RegExp, Object, Array, String, Number, Boolean, Error, TypeError, RangeError,
@@ -3354,6 +3391,13 @@ function makeFullPageCtx() {
     btoa: (s) => browserBtoa(s),
     URL, URLSearchParams, TextEncoder, TextDecoder,
     addEventListener() {}, removeEventListener() {},
+    crypto: {
+      getRandomValues(arr) {
+        cryptoSeq += 1;
+        for (let i = 0; i < arr.length; i++) arr[i] = 0x10000000 + cryptoSeq * 0x100 + i;
+        return arr;
+      },
+    },
     ksu: { exec(_cmd, _o, cb) { const f = ctx[cb]; if (f) f(0, '', ''); }, mode: () => 'root', storeProviderNodes() {} },
     __execs: [],
   };
@@ -3379,6 +3423,7 @@ function makeFullPageCtx() {
   ctx.extRefreshBase = () => {};
   ctx.fetchSubscription = (c, u, r) => { ctx.__fetchCalls.push([c, u, r]); };
   ctx.parseAndAppendNodes = (c, u, url, r, s) => { ctx.__appendCalls.push({ category: c, uris: u, url: url === undefined ? null : url, isReload: !!r, silent: !!s }); return true; };
+  ctx.saveProfiles = () => {};
   ctx.openProviderSite = () => {};
   ctx.pinProviderShortcut = () => {};
   ctx.runCategoryTest = () => {};
@@ -3531,7 +3576,7 @@ async function buildStateFlowFixtures() {
       dom.reset();
       setPageState(ctx, c);
       vm.runInContext('_subFetching.clear();', ctx);
-      for (const f of c.fetching) vm.runInContext(`_subFetching.add(${JSON.stringify(f)});`, ctx);
+      for (const f of c.fetching) vm.runInContext(`_subFetching.set(${JSON.stringify(f)}, ${JSON.stringify('https://' + f + '.example/sub')});`, ctx);
       vm.runInContext('renderProfiles();', ctx);
       fx.renderProfiles.push({ ...c, expected: snapshotProfilesDom(dom) });
     }
@@ -3597,10 +3642,11 @@ async function buildStateFlowFixtures() {
       'set-dnsviaproxy', 'set-hijackdns', 'set-dns-disablecache', 'set-dns-servestale',
       'set-dns-disablefallback', 'set-dns-disablefallbackifmatch', 'set-dns-parallel',
       'set-dns-systemhosts', 'set-dns-sysresolve', 'set-localdns', 'set-fakedns-local',
-      'set-mux', 'set-fragment'];
+      'set-mux', 'set-fragment', 'set-auto-spoof', 'set-tcpfastopen'];
     const VALUE_IDS = ['set-exposesocks-port', 'set-exposesocks-user', 'set-exposesocks-pass',
       'set-loglevel', 'set-query-strategy', 'set-dns-servettl', 'set-mux-connections',
-      'set-fragment-packets', 'set-fragment-length', 'set-fragment-interval', 'set-mtu'];
+      'set-fragment-packets', 'set-fragment-length', 'set-fragment-interval', 'set-mtu',
+      'set-fragment-maxsplit', 'set-dns-preset'];
     const advCases = [
       { id: 'defaults', adv: cloneJson(ctx.__defaultAdv), isLangOnly: false, inputs: {} },
       {
@@ -3611,9 +3657,12 @@ async function buildStateFlowFixtures() {
           'set-dns-disablecache': true, 'set-dns-servestale': true, 'set-dns-servettl': '300',
           'set-dns-disablefallback': true, 'set-dns-disablefallbackifmatch': true,
           'set-dns-parallel': true, 'set-dns-systemhosts': true, 'set-dns-sysresolve': false,
-          'set-localdns': true, 'set-fakedns-local': true, 'set-mux': true, 'set-mux-connections': '12',
+          'set-localdns': true, 'set-fakedns-local': true, 'set-dns-preset': 'russian',
+          'set-mux': true, 'set-mux-connections': '12',
+          'set-auto-spoof': true,
           'set-fragment': true, 'set-fragment-packets': '1-3', 'set-fragment-length': '100-200',
-          'set-fragment-interval': '20-30', 'set-mtu': '1400',
+          'set-fragment-interval': '20-30', 'set-fragment-maxsplit': ' 4 ', 'set-tcpfastopen': true,
+          'set-mtu': '1400',
           'set-exposesocks': true, 'set-exposesocks-port': ' 10809 ', 'set-exposesocks-auth': true,
           'set-exposesocks-user': ' user ', 'set-exposesocks-pass': 'pw',
         },
@@ -3644,7 +3693,7 @@ async function buildStateFlowFixtures() {
       },
       {
         id: 'mtu-parse', adv: {}, isLangOnly: false,
-        inputs: { 'set-mtu': ' 2560 ', 'set-mux-connections': 'abc', 'set-dns-servettl': ' 42 ', 'set-query-strategy': 'UseSystem' },
+        inputs: { 'set-mtu': ' 2560 ', 'set-mux-connections': 'abc', 'set-dns-servettl': ' 42 ', 'set-query-strategy': 'UseSystem', 'set-fragment-maxsplit': ' 0 ', 'set-dns-preset': 'global' },
       },
     ];
     fx.advancedForm = [];
@@ -3720,6 +3769,8 @@ async function buildStateFlowFixtures() {
       { id: 'e7', name: 'masque', protocol: 'masque', rawUri: 'masque://private-key@mq.example.com:443?publickey=pubkey&address=172.16.0.2/32&host=mqhost&path=%2Fmq&headers=%7B%22a%22%3A%221%22%7D&dns=1.1.1.1&sni=mq.example.com&alpn=h3&fp=firefox&pcs=pcsval#MQ' },
       { id: 'e8', name: 'socks', protocol: 'socks', rawUri: 'socks://dXNlcjpwYXNz@127.0.0.1:1080#S5' },
       { id: 'e9', name: 'http-proxy', protocol: 'http', rawUri: 'http://dXNlcjpwYXNz@proxy.example.com:8080#HP' },
+      { id: 'e10', name: 'vless-spoof', protocol: 'vless', rawUri: 'vless://11111111-2222-3333-4444-555555555555@example.com:443?encryption=none&security=tls&sni=example.com&spoof=www.example.org&spoofMethod=low-ttl&spoofCount=3&spoofTTL=7#SP' },
+      { id: 'e11', name: 'trojan-spoof-decoy', protocol: 'trojan', rawUri: 'trojan://pass@t.example.com:443?security=tls&sni=t.example.com&spoof=cdn.example.net&spoofMethod=decoy222#SD' },
     ];
     const EDIT_VALUE_IDS = ['edit-remarks', 'edit-address', 'edit-port', 'edit-uuid', 'edit-encryption',
       'edit-vless-encryption', 'edit-flow', 'edit-network', 'edit-header-type', 'edit-tcp-http-host',
@@ -3727,7 +3778,9 @@ async function buildStateFlowFixtures() {
       'edit-ws-host', 'edit-httpupgrade-host', 'edit-httpupgrade-path', 'edit-xhttp-mode', 'edit-xhttp-host',
       'edit-xhttp-path', 'edit-xhttp-extra', 'edit-xdrive-service', 'edit-xdrive-folder', 'edit-xdrive-secrets',
       'edit-xdrive-extra', 'edit-finalmask', 'edit-h2-host', 'edit-h2-path', 'edit-grpc-mode', 'edit-grpc-auth',
-      'edit-grpc-service', 'edit-security', 'edit-sni', 'edit-fingerprint', 'edit-alpn', 'edit-pcs', 'edit-ech',
+      'edit-grpc-service', 'edit-security', 'edit-sni', 'edit-fingerprint',
+      'edit-spoof', 'edit-spoof-method', 'edit-spoof-count', 'edit-spoof-ttl',
+      'edit-alpn', 'edit-pcs', 'edit-ech',
       'edit-vcn', 'edit-pbk', 'edit-sid', 'edit-spx', 'edit-pqv', 'edit-alterid', 'edit-wg-secret-key',
       'edit-wg-public-key', 'edit-wg-preshared-key', 'edit-wg-reserved', 'edit-wg-local-address', 'edit-wg-mtu',
       'edit-hy2-obfs-type', 'edit-hy2-obfs-password', 'edit-hy2-min-packet', 'edit-hy2-max-packet',
@@ -3743,9 +3796,10 @@ async function buildStateFlowFixtures() {
       'field-hy2-obfs-password', 'field-hy2-min-packet', 'field-hy2-max-packet',
       'field-group-header-type', 'subfields-tcp-http', 'subfields-kcp', 'subfields-ws',
       'subfields-httpupgrade', 'subfields-xhttp', 'subfields-xdrive', 'subfields-h2',
-      'subfields-grpc', 'subfields-tls', 'subfields-tls-only', 'subfields-reality'];
+      'subfields-grpc', 'subfields-tls', 'subfields-tls-only', 'subfields-reality', 'spoof-fields'];
     const EDIT_SELECT_OPTIONS = {
       'edit-encryption': ['auto', 'none', 'zero', 'aes-128-gcm', 'chacha20-poly1305'],
+      'edit-spoof-method': ['wrong-sequence', 'wrong-checksum', 'wrong-ack', 'wrong-md5', 'wrong-timestamp', 'low-ttl', 'decoy222'],
       'edit-masque-fp': ['', 'chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random', 'randomized'],
       'edit-ss-method': ['aes-256-gcm', 'aes-128-gcm', 'chacha20-poly1305', 'xchacha20-poly1305',
         '2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm', '2022-blake3-chacha20-poly1305', 'none', 'plain'],
@@ -3769,7 +3823,7 @@ async function buildStateFlowFixtures() {
       ctx.__isNew = pc.isNew;
       vm.runInContext('currentEditingProtocol = __proto; _populateEditModal(__node, __isNew);', ctx);
       const fields = {};
-      const extraCheckIds = ['edit-allowinsecure', 'edit-hy2-allowinsecure'];
+      const extraCheckIds = ['edit-allowinsecure', 'edit-hy2-allowinsecure', 'edit-spoof-enabled'];
       for (const id of EDIT_VALUE_IDS.concat(EDIT_DISPLAY_IDS).concat(extraCheckIds)) {
         const el = dom.getElementById(id);
         fields[id] = {
@@ -3966,12 +4020,14 @@ async function buildBatch5Fixtures() {
 
   // ---- D. routing rules view ------------------------------------------------
   const routingProfiles = {
-    Manual: { url: null, nodes: [
+    Manual: { id: 's_man', url: null, nodes: [
       { id: 'n1', name: 'HK 1', protocol: 'vless', address: 'a.example.com', port: 443, rawUri: 'vless://u@h:443' },
       { id: 'g1', name: 'Auto', protocol: 'policygroup', address: '', port: '', rawUri: 'pgroup://g1', pg: { type: 'leastPing', source: 'Manual', filter: '^HK' } },
     ] },
-    Sub: { url: 'https://sub.example.com/x', nodes: [
+    Sub: { id: 's_sub', url: 'https://sub.example.com/x', nodes: [
       { id: 's1', name: 'SG 2', protocol: 'trojan', address: 's.example.com', port: 443, rawUri: 'trojan://p@s:443' },
+      { id: 's2', name: 'SG 2', protocol: 'trojan', address: 's2.example.com', port: 443, rawUri: 'trojan://p@s2:443' },
+      { id: 's3', name: 'Bound Missing', protocol: 'trojan', address: 's3.example.com', port: 443, rawUri: 'trojan://p@s3:443' },
     ] },
   };
   const routingRules = [
@@ -3979,6 +4035,8 @@ async function buildBatch5Fixtures() {
     { remarks: 'Grouped', process: 'com.a', outboundTag: 'group:g1' },
     { remarks: 'Missing', network: 'tcp', outboundTag: 'Nope', enabled: false },
     { remarks: 'Block ads', domain: 'geosite:category-ads-all', sourceIP: '192.168.0.0/16', protocol: 'tls', outboundTag: 'block' },
+    { remarks: 'Bound', domain: 'example.com', outboundTag: 'SG 2', subscriptionId: 's_sub', nodeId: 's2', enabled: true },
+    { remarks: 'Bound gone', domain: 'example.net', outboundTag: 'SG 2', subscriptionId: 's_sub', nodeId: 'gone', enabled: true },
   ];
   function snapRouting() {
     const container = dom.getElementById('routing-rules-container');
@@ -4026,37 +4084,84 @@ async function buildBatch5Fixtures() {
   });
   delete ctx.ksu.sdk;
 
-  // ---- E. outbound select ---------------------------------------------------
+  // ---- E. outbound select (alpha details picker) ----------------------------
   const selectProfiles = {
-    '2': { nodes: [{ id: 'b', name: 'B', rawUri: 'trojan://p@b:443' }] },
-    Manual: { nodes: [
+    '2': { id: 's_two', nodes: [{ id: 'b', name: 'B', rawUri: 'trojan://p@b:443' }] },
+    Manual: { id: 's_manual', nodes: [
       { id: 'n1', name: 'A', rawUri: 'vless://u@a:443' },
       { id: 'n2', name: 'A', rawUri: 'vless://u@a2:443' },
       { id: 'n3', name: 'proxy', rawUri: 'vless://u@p:443' },
       { id: 'g', name: 'Group', rawUri: 'pgroup://g', pg: { type: 'random', source: '', filter: '' } },
     ] },
+    Empty: { id: 's_empty', nodes: [] },
   };
-  fx.outboundSelect = [
-    { selected: 'proxy', profiles: selectProfiles, lang: 'en' },
-    { selected: 'group:missing', profiles: selectProfiles, lang: 'en' },
-    { selected: 'Nope', profiles: selectProfiles, lang: 'en' },
-    { selected: 'group:g', profiles: selectProfiles, lang: 'vi' },
-    { selected: '', profiles: {}, lang: 'en' },
-  ].map((c) => {
+  const selectRules = [
+    { id: 'builtin-proxy', rule: { outboundTag: 'proxy' } },
+    { id: 'builtin-direct', rule: { outboundTag: 'direct' } },
+    { id: 'builtin-block', rule: { outboundTag: 'block' } },
+    { id: 'group-missing', rule: { outboundTag: 'group:missing' } },
+    { id: 'group-found', rule: { outboundTag: 'group:g' } },
+    { id: 'node-missing', rule: { outboundTag: 'Nope' } },
+    { id: 'node-legacy-unique', rule: { outboundTag: 'A' } }, // two A's -> not unique => missing
+    { id: 'node-legacy-b', rule: { outboundTag: 'B' } },
+    { id: 'node-bound', rule: { outboundTag: 'A', subscriptionId: 's_manual', nodeId: 'n2' } },
+    { id: 'default-empty', rule: {}, profiles: {}, lang: 'vi' },
+    { id: 'builtin-vi', rule: { outboundTag: 'proxy' }, lang: 'vi' },
+  ];
+  fx.outboundSelect = selectRules.map((sr) => {
     dom.reset();
-    pageState({ profiles: c.profiles, adv: {}, lang: c.lang });
-    vm.runInContext('_populateRuleOutboundSelect(JSON.parse(__b5sel))', Object.assign(ctx, { __b5sel: JSON.stringify(c.selected) }));
-    const sel = dom.getElementById('rule-outbound');
-    const children = sel.children.map((ch) => {
-      if (ch.tagName === 'OPTGROUP') {
-        return {
-          tag: 'optgroup', label: ch.label || '',
-          options: ch.children.map((o) => ({ tag: 'option', value: o.value || '', text: o.textContent })),
-        };
-      }
-      return { tag: 'option', value: ch.value || '', text: ch.textContent };
+    const profiles = sr.profiles || selectProfiles;
+    pageState({ profiles, adv: {}, lang: sr.lang || 'en' });
+    const picker = dom.createElement('details');
+    picker.id = 'rule-outbound';
+    dom._els['rule-outbound'] = picker;
+    const summary = dom.createElement('summary');
+    picker.appendChild(summary);
+    const list = dom.createElement('div');
+    list.className = 'outbound-options';
+    picker.appendChild(list);
+    ctx.__b5sel = JSON.stringify(sr.rule);
+    vm.runInContext('_populateRuleOutboundSelect(JSON.parse(__b5sel))', ctx);
+    const buttonEls = [];
+    const btnSnap = (b) => ({
+      tag: 'button', class: b.className, text: b.textContent, type: b.type || '',
+      pressed: b.getAttribute('aria-pressed') === 'true',
     });
-    return { selected: c.selected, profiles: c.profiles, lang: c.lang, expected: { children, value: sel.value } };
+    const children = [];
+    for (const ch of list.children) {
+      if (ch.tagName === 'BUTTON') {
+        children.push(btnSnap(ch));
+        buttonEls.push(ch);
+      } else if (ch.tagName === 'DETAILS') {
+        const header = ch.children.find((c) => c.tagName === 'SUMMARY') || null;
+        const initial_children = ch.children.length;
+        const open = !!ch.open;
+        if (!ch.open) { ch.open = true; if (typeof ch.ontoggle === 'function') ch.ontoggle(); }
+        const options = [];
+        for (const sub of ch.children) {
+          if (sub.tagName === 'BUTTON') { options.push(btnSnap(sub)); buttonEls.push(sub); }
+        }
+        children.push({ tag: 'details', label: header ? header.textContent : '', open, initial_children, options });
+      }
+    }
+    const expected = {
+      summary: summary.textContent,
+      open: !!picker.open,
+      selected: JSON.parse(vm.runInContext('JSON.stringify(_ruleOutbound)', ctx)),
+      children,
+      ontoggle: typeof picker.ontoggle === 'function',
+      clicks: [],
+    };
+    for (const b of buttonEls) {
+      b.click();
+      expected.clicks.push({
+        value: JSON.parse(vm.runInContext('JSON.stringify(_ruleOutbound)', ctx)),
+        summary: summary.textContent,
+        pressed: b.getAttribute('aria-pressed') === 'true',
+        open: !!picker.open,
+      });
+    }
+    return { id: sr.id, rule: sr.rule, profiles, lang: sr.lang || 'en', expected };
   });
 
   // ---- F. routing rules import / export / save ------------------------------
@@ -4073,6 +4178,7 @@ async function buildBatch5Fixtures() {
         protocol: ['tls'], network: 'tcp', outboundTag: 'HK 1',
       },
       { domain: 'z.com', enabled: false },
+      { remarks: 'Bound', domain: 'b.com', outboundTag: 'SG 2', subscriptionId: 's_sub', nodeId: 's1' },
     ]),
     JSON.stringify({ a: 1 }),
     'not json',
@@ -4100,6 +4206,7 @@ async function buildBatch5Fixtures() {
     [
       { remarks: '  spaced  ', locked: true, sourceIP: '10.0.0.0/8, 172.16.0.0/12', sourcePort: ' 8443 ', protocol: 'tls,http', network: ' tcp ', outboundTag: 'group:g1', enabled: false },
       { domain: 'x.com', outboundTag: '' },
+      { domain: 'y.com', outboundTag: 'SG 2', subscriptionId: 's_sub', nodeId: 's1' },
     ],
     [],
   ];
@@ -4153,6 +4260,18 @@ async function buildBatch5Fixtures() {
       id: 'add-network-only-invalid', editing: null, existing: [],
       fields: { 'rule-remarks': 'Net', 'rule-network': 'tcp' },
     },
+    {
+      id: 'add-bound-node', editing: null, existing: [],
+      outbound: { outboundTag: 'SG 2', subscriptionId: 's_sub', nodeId: 's1' },
+      fields: { 'rule-remarks': 'BoundRule', 'rule-domain': ' bound.example ' },
+    },
+    {
+      id: 'edit-bound-to-builtin', editing: 0, existing: [
+        { remarks: 'Old', domain: 'a.com', outboundTag: 'SG 2', subscriptionId: 's_sub', nodeId: 's1', enabled: true },
+      ],
+      outbound: { outboundTag: 'direct' },
+      fields: { 'rule-remarks': 'NowDirect', 'rule-domain': 'a.com' },
+    },
   ];
   fx.saveRule = saveRuleCases.map((c) => {
     dom.reset();
@@ -4163,10 +4282,13 @@ async function buildBatch5Fixtures() {
       const el = dom.getElementById(id);
       if (typeof val === 'boolean') el.checked = val; else el.value = String(val);
     }
+    const outbound = c.outbound || { outboundTag: fields['rule-outbound'] || 'proxy' };
+    ctx.__b5out = JSON.stringify(outbound);
+    vm.runInContext('_ruleOutbound = JSON.parse(__b5out);', ctx);
     vm.runInContext(`currentEditingRuleIndex = ${c.editing === null ? 'null' : c.editing};`, ctx);
     vm.runInContext('saveRoutingRule()', ctx);
     return {
-      ...c, fields,
+      ...c, fields, outbound,
       expectedRules: JSON.parse(vm.runInContext('JSON.stringify(advSettings.routingRules)', ctx)),
       toasts: clone(ctx.__toasts),
     };
@@ -4174,11 +4296,11 @@ async function buildBatch5Fixtures() {
 
   // ---- G. policy groups -----------------------------------------------------
   const pgProfilesBase = {
-    Manual: { url: null, nodes: [
+    Manual: { id: 's_man', url: null, nodes: [
       { id: 'g1', name: 'Auto', protocol: 'policygroup', address: '', port: '', rawUri: 'pgroup://g1', pg: { type: 'leastPing', source: '', filter: '' } },
       { id: 'hk', name: 'HK 1', protocol: 'vless', address: 'a.example.com', port: 443, rawUri: 'vless://u@a:443' },
     ] },
-    Sub: { url: 'https://sub.example.com/x', nodes: [
+    Sub: { id: 's_sub', url: 'https://sub.example.com/x', nodes: [
       { id: 's1', name: 'SG 2', protocol: 'trojan', address: 's.example.com', port: 443, rawUri: 'trojan://p@s:443' },
       { id: 'g2', name: 'Other', protocol: 'policygroup', address: '', port: '', rawUri: 'pgroup://g2', pg: { type: 'random', source: '', filter: '' } },
     ] },
@@ -4189,6 +4311,7 @@ async function buildBatch5Fixtures() {
     { id: 'bad-regex', profiles: pgProfilesBase, editing: 'g1', fields: { 'pg-name': 'X', 'pg-type': 'leastPing', 'pg-category': '', 'pg-filter': '[' } },
     { id: 'dup-name', profiles: pgProfilesBase, editing: 'g1', fields: { 'pg-name': 'Other', 'pg-type': 'leastPing', 'pg-category': '', 'pg-filter': '' } },
     { id: 'bad-type', profiles: pgProfilesBase, editing: 'g1', fields: { 'pg-name': 'X', 'pg-type': 'bogus', 'pg-category': '', 'pg-filter': '' } },
+    { id: 'failover', profiles: pgProfilesBase, editing: 'g1', fields: { 'pg-name': 'Auto', 'pg-type': 'failover', 'pg-category': '', 'pg-filter': '' } },
   ];
   fx.savePolicyGroup = pgCases.map((c) => {
     dom.reset();
@@ -4206,11 +4329,11 @@ async function buildBatch5Fixtures() {
 
   // ---- H. move node ---------------------------------------------------------
   const moveProfilesBase = {
-    A: { url: null, nodes: [
+    A: { id: 's_a', url: null, nodes: [
       { id: 'n1', name: 'N', protocol: 'vless', address: 'a.example.com', port: 443, rawUri: 'vless://u@a:443' },
       { id: 'g1', name: 'G', protocol: 'policygroup', address: '', port: '', rawUri: 'pgroup://g1', pg: { type: 'random', source: '', filter: '' } },
     ] },
-    B: { url: null, nodes: [
+    B: { id: 's_b', url: null, nodes: [
       { id: 'n1', name: 'Other', protocol: 'trojan', address: 'b.example.com', port: 443, rawUri: 'trojan://p@b:443' },
     ] },
   };

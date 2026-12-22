@@ -4714,6 +4714,7 @@ dependencies = [
 name = "xtask"
 version = "7.1.6"
 dependencies = [
+ "serde_json",
  "tempfile",
  "zip",
 ]

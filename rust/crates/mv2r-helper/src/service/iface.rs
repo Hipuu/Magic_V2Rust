@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::netlink::{NlRule, AF_INET, AF_INET6};
+use crate::netlink::{NlRule, AF_INET, AF_INET6, FR_ACT_UNREACHABLE, NL_TABLE_UNREACH};
 use crate::paths::{
     MV_XRAY_LEGACY_UID, MV_XRAY_UID, RT_TABLES_PATH, RULE_BACKUP_PRIORITY, RULE_PRIORITY, TUN_NAME,
 };
@@ -174,12 +174,55 @@ impl Daemon {
             .uid_rule_exists(fam, RULE_PRIORITY, MV_XRAY_UID, table)
     }
 
+    /// No physical network: `uidrange MV_XRAY_UID unreachable` at the same
+    /// pref, so xray's sockets fail at once with ENETUNREACH instead of
+    /// leaking into a VPN's table or a stale one.
+    fn apply_uid_unreachable(&self) -> i32 {
+        if self.uid_rule_present(AF_INET, NL_TABLE_UNREACH)
+            && self.uid_rule_present(AF_INET6, NL_TABLE_UNREACH)
+        {
+            return 0;
+        }
+        self.remove_uid_rule();
+        let mut r4 = NlRule::new(AF_INET);
+        let mut r6 = NlRule::new(AF_INET6);
+        for r in [&mut r4, &mut r6] {
+            r.has_uid = true;
+            r.uid_lo = MV_XRAY_UID;
+            r.uid_hi = MV_XRAY_UID;
+            r.pref = RULE_PRIORITY;
+            r.action = FR_ACT_UNREACHABLE;
+        }
+        let a4 = self.net.rule_add(&r4);
+        let a6 = self.net.rule_add(&r6);
+        if a4 < 0 && a4 != -17 {
+            self.log_msg(&format!(
+                "uid rule v4 (unreachable) add failed: {}",
+                util::strerror(-a4)
+            ));
+        }
+        if a6 < 0 && a6 != -17 {
+            self.log_msg(&format!(
+                "uid rule v6 (unreachable) add failed: {}",
+                util::strerror(-a6)
+            ));
+        }
+        if !self.uid_rule_present(AF_INET, NL_TABLE_UNREACH) {
+            self.log_msg(&format!(
+                "uid {} unreachable rule NOT present in kernel after add",
+                MV_XRAY_UID
+            ));
+            return -1;
+        }
+        self.log_msg(&format!("no network: uid {} -> unreachable", MV_XRAY_UID));
+        0
+    }
+
     /// `apply_uid_rule`: `uidrange 9999 lookup <iface table>`; `None`/empty
-    /// removes the rule.
+    /// applies the unreachable rule (no network).
     pub fn apply_uid_rule(&self, iface: Option<&str>) -> i32 {
         let Some(iface) = iface.filter(|s| !s.is_empty()) else {
-            self.remove_uid_rule();
-            return 0;
+            return self.apply_uid_unreachable();
         };
         if iface == TUN_NAME {
             self.log_msg(&format!("ignoring {TUN_NAME} as upstream interface"));
@@ -311,10 +354,20 @@ impl Daemon {
     }
 
     fn is_mobile_name(n: &str) -> bool {
+        let n = n.strip_prefix("v4-").unwrap_or(n);
         n.starts_with("rmnet")
+            || n.starts_with("r_rmnet")
             || n.starts_with("ccmni")
+            || n.starts_with("ccemni")
+            || n.starts_with("cc2mni")
             || n.starts_with("pdp")
             || n.starts_with("wwan")
+            || n.starts_with("seth")
+            || n.starts_with("usb_rmnet")
+    }
+
+    fn is_iface_up(&self, n: &str) -> bool {
+        self.net.link_is_up(n)
     }
 
     /// `fallback_upstream`: best netd network with implicit select rule +
@@ -328,6 +381,9 @@ impl Daemon {
                 || name.starts_with("dummy")
                 || name.starts_with("tun")
             {
+                continue;
+            }
+            if !self.is_iface_up(&name) {
                 continue;
             }
             let tbl = self.table_for_iface(&name);
@@ -465,6 +521,7 @@ impl Daemon {
         let sys = format!("/sys/class/net/{want}");
         if want != TUN_NAME
             && self.host.stat_uid(&sys).is_some()
+            && self.is_iface_up(&want)
             && self.table_for_iface(&want) >= 0
         {
             self.state.lock().unwrap().upstream_warned.clear();
@@ -499,11 +556,8 @@ impl Daemon {
     /// `refresh_uid_rule`.
     pub fn refresh_uid_rule(&self) -> i32 {
         self.apply_backup_rule();
-        let Some(up) = self.rule_target() else {
-            self.log_msg("no network to apply");
-            return -1;
-        };
-        self.apply_uid_rule(Some(&up))
+        let up = self.rule_target().unwrap_or_default();
+        self.apply_uid_rule(if up.is_empty() { None } else { Some(&up) })
     }
 
     /// Writes `run/addr_info` from `nl_addr_show`.
@@ -525,16 +579,25 @@ impl Daemon {
         if new_act == *cur_act && new_up == *cur_up {
             self.ula_apply(&cur_act.clone());
             let idx = if cur_up.is_empty() {
-                -1
+                NL_TABLE_UNREACH
             } else {
                 self.table_for_iface(cur_up)
             };
-            if idx >= 0 && !self.uid_rule_present(AF_INET, idx) {
+            if idx != -1 && !self.uid_rule_present(AF_INET, idx) {
                 self.log_msg(&format!(
                     "uid {} rule vanished, re-applying for {}",
-                    MV_XRAY_UID, cur_up
+                    MV_XRAY_UID,
+                    if cur_up.is_empty() {
+                        "unreachable"
+                    } else {
+                        cur_up.as_str()
+                    }
                 ));
-                self.apply_uid_rule(Some(cur_up));
+                self.apply_uid_rule(if cur_up.is_empty() {
+                    None
+                } else {
+                    Some(cur_up.as_str())
+                });
             }
             return;
         }
@@ -544,6 +607,7 @@ impl Daemon {
             cur_up.clear();
             self.state.lock().unwrap().iface_retry_fast = true;
             self.host.remove_file(&self.paths.addr_info_file());
+            self.apply_uid_rule(None);
             return;
         }
         if new_up != *cur_up {
@@ -638,6 +702,7 @@ impl Daemon {
                 self.ula_apply(&cur_act);
             } else {
                 self.log_msg("no active interface at startup");
+                self.apply_uid_rule(None); // unreachable until a network shows up
             }
             loop {
                 let retry_fast = self.state.lock().unwrap().iface_retry_fast;
@@ -682,6 +747,7 @@ impl Daemon {
                     self.real_iface_poll(false);
                 }
                 self.iface_event(&mut cur_act, &mut cur_up);
+                self.upstream_bypass_sync(&cur_up);
                 self.apply_backup_rule();
             }
         }
@@ -974,6 +1040,157 @@ pub(crate) mod tests {
         assert!(sink
             .text()
             .contains("upstream interface: invalid name, using auto"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn uid_rule_unreachable_when_no_network() {
+        let root = std::env::temp_dir().join(format!("mv2r_iface4_{}", std::process::id()));
+        let r = root.to_string_lossy().into_owned();
+        let _ = std::fs::remove_dir_all(&root);
+        let net = Arc::new(FakeNetlink::new());
+        net.add_link("lo", 1, true);
+        net.add_link("wlan0", 2, true);
+        let kernel = Arc::new(FakeKernel::new());
+        let host = Arc::new(FakeHost::new());
+        let (d, sink) = test_daemon_with(&r, net.clone(), kernel, host);
+
+        // refresh_uid_rule with no network applies `unreachable` (v4 + v6).
+        assert_eq!(d.refresh_uid_rule(), 0);
+        assert!(net.uid_rule_exists(AF_INET, RULE_PRIORITY, MV_XRAY_UID, NL_TABLE_UNREACH));
+        assert!(net.uid_rule_exists(AF_INET6, RULE_PRIORITY, MV_XRAY_UID, NL_TABLE_UNREACH));
+        assert_eq!(net.uid_rule_table(AF_INET, RULE_PRIORITY, MV_XRAY_UID), -1);
+        assert_eq!(net.snapshot().len(), 2);
+        let logs = sink.text();
+        assert!(
+            logs.contains("no network: uid 9999 -> unreachable"),
+            "{logs}"
+        );
+        assert!(!logs.contains("no network to apply"), "{logs}");
+        // Already present: no change, no duplicate rule / log.
+        let count = sink
+            .text()
+            .matches("no network: uid 9999 -> unreachable")
+            .count();
+        assert_eq!(d.apply_uid_rule(None), 0);
+        assert_eq!(net.snapshot().len(), 2);
+        assert_eq!(
+            sink.text()
+                .matches("no network: uid 9999 -> unreachable")
+                .count(),
+            count
+        );
+
+        // No-change event with the unreachable rule present: nothing to do.
+        let mut act = String::new();
+        let mut up = String::new();
+        d.iface_event(&mut act, &mut up);
+        assert!(!sink.text().contains("rule vanished"));
+
+        // Rule vanished: iface_event re-applies the unreachable rule.
+        let mut sel = NlRule::new(AF_INET);
+        sel.pref = RULE_PRIORITY;
+        assert_eq!(net.rule_del_all(&sel), 1);
+        d.iface_event(&mut act, &mut up);
+        assert!(net.uid_rule_exists(AF_INET, RULE_PRIORITY, MV_XRAY_UID, NL_TABLE_UNREACH));
+        assert!(
+            sink.text()
+                .contains("uid 9999 rule vanished, re-applying for unreachable"),
+            "{}",
+            sink.text()
+        );
+
+        // Disconnected transition applies the unreachable rule too.
+        let mut sel6 = NlRule::new(AF_INET6);
+        sel6.pref = RULE_PRIORITY;
+        net.rule_del_all(&sel6);
+        let mut act = "wlan0".to_string();
+        let mut up = "wlan0".to_string();
+        d.iface_event(&mut act, &mut up);
+        assert!(act.is_empty());
+        assert!(up.is_empty());
+        assert!(sink.text().contains("network interface disconnected"));
+        assert!(net.uid_rule_exists(AF_INET, RULE_PRIORITY, MV_XRAY_UID, NL_TABLE_UNREACH));
+        assert!(net.uid_rule_exists(AF_INET6, RULE_PRIORITY, MV_XRAY_UID, NL_TABLE_UNREACH));
+        let _ = d.apply_uid_rule(Some(""));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mobile_prefixes_and_interface_up_checks() {
+        for n in [
+            "rmnet0",
+            "r_rmnet0",
+            "ccmni0",
+            "ccemni0",
+            "cc2mni0",
+            "pdp0",
+            "wwan0",
+            "seth0",
+            "usb_rmnet0",
+            "v4-rmnet0",
+            "v4-r_rmnet0",
+            "v4-ccmni0",
+            "v4-pdp0",
+            "v4-wwan0",
+            "v4-seth0",
+        ] {
+            assert!(Daemon::is_mobile_name(n), "{n} should be mobile");
+        }
+        for n in ["eth0", "wlan0", "v4-eth0", "lo"] {
+            assert!(!Daemon::is_mobile_name(n), "{n} should not be mobile");
+        }
+
+        let root = std::env::temp_dir().join(format!("mv2r_iface5_{}", std::process::id()));
+        let r = root.to_string_lossy().into_owned();
+        let _ = std::fs::remove_dir_all(&root);
+        let net = Arc::new(FakeNetlink::new());
+        net.add_link("lo", 1, true);
+        net.add_link("wlan0", 2, false);
+        net.add_link("eth0", 3, true);
+        net.add_link("r_rmnet0", 4, true);
+        net.add_link("v4-rmnet1", 5, true);
+        net.with_state(|s| s.default_table = -1);
+        for (name, tbl) in [
+            ("wlan0", 1002u32),
+            ("eth0", 1003),
+            ("r_rmnet0", 1004),
+            ("v4-rmnet1", 1005),
+        ] {
+            net.route_add_default(AF_INET, tbl, name, None, 0);
+            let mut r = NlRule::new(AF_INET);
+            r.pref = NETD_IMPLICIT_PREF;
+            r.table = tbl as i32;
+            net.rule_add(&r);
+        }
+        let kernel = Arc::new(FakeKernel::new());
+        let host = Arc::new(FakeHost::new());
+        host.with_state(|s| {
+            s.stat_uids.insert("/sys/class/net/eth0".into(), (true, 0));
+            s.stat_uids
+                .insert("/sys/class/net/v4-rmnet1".into(), (true, 0));
+        });
+        let (d, sink) = test_daemon_with(&r, net.clone(), kernel, host);
+        // wlan0 is down => skipped; eth0 is up and non-mobile => preferred.
+        assert_eq!(d.fallback_upstream().as_deref(), Some("eth0"));
+        // eth0 down => picks the first mobile (new mobile name prefixes).
+        assert_eq!(net.link_set_up("eth0", false), 0);
+        assert_eq!(d.fallback_upstream().as_deref(), Some("r_rmnet0"));
+        assert_eq!(net.link_set_up("r_rmnet0", false), 0);
+        assert_eq!(d.fallback_upstream().as_deref(), Some("v4-rmnet1"));
+
+        // Pinned upstream interface that is down falls back to auto.
+        let enc = base64(br#"{"upstreamIface":"v4-rmnet1"}"#);
+        util::write_file(&d.paths.settings_file(), enc.as_bytes()).unwrap();
+        assert_eq!(d.get_upstream_interface().as_deref(), Some("v4-rmnet1"));
+        assert_eq!(net.link_set_up("v4-rmnet1", false), 0);
+        assert_eq!(d.get_upstream_interface(), None);
+        assert!(
+            sink.text()
+                .contains("upstream interface v4-rmnet1 unavailable, falling back to auto"),
+            "{}",
+            sink.text()
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

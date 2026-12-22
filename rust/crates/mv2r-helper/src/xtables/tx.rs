@@ -9,7 +9,7 @@ use super::addr;
 use super::errno::*;
 use super::image::{self, LoadDiag, XChain, HOOKS};
 use super::wire::{self, EXT_HEADER_SIZE};
-use super::{Family, IptImage, IptSpec, Kernel};
+use super::{probe_match, probe_target, Family, IptImage, IptSpec, Kernel};
 
 /// The transaction object (`ipt_tx`). Holds the process-wide xtables lock
 /// until committed or aborted/dropped.
@@ -23,6 +23,11 @@ pub struct IptTx {
     pub(crate) dirty: bool,
     pub(crate) replaying: bool,
     lock: Option<LockGuard>,
+    /// Cached xtables revision probes (`BE == &BE_SOCK` shortcuts to 1 on the
+    /// offline backend, like `build_rule` in `ipt.c`).
+    pub(crate) socket_rev_plain: i32,
+    pub(crate) socket_rev_flags: i32,
+    pub(crate) tproxy_rev: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +65,7 @@ fn truncate_spec(spec: &IptSpec) -> IptSpec {
     out.jump_chain = spec.jump_chain.as_deref().map(|s| addr::c_trunc(s, 32));
     out.dnat_to = spec.dnat_to.as_deref().map(|s| addr::c_trunc(s, 48));
     out.mac = spec.mac.as_deref().map(|s| addr::c_trunc(s, 20));
+    out.tproxy_ip = spec.tproxy_ip.as_deref().map(|s| addr::c_trunc(s, 64));
     out
 }
 
@@ -267,6 +273,9 @@ impl IptTx {
             dirty: false,
             replaying: false,
             lock: None,
+            socket_rev_plain: 1,
+            socket_rev_flags: 1,
+            tproxy_rev: 1,
         }
     }
 
@@ -275,6 +284,19 @@ impl IptTx {
     pub fn begin(kernel: &dyn Kernel, family: Family, table: &str) -> Result<Self, i32> {
         let guard = acquire_lock();
         let mut tx = Self::new_unlocked(family, table);
+        if kernel.is_real_backend() {
+            tx.socket_rev_plain = if family == Family::V4 {
+                probe_match(kernel, family, "socket", 0, 3)
+            } else {
+                1
+            };
+            tx.socket_rev_flags = probe_match(kernel, family, "socket", 1, 3);
+            tx.tproxy_rev = if family == Family::V4 {
+                probe_target(kernel, family, "TPROXY", 0, 1)
+            } else {
+                1
+            };
+        }
         tx.lock = Some(guard);
         let mut diag = LoadDiag::default();
         let rc = tx.load_table(kernel, &mut diag);

@@ -329,6 +329,28 @@ fn apply_standard_query_fields(p: &QueryParams, d: &mut Map<String, Value>, with
     );
     put(
         d,
+        "spoof",
+        sv(p.get("spoof").filter(|s| !s.is_empty()).unwrap_or("")),
+    );
+    put(
+        d,
+        "spoofMethod",
+        sv(p.get("spoofMethod")
+            .filter(|s| !s.is_empty())
+            .unwrap_or("wrong-sequence")),
+    );
+    put(
+        d,
+        "spoofCount",
+        sv(p.get("spoofCount").filter(|s| !s.is_empty()).unwrap_or("1")),
+    );
+    put(
+        d,
+        "spoofTTL",
+        sv(p.get("spoofTTL").filter(|s| !s.is_empty()).unwrap_or("")),
+    );
+    put(
+        d,
         "finalMask",
         sv(normalize_final_mask_str(get_or2(p, "fm", "finalmask"))),
     );
@@ -932,6 +954,10 @@ pub fn get_full_node_details(node: &Value) -> Result<Value, String> {
     put(&mut d, "pcs", sv(""));
     put(&mut d, "ech", sv(""));
     put(&mut d, "vcn", sv(""));
+    put(&mut d, "spoof", sv(""));
+    put(&mut d, "spoofMethod", sv("wrong-sequence"));
+    put(&mut d, "spoofCount", sv("1"));
+    put(&mut d, "spoofTTL", sv(""));
     put(&mut d, "alterId", sv("0"));
     put(&mut d, "headerType", sv("none"));
     put(&mut d, "wgSecretKey", sv(""));
@@ -1026,6 +1052,7 @@ fn serialize_shadowsocks(d: &Value) -> Result<String, String> {
         if truthy_opt(get(d, "fingerprint")) {
             params.set("fp", jv(get(d, "fingerprint")));
         }
+        set_spoof_params(&mut params, d);
     }
     if is_tls {
         if truthy_opt(get(d, "pcs")) {
@@ -1057,6 +1084,42 @@ fn serialize_shadowsocks(d: &Value) -> Result<String, String> {
         params.set("fm", jv(get(d, "finalMask")));
     }
     Ok(add_query_and_hash(url, &params, d))
+}
+
+/// Spoof query params written by `serializeNodeDetailsToUri` for tls/reality.
+fn set_spoof_params(params: &mut JsSearchParams, d: &Value) {
+    if !truthy_opt(get(d, "spoof")) {
+        return;
+    }
+    params.set("spoof", jv(get(d, "spoof")));
+    params.set(
+        "spoofMethod",
+        if truthy_opt(get(d, "spoofMethod")) {
+            jv(get(d, "spoofMethod"))
+        } else {
+            "wrong-sequence".to_string()
+        },
+    );
+    params.set(
+        "spoofCount",
+        if truthy_opt(get(d, "spoofCount")) {
+            jv(get(d, "spoofCount"))
+        } else {
+            "1".to_string()
+        },
+    );
+    let method = get(d, "spoofMethod").and_then(Value::as_str);
+    if method == Some("low-ttl") || method == Some("decoy222") {
+        let raw_ttl = match get(d, "spoofTTL") {
+            Some(v) => js_to_string(v),
+            None => "undefined".to_string(),
+        };
+        if let Some(n) = parse_int_str_radix(&raw_ttl, 10) {
+            if n > 0.0 {
+                params.set("spoofTTL", crate::util::js_number_to_string(n));
+            }
+        }
+    }
 }
 
 fn serialize_network_params(d: &Value, network: Option<&Value>, params: &mut JsSearchParams) {
@@ -1384,6 +1447,28 @@ fn serialize_vmess(d: &Value) -> Result<String, String> {
                 }
             }
         }
+        if truthy_opt(get(d, "spoof")) {
+            c.insert(
+                "spoof".into(),
+                get(d, "spoof").cloned().unwrap_or(Value::Null),
+            );
+            let method = if truthy_opt(get(d, "spoofMethod")) {
+                get(d, "spoofMethod").cloned().unwrap_or(Value::Null)
+            } else {
+                sv("wrong-sequence")
+            };
+            c.insert("spoofMethod".into(), method);
+            c.insert(
+                "spoofCount".into(),
+                js_parse_int_or(get(d, "spoofCount"), true, 1.0),
+            );
+            let ttl = if truthy_opt(get(d, "spoofTTL")) {
+                get(d, "spoofTTL").cloned().unwrap_or(Value::Null)
+            } else {
+                sv("")
+            };
+            c.insert("spoofTTL".into(), ttl);
+        }
     }
     let network = get(d, "network");
     if is_str(network, "tcp") {
@@ -1500,6 +1585,7 @@ fn build_generic_params(d: &Value, protocol: &str) -> JsSearchParams {
         if truthy_opt(get(d, "fingerprint")) {
             params.set("fp", jv(get(d, "fingerprint")));
         }
+        set_spoof_params(&mut params, d);
     }
     if is_tls {
         if truthy_opt(get(d, "pcs")) {

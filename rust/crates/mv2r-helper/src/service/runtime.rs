@@ -364,6 +364,10 @@ pub struct State {
     pub webui_child_started_at: i64,
     pub webui_next_spawn: i64,
     pub webui_backoff: i64,
+    /// Active root engine (`g_active_eng`: 0 tun, 1 bpf2socks, 2 tproxy).
+    pub active_eng: i32,
+    /// Listener port of the active tproxy engine (`g_active_tp_port`).
+    pub active_tp_port: i32,
 }
 
 impl Default for State {
@@ -400,6 +404,8 @@ impl Default for State {
             webui_child_started_at: 0,
             webui_next_spawn: 0,
             webui_backoff: 5000,
+            active_eng: 0,
+            active_tp_port: 0,
         }
     }
 }
@@ -413,6 +419,7 @@ pub struct Workers {
     pub sub: Option<Worker>,
     pub webui: Option<Worker>,
     pub tether: Option<Worker>,
+    pub tp_mon: Option<Worker>,
     pub sysdns: Option<Worker>,
     pub sysdns_xray_fd: Option<i32>,
     pub sysdns_app: Option<AppProc>,
@@ -431,6 +438,10 @@ pub struct Daemon {
     pub host: Arc<dyn HostOps>,
     pub state: Mutex<State>,
     pub workers: Mutex<Workers>,
+    /// tproxy engine state (`g_tp_*` in tproxy.c).
+    pub tp: Mutex<crate::service::tproxy::TproxyState>,
+    /// Upstream on-link bypass state (`g_up_*` in routing.c).
+    pub up: Mutex<crate::service::routing::UpstreamState>,
     /// Serialises network/xray changes when not driven by the control core's
     /// own lock (monitor threads).
     pub lock: Mutex<()>,
@@ -464,6 +475,8 @@ impl Daemon {
             host,
             state: Mutex::new(State::default()),
             workers: Mutex::new(Workers::default()),
+            tp: Mutex::new(crate::service::tproxy::TproxyState::default()),
+            up: Mutex::new(crate::service::routing::UpstreamState::default()),
             lock: Mutex::new(()),
             self_exe,
             control_submit: Mutex::new(None),
@@ -857,6 +870,7 @@ impl HostOps for FakeHost {
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod real {
     use super::*;
+    use crate::paths::MV_XRAY_BPF_GID;
     use std::ffi::CString;
     use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -1484,20 +1498,23 @@ mod real {
                 util::strerror(last_errno())
             ));
         }
+        let fakefd = fakedns_maps_fd(log); // stays open here: never close it
         let out = launch.log_fd.unwrap_or(-1);
         let mut launch_env = launch.env_extras.clone();
         launch_env.extend(crate::service::xray::xray_env_extras(
             if tun >= 0 { Some(tun) } else { None },
             if assetfd >= 0 { Some(assetfd) } else { None },
             if dns_sv.1 >= 0 { Some(dns_sv.1) } else { None },
+            if fakefd >= 0 { Some(fakefd) } else { None },
         ));
         let pv = if let Some((uid, gid)) = launch.drop {
             match crate::service::privdrop::prepare(uid, gid) {
                 Ok(p) => Some(p),
                 Err(e) => {
                     log.log_msg(&format!(
-                        "no ambient capabilities on this kernel ({}): xray keeps running as root",
-                        util::strerror(e)
+                        "no ambient capabilities on this kernel ({}): xray keeps running as root (gid {})",
+                        util::strerror(e),
+                        MV_XRAY_BPF_GID
                     ));
                     None
                 }
@@ -1554,6 +1571,9 @@ mod real {
                 if dns_sv.1 >= 0 {
                     libc::fcntl(dns_sv.1, libc::F_SETFD, 0);
                 }
+                if fakefd >= 0 {
+                    libc::fcntl(fakefd, libc::F_SETFD, 0);
+                }
                 libc::dup2(cfgfd, 0);
                 if out >= 0 {
                     libc::dup2(out, 1);
@@ -1567,6 +1587,12 @@ mod real {
                         let _ = libc::write(ep_w, rec.as_ptr().cast(), std::mem::size_of_val(&rec));
                         libc::_exit(126);
                     }
+                } else {
+                    // Changing gid while staying uid 0 keeps all root
+                    // capabilities across execve(); the unique gid is what
+                    // XRAY_SELF_GID / tproxy's gid guard recognise when xray
+                    // cannot drop to MV_XRAY_UID.
+                    libc::setresgid(MV_XRAY_BPF_GID, MV_XRAY_BPF_GID, MV_XRAY_BPF_GID);
                 }
                 libc::execve(xray_c.as_ptr(), argv_ptrs.as_ptr(), env_ptrs.as_ptr());
                 let rec = [-1i32, last_errno()];
@@ -1769,20 +1795,77 @@ mod real {
         Some(out)
     }
 
-    fn memfd_config() -> i32 {
+    fn memfd_create(name: &[u8]) -> i32 {
         #[cfg(target_arch = "aarch64")]
         const NR: i64 = 279;
         #[cfg(target_arch = "x86_64")]
         const NR: i64 = 319;
-        let name = b"xray-config\0";
-        // SAFETY: memfd_create syscall with valid name.
-        unsafe {
-            libc::syscall(
-                NR,
-                name.as_ptr().cast::<libc::c_char>(),
-                1u32, // MFD_CLOEXEC
-            ) as i32
+        #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+        {
+            let _ = name;
+            return -1;
         }
+        #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+        {
+            // SAFETY: memfd_create syscall with valid NUL-terminated name.
+            unsafe {
+                libc::syscall(
+                    NR,
+                    name.as_ptr().cast::<libc::c_char>(),
+                    1u32, // MFD_CLOEXEC
+                ) as i32
+            }
+        }
+    }
+
+    fn memfd_config() -> i32 {
+        memfd_create(b"xray-config\0")
+    }
+
+    /// `fakedns_maps_fd`: fakeip <-> domain map of xray's FakeDNS. Created once
+    /// and never closed, so every xray (re)start inherits the same content.
+    fn fakedns_maps_fd(log: &ServiceLogger) -> i32 {
+        use std::sync::atomic::{AtomicI32, Ordering};
+        static FD: AtomicI32 = AtomicI32::new(-1);
+        let cur = FD.load(Ordering::SeqCst);
+        if cur >= 0 {
+            return cur;
+        }
+        let mut fd = memfd_create(b"fakedns-maps\0");
+        if fd < 0 {
+            let tmp = format!("/dev/.mv_fakedns.{}", std::process::id());
+            if let Ok(c) = CString::new(tmp.as_str()) {
+                // SAFETY: c is a valid NUL-terminated path; exclusive create.
+                fd = unsafe {
+                    libc::open(
+                        c.as_ptr(),
+                        libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC,
+                        0o600,
+                    )
+                };
+                if fd >= 0 {
+                    // SAFETY: unlink named path; fd stays open.
+                    unsafe {
+                        libc::unlink(c.as_ptr());
+                    }
+                }
+            }
+        }
+        if fd < 0 {
+            log.log_msg(&format!(
+                "cannot create the fakedns map file: {}",
+                util::strerror(last_errno())
+            ));
+            return -1;
+        }
+        // SAFETY: fcntl duplicate above low fds.
+        let hi = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 10) };
+        if hi >= 0 {
+            fd_close(fd);
+            fd = hi;
+        }
+        FD.store(fd, Ordering::SeqCst);
+        fd
     }
 
     fn location_assets_open(launch: &XrayLaunch, log: &ServiceLogger) -> i32 {

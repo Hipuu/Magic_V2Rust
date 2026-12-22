@@ -5,8 +5,8 @@
      (rikka.shizuku.ShizukuProvider) is omitted because the Shizuku library is not bundled. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.huskydg.magicv2ray"
-    android:versionCode="251"
-    android:versionName="v7.1.6">
+    android:versionCode="252"
+    android:versionName="v7.1.6-alpha">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -175,6 +175,12 @@
 
         <service
             android:name=".UpdateJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Non-root: hourly subscription auto-update. -->
+        <service
+            android:name=".SubUpdateJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 

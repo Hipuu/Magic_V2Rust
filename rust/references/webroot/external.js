@@ -12,7 +12,7 @@
 // may be (API level 2):
 //   freedom://localhost                            the built-in "no proxy" node (xray as a pure router)
 //   chain://localhost/?hopList=<urlencode(JSON array of node uris)>     a proxy chain of 2..16 hops, entry hop first
-//   policygroup://localhost/?type=<random|roundRobin|leastPing|leastLoad>&members=<urlencode(JSON array of node uris)>
+//   policygroup://localhost/?type=<random|roundRobin|leastPing|leastLoad|failover>&members=<urlencode(JSON array of node uris)>
 //                                                  2..256 nodes that xray load-balances with the strategy (API level 3)
 //   nodeid://<id>                                  one of the user's own nodes, alone or as a hop; only for a verified app that
 //                                                  was allowed to read nodes (ExternalNodes / ExternalNodeAccessActivity)
@@ -437,7 +437,13 @@ function _extOvForLog(ov) {
 // The user's settings with the overrides applied, as a new object. advSettings itself is not changed.
 function _extMergeSettings(ov) {
     const m = JSON.parse(JSON.stringify(advSettings));
-    if (ov.traffic) Object.assign(m, ov.traffic);
+    if (ov.traffic) {
+        // Overridden DNS lists must beat a built-in set: materialize the set, then continue as Custom.
+        if (['foreignDns', 'directDns', 'directDnsDomains', 'dnsOutboundDomain'].some(k => k in ov.traffic)) {
+            Object.assign(m, applyDnsPreset(m), { dnsPreset: 'custom' });
+        }
+        Object.assign(m, ov.traffic);
+    }
     if (ov.network) {
         const { bypassIfaces, ...rest } = ov.network;
         Object.assign(m, rest);

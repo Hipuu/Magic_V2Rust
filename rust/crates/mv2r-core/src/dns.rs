@@ -30,6 +30,96 @@ pub const FAKEDNS_POOL_V6: &str = "2001:2::/48";
 
 pub const DNS_QUERY_STRATEGIES: [&str; 4] = ["UseIP", "UseIPv4", "UseIPv6", "UseSystem"];
 
+/// `DNS_PRESETS`: built-in DNS server sets keyed by `settings.dnsPreset`.
+/// Each set replaces `directDns`, `directDnsDomains`, `foreignDns` and
+/// `dnsOutboundDomain` only while the config is generated.
+pub fn dns_preset(name: &str) -> Option<Vec<(&'static str, Value)>> {
+    match name {
+        "global" => Some(vec![
+            ("directDns", sv("")),
+            ("directDnsDomains", sv("")),
+            ("foreignDns", sv(DEFAULT_FOREIGN_DNS)),
+            ("dnsOutboundDomain", sv("localdns")),
+        ]),
+        "chinese" => Some(vec![
+            ("directDns", sv("quic+local://223.5.5.5")),
+            ("directDnsDomains", sv(DEFAULT_DIRECT_DNS_DOMAINS)),
+            ("foreignDns", sv(DEFAULT_FOREIGN_DNS)),
+            ("dnsOutboundDomain", sv("localdns")),
+        ]),
+        "russian" => Some(vec![
+            (
+                "directDns",
+                sv("https://common.dot.dns.yandex.net/dns-query"),
+            ),
+            (
+                "directDnsDomains",
+                sv("geosite:category-ru, geosite:private"),
+            ),
+            ("foreignDns", sv(DEFAULT_FOREIGN_DNS)),
+            ("dnsOutboundDomain", sv("localdns")),
+        ]),
+        _ => None,
+    }
+}
+
+/// Whether `name` is an own key of `DNS_PRESETS` (`global`/`chinese`/`russian`).
+pub fn has_dns_preset(name: &str) -> bool {
+    matches!(name, "global" | "chinese" | "russian")
+}
+
+/// `applyDnsPreset(settings)`: copy of `settings` with the selected built-in
+/// set's lists filled in, or `settings` unchanged when `dnsPreset` is not a
+/// known set (`custom`, unknown values, or a missing property).
+pub fn apply_dns_preset(settings: &Value) -> Value {
+    if !truthy(Some(settings)) {
+        return settings.clone();
+    }
+    let key = match get(settings, "dnsPreset") {
+        Some(v) => js_to_string(v),
+        None => return settings.clone(),
+    };
+    let Some(preset) = dns_preset(&key) else {
+        return settings.clone();
+    };
+    let mut out = obj(vec![]);
+    crate::util::js_object_assign(&mut out, settings);
+    for (k, v) in preset {
+        crate::util::set(&mut out, k, v);
+    }
+    out
+}
+
+/// `DNS_DOMAIN_EXPECT_IPS`: matching `geoip:*` for a direct-DNS domain list
+/// entry. Reproduces the plain-object property lookup of the original,
+/// including inherited `Object.prototype` members.
+pub fn dns_domain_expect_ip(domain: &str) -> Option<Value> {
+    match domain {
+        "geosite:cn" => return Some(sv("geoip:cn")),
+        "geosite:category-ru" => return Some(sv("geoip:ru")),
+        "geosite:private" => return Some(sv("geoip:private")),
+        _ => {}
+    }
+    match domain {
+        // Object.prototype is truthy and JSON-stringifies to `{}`.
+        "__proto__" => Some(obj(vec![])),
+        // Prototype functions are truthy but JSON.stringify turns them into
+        // `null` inside an array.
+        "constructor"
+        | "toString"
+        | "toLocaleString"
+        | "valueOf"
+        | "hasOwnProperty"
+        | "isPrototypeOf"
+        | "propertyIsEnumerable"
+        | "__defineGetter__"
+        | "__defineSetter__"
+        | "__lookupGetter__"
+        | "__lookupSetter__" => Some(Value::Null),
+        _ => None,
+    }
+}
+
 /// `splitDnsList(str)`: comma-separated list, trimmed, empties dropped.
 pub fn split_dns_list(value: Option<&Value>) -> Vec<String> {
     if !truthy(value) {

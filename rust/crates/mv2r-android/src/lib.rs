@@ -129,6 +129,7 @@ pub mod remote_runtime;
 pub mod remote_settings;
 pub mod shell_quote;
 pub mod shizuku_hotspot;
+pub mod sub_updater;
 pub mod system_dns;
 pub mod traffic_meter;
 pub mod uid_lookup;

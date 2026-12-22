@@ -387,6 +387,81 @@ fn mark_is_255(o: &Value) -> bool {
         == Some(255.0)
 }
 
+/// `customConfigTemplate()` (vars.js): the starting Pro-mode config, with the
+/// page's `socks-test-in` endpoint substituted.
+pub fn custom_config_template_default(socks_addr: &str, socks_port: &str) -> String {
+    format!(
+        r##"{{
+  "log": {{
+    "loglevel": "warning"
+  }},
+  "dns": {{
+    "servers": ["1.1.1.1", "8.8.8.8"],
+    "queryStrategy": "UseIPv4"
+  }},
+  "inbounds": [
+    {{
+      "tag": "socks-test-in",
+      "port": {socks_port},
+      "listen": "{socks_addr}",
+      "protocol": "socks",
+      "settings": {{ "auth": "noauth", "udp": true }},
+      "sniffing": {{ "enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": false }}
+    }},
+    {{
+      "tag": "tun-in",
+      "protocol": "tun",
+      "settings": {{ "name": "xraytun0", "mtu": 1350 }},
+      "sniffing": {{ "enabled": true, "destOverride": ["http", "tls", "quic"], "routeOnly": false }}
+    }}
+  ],
+  "outbounds": [
+    {{
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {{
+        "vnext": [
+          {{
+            "address": "example.com",
+            "port": 443,
+            "users": [
+              {{ "id": "00000000-0000-0000-0000-000000000000", "encryption": "none", "flow": "" }}
+            ]
+          }}
+        ]
+      }},
+      "streamSettings": {{
+        "network": "tcp",
+        "security": "tls",
+        "tlsSettings": {{ "serverName": "example.com" }},
+        "sockopt": {{ "domainStrategy": "UseIP", "happyEyeballs": {{ "interleave": 2, "maxConcurrentTry": 4, "tryDelayMs": 250 }} }}
+      }}
+    }},
+    {{
+      "tag": "direct",
+      "protocol": "freedom",
+      "streamSettings": {{
+        "sockopt": {{ "domainStrategy": "UseIP", "happyEyeballs": {{ "interleave": 2, "maxConcurrentTry": 4, "tryDelayMs": 250 }} }}
+      }}
+    }},
+    {{
+      "tag": "block",
+      "protocol": "freedom",
+      "settings": {{ "firewall": [{{ "action": "block", "delay": 0, "logLevel": "none", "reply": {{ "type": "http" }} }}] }}
+    }}
+  ],
+  "routing": {{
+    "domainStrategy": "IPIfNonMatch",
+    "rules": [
+      {{ "type": "field", "port": 53, "outboundTag": "direct" }},
+      {{ "type": "field", "ip": ["geoip:private"], "domain": ["geosite:private"], "outboundTag": "direct" }},
+      {{ "type": "field", "inboundTag": ["socks-test-in", "tun-in"], "network": "tcp,udp", "outboundTag": "proxy" }}
+    ]
+  }}
+}}"##
+    )
+}
+
 /// `validateCustomConfig(text)`: structural sanity check of a hand-written
 /// `config.v3.json`. Errors/warnings carry i18n keys + params; the returned
 /// config is the pretty-printed JSON with `sockopt.mark = 255` removed.

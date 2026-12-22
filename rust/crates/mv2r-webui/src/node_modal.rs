@@ -21,6 +21,8 @@ use mv2r_core::chain::{build_chain_uri, parse_chain_hops, CHAIN_MAX_HOPS, CHAIN_
 use mv2r_core::node_config;
 use mv2r_core::profiles as core_profiles;
 #[cfg(target_arch = "wasm32")]
+use mv2r_core::routing_ui;
+#[cfg(target_arch = "wasm32")]
 use mv2r_core::settings::DEFAULT_SUB_USERAGENT;
 #[cfg(target_arch = "wasm32")]
 use mv2r_core::util::to_js_json;
@@ -51,6 +53,15 @@ fn input_checked(inputs: &Value, id: &str) -> bool {
 /// (`{ "<element-id>": "value" | bool }`, the shape used by the
 /// `editCollect` fixtures). `protocol` is `currentEditingProtocol`.
 pub fn collect_edit_form_data(inputs: &Value, protocol: Option<&str>) -> Value {
+    collect_edit_form_data_nonroot(inputs, protocol, false)
+}
+
+/// [`collect_edit_form_data`] with the page's `MV_NONROOT` flag.
+pub fn collect_edit_form_data_nonroot(
+    inputs: &Value,
+    protocol: Option<&str>,
+    non_root: bool,
+) -> Value {
     use crate::main_logic::{edit_json_field, edit_trim_default, edit_wg_mtu, hy2_obfs_cleanup};
     let trim_raw = |id: &str| js_trim(&input_str(inputs, id)).to_string();
     let raw = |id: &str| input_str(inputs, id);
@@ -90,6 +101,18 @@ pub fn collect_edit_form_data(inputs: &Value, protocol: Option<&str>) -> Value {
     let security = raw("edit-security");
     let sni = trim_raw("edit-sni");
     let fingerprint = raw("edit-fingerprint");
+    // non-root: the toggle is locked off and its fields hidden, so keep whatever the node already had
+    // non-root shows a root-only method as off: keep its saved values
+    let spoof_method = raw("edit-spoof-method");
+    let spoof = if input_checked(inputs, "edit-spoof-enabled")
+        || (non_root && spoof_method != "decoy222")
+    {
+        trim_raw("edit-spoof")
+    } else {
+        String::new()
+    };
+    let spoof_count = edit_trim_default(&input_str(inputs, "edit-spoof-count"), "1");
+    let spoof_ttl = trim_raw("edit-spoof-ttl");
     let alpn = trim_raw("edit-alpn");
     let pcs = trim_raw("edit-pcs");
     let ech = trim_raw("edit-ech");
@@ -163,6 +186,10 @@ pub fn collect_edit_form_data(inputs: &Value, protocol: Option<&str>) -> Value {
         "security": security,
         "sni": sni,
         "fingerprint": fingerprint,
+        "spoof": spoof,
+        "spoofMethod": spoof_method,
+        "spoofCount": spoof_count,
+        "spoofTTL": spoof_ttl,
         "alpn": alpn,
         "allowInsecure": false,
         "pcs": pcs,
@@ -255,7 +282,7 @@ pub fn collect_edit_form_data(inputs: &Value, protocol: Option<&str>) -> Value {
 }
 
 /// Inputs object used by `_collectEditFormData` on the DOM side.
-pub const EDIT_VALUE_IDS: [&str; 76] = [
+pub const EDIT_VALUE_IDS: [&str; 80] = [
     "edit-remarks",
     "edit-address",
     "edit-port",
@@ -291,6 +318,10 @@ pub const EDIT_VALUE_IDS: [&str; 76] = [
     "edit-security",
     "edit-sni",
     "edit-fingerprint",
+    "edit-spoof",
+    "edit-spoof-method",
+    "edit-spoof-count",
+    "edit-spoof-ttl",
     "edit-alpn",
     "edit-pcs",
     "edit-ech",
@@ -429,6 +460,16 @@ fn or_empty(d: &Value, key: &str) -> String {
 /// `selects` holds the final value of the option-guarded selects given the
 /// available `options` (`{ "<select-id>": ["value", ...] }`).
 pub fn populate_fields(d: &Value, protocol: &str, options: &Value) -> Value {
+    populate_fields_nonroot(d, protocol, options, false)
+}
+
+/// [`populate_fields`] with the page's `MV_NONROOT` flag.
+pub fn populate_fields_nonroot(
+    d: &Value,
+    protocol: &str,
+    options: &Value,
+    non_root: bool,
+) -> Value {
     let mut values = Map::new();
     let mut put = |k: &str, v: String| {
         values.insert(k.to_string(), Value::String(v));
@@ -491,6 +532,13 @@ pub fn populate_fields(d: &Value, protocol: &str, options: &Value) -> Value {
     put("edit-security", js_prop_string(d, "security"));
     put("edit-sni", js_prop_string(d, "sni"));
     put("edit-fingerprint", js_prop_string(d, "fingerprint"));
+    let spoof_val = or_empty(d, "spoof");
+    let spoof_method = truthy_or(d, "spoofMethod", "wrong-sequence");
+    put("edit-spoof", spoof_val.clone());
+    put("edit-spoof-method", spoof_method.clone());
+    put("edit-spoof-count", truthy_or(d, "spoofCount", "1"));
+    put("edit-spoof-ttl", or_empty(d, "spoofTTL"));
+    let spoof_on = !spoof_val.is_empty() && (!non_root || spoof_method == "decoy222");
 
     let alpn_desired = js_trim(&or_empty(d, "alpn")).to_string();
     put("edit-alpn", alpn_desired.clone());
@@ -598,6 +646,7 @@ pub fn populate_fields(d: &Value, protocol: &str, options: &Value) -> Value {
     let checks = json!({
         "edit-allowinsecure": allow_insecure,
         "edit-hy2-allowinsecure": allow_insecure,
+        "edit-spoof-enabled": spoof_on,
     });
 
     // protocol visibility
@@ -623,6 +672,7 @@ pub fn populate_fields(d: &Value, protocol: &str, options: &Value) -> Value {
         "subfields-hysteria2": disp(is_hy2),
         "subfields-masque": disp(is_masque),
         "subfields-proxy-auth": disp(is_simple || is_masque),
+        "spoof-fields": if spoof_on { "" } else { "none" },
     });
 
     json!({
@@ -1098,6 +1148,12 @@ pub fn update_hy2_obfs_visibility_js() {
     web::update_hy2_obfs_visibility_dom();
 }
 
+#[wasm_bindgen(js_name = updateSpoofUi)]
+pub fn update_spoof_ui_js() {
+    #[cfg(target_arch = "wasm32")]
+    web::update_spoof_ui();
+}
+
 #[wasm_bindgen(js_name = saveEditedNode)]
 pub fn save_edited_node_js() {
     #[cfg(target_arch = "wasm32")]
@@ -1507,7 +1563,7 @@ pub(crate) mod web {
             "edit-masque-fp": select_option_values_opt("edit-masque-fp"),
             "edit-ss-method": select_option_values_opt("edit-ss-method"),
         });
-        let plan = populate_fields(&d, &proto, &options);
+        let plan = populate_fields_nonroot(&d, &proto, &options, run_paths().non_root);
         if let Some(values) = plan["values"].as_object() {
             for (id, v) in values {
                 if let Some(s) = v.as_str() {
@@ -1542,6 +1598,7 @@ pub(crate) mod web {
                 }
             }
         }
+        update_spoof_ui();
         update_hy2_obfs_visibility_dom();
         // UUID label
         let uuid_label = dom::document()
@@ -1644,6 +1701,10 @@ pub(crate) mod web {
             .map(|e| dom::get_prop(&e, "checked").is_truthy())
             .unwrap_or(false);
         map.insert("edit-hy2-allowinsecure".into(), Value::Bool(checked));
+        let spoof_checked = dom::el("edit-spoof-enabled")
+            .map(|e| dom::get_prop(&e, "checked").is_truthy())
+            .unwrap_or(false);
+        map.insert("edit-spoof-enabled".into(), Value::Bool(spoof_checked));
         Value::Object(map)
     }
 
@@ -1654,7 +1715,36 @@ pub(crate) mod web {
             .protocol
             .clone();
         let inputs = collect_edit_inputs_dom();
-        collect_edit_form_data(&inputs, protocol.as_deref())
+        collect_edit_form_data_nonroot(&inputs, protocol.as_deref(), run_paths().non_root)
+    }
+
+    /// `updateSpoofUi()`: shows the spoof fields while enabled, restricts
+    /// non-root to decoy222, disables the count for decoy222.
+    pub fn update_spoof_ui() {
+        let on = dom::el("edit-spoof-enabled")
+            .map(|e| dom::get_prop(&e, "checked").is_truthy())
+            .unwrap_or(false);
+        let non_root = run_paths().non_root;
+        if let Some(box_el) = dom::el("spoof-fields") {
+            dom::set_style(&box_el, "display", if on { "" } else { "none" });
+        }
+        let Some(method) = dom::el("edit-spoof-method") else {
+            return;
+        };
+        for o in dom::query_all(&method, "option") {
+            let val = dom::get_value(&o);
+            dom::set_bool_prop(o.as_ref(), "disabled", non_root && val != "decoy222");
+        }
+        if non_root && on {
+            dom::set_value(&method, "decoy222");
+        }
+        let decoy = dom::get_value(&method) == "decoy222";
+        if let Some(count) = dom::el("edit-spoof-count") {
+            dom::set_bool_prop(count.as_ref(), "disabled", decoy);
+        }
+        if let Some(ttl) = dom::el("edit-spoof-ttl") {
+            dom::set_prop(ttl.as_ref(), "placeholder", JsValue::from_str("auto"));
+        }
     }
 
     pub fn update_hy2_obfs_visibility_dom() {
@@ -1727,6 +1817,27 @@ pub(crate) mod web {
                             map.insert("loc".into(), loc);
                         }
                     }
+                }
+            }
+        }
+        if !is_new && dest_cat == editing_cat {
+            let idx = profiles
+                .get(&editing_cat)
+                .and_then(|c| c.get("nodes"))
+                .and_then(Value::as_array)
+                .and_then(|a| {
+                    a.iter().position(|n| {
+                        n.get("id").and_then(Value::as_str) == Some(editing_id.as_str())
+                    })
+                });
+            if let Some(idx) = idx {
+                let cat = profiles.get(&editing_cat).cloned().unwrap_or(Value::Null);
+                let mut adv = st::adv();
+                if routing_ui::sync_route_node_name(&mut adv, &cat, idx, &node_entry) {
+                    st::set_adv(&adv);
+                    let paths = run_paths();
+                    let b64 = crate::utoa_js(&to_js_json(&adv));
+                    dom::write_file_b64(&paths.settings_file, &b64, |_| {});
                 }
             }
         }
@@ -2202,6 +2313,26 @@ pub(crate) mod web {
             "security": "",
             "rawUri": chain_uri,
         });
+        if let (Some(eid), Some(ecat)) = (&editing_id, &editing_cat) {
+            let idx = profiles_mut
+                .get(ecat)
+                .and_then(|c| c.get("nodes"))
+                .and_then(Value::as_array)
+                .and_then(|a| {
+                    a.iter()
+                        .position(|n| n.get("id").and_then(Value::as_str) == Some(eid.as_str()))
+                });
+            if let Some(idx) = idx {
+                let cat = profiles_mut.get(ecat).cloned().unwrap_or(Value::Null);
+                let mut adv = st::adv();
+                if routing_ui::sync_route_node_name(&mut adv, &cat, idx, &chain_entry) {
+                    st::set_adv(&adv);
+                    let paths = run_paths();
+                    let b64 = crate::utoa_js(&to_js_json(&adv));
+                    dom::write_file_b64(&paths.settings_file, &b64, |_| {});
+                }
+            }
+        }
         let mut applied = false;
         if let (Some(eid), Some(ecat)) = (&editing_id, &editing_cat) {
             if let Some(nodes) = profiles_mut

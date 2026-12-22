@@ -12,8 +12,63 @@ pub const CHAIN: &str = "XRAY_EXCLUDE_APP";
 pub const TUN_CHAIN: &str = "XRAY_EXCLUDE_TUN";
 pub const SELF_PKG: &str = "com.huskydg.magicv2ray";
 const USER_DIR: &str = "/data/user";
+const USER_DE_DIR: &str = "/data/user_de";
+const PKG_LIST: &str = "/data/system/packages.list";
 #[cfg(any(target_os = "linux", target_os = "android"))]
 const MAX_USERS: usize = 32;
+
+/// `sscanf(line, "%255s %lu", name, &base) == 2` prefix of one packages.list line.
+fn parse_pkg_list_line(line: &str) -> Option<(String, u64)> {
+    let b = line.as_bytes();
+    let mut i = 0;
+    while i < b.len() && b[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    let start = i;
+    if start >= b.len() {
+        return None;
+    }
+    let max = (start + 255).min(b.len());
+    let mut j = start;
+    while j < max && !b[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    let name = String::from_utf8_lossy(&b[start..j]).into_owned();
+    let mut k = j;
+    while k < b.len() && b[k].is_ascii_whitespace() {
+        k += 1;
+    }
+    let rest = &line[k..];
+    let rb = rest.as_bytes();
+    let mut p = 0usize;
+    let mut neg = false;
+    if p < rb.len() && (rb[p] == b'+' || rb[p] == b'-') {
+        neg = rb[p] == b'-';
+        p += 1;
+    }
+    let ds = p;
+    let mut acc: u128 = 0;
+    let mut overflow = false;
+    while p < rb.len() && rb[p].is_ascii_digit() {
+        acc = acc * 10 + u128::from(rb[p] - b'0');
+        if acc > u128::from(u64::MAX) {
+            overflow = true;
+            acc = u128::from(u64::MAX);
+        }
+        p += 1;
+    }
+    if p == ds {
+        return None;
+    }
+    let v = if overflow {
+        u64::MAX
+    } else if neg {
+        0u64.wrapping_sub(acc as u64)
+    } else {
+        acc as u64
+    };
+    Some((name, v))
+}
 
 /// `valid_pkg`: non-empty, no leading dot, no `..`, `[A-Za-z0-9_.]` only.
 pub fn valid_pkg(s: &str) -> bool {
@@ -217,6 +272,10 @@ impl Daemon {
         }
     }
 
+    fn inst_de_dir(pkg: &str, user: i32) -> String {
+        format!("{USER_DE_DIR}/{user}/{pkg}")
+    }
+
     fn inst_key(pkg: &str, user: i32) -> String {
         if user == 0 {
             pkg.to_string()
@@ -225,14 +284,48 @@ impl Daemon {
         }
     }
 
+    /// Fallback for Direct Boot / unmounted CE storage: read base appId from
+    /// `/data/system/packages.list`.
+    fn pkg_list_uid(&self, pkg: &str, user: i32) -> i64 {
+        let Some(b) = self.host.read_file(PKG_LIST, 4 << 20) else {
+            return -1;
+        };
+        let text = String::from_utf8_lossy(&b);
+        for line in text.split('\n') {
+            if let Some((name, base)) = parse_pkg_list_line(line) {
+                if name == pkg && (1000..100000).contains(&base) {
+                    return i64::from(user) * 100000 + base as i64;
+                }
+            }
+        }
+        -1
+    }
+
     /// `inst_uid`: dir owner uid >= 1000, polling up to `tries`.
     pub fn inst_uid(&self, pkg: &str, user: i32, tries: i32) -> Option<u32> {
-        let p = Self::inst_dir(pkg, user);
+        let p_ce = Self::inst_dir(pkg, user);
+        let p_de = Self::inst_de_dir(pkg, user);
         let mut n = 0;
         loop {
-            if let Some((_, uid)) = self.host.stat_uid(&p) {
+            // DE storage is mounted before first screen unlock (Direct Boot);
+            // CE follows after unlock.
+            if let Some((_, uid)) = self.host.stat_uid(&p_de) {
                 if uid >= 1000 {
                     return Some(uid);
+                }
+            }
+            if let Some((_, uid)) = self.host.stat_uid(&p_ce) {
+                if uid >= 1000 {
+                    return Some(uid);
+                }
+            }
+            if user == 0
+                || self.host.stat_uid(&p_de).is_some()
+                || self.host.stat_uid(&p_ce).is_some()
+            {
+                let u = self.pkg_list_uid(pkg, user);
+                if u >= 1000 {
+                    return Some(u as u32);
                 }
             }
             n += 1;
@@ -441,9 +534,12 @@ impl Daemon {
             let Some((pkg, user)) = parse_entry(&e) else {
                 continue;
             };
-            let p = Self::inst_dir(&pkg, user);
-            let is_dir = self.host.stat_uid(&p).map(|(d, _)| d).unwrap_or(false);
-            if is_dir {
+            let p_ce = Self::inst_dir(&pkg, user);
+            let p_de = Self::inst_de_dir(&pkg, user);
+            let present = self.host.stat_uid(&p_de).map(|(d, _)| d).unwrap_or(false)
+                || self.host.stat_uid(&p_ce).map(|(d, _)| d).unwrap_or(false)
+                || (user == 0 && self.pkg_list_uid(&pkg, 0) >= 1000);
+            if present {
                 self.inst_add(&pkg, user, 1, tx.as_deref_mut());
             } else {
                 self.inst_remove(&pkg, user, tx.as_deref_mut());
@@ -782,6 +878,97 @@ mod tests {
         assert!(!d.exclude_on());
         util::write_file(&d.paths.exclude_session_file(), b"com.a\n").unwrap();
         assert!(d.exclude_on());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn direct_boot_user_de_and_packages_list_fallback() {
+        use crate::service::runtime::seed_kernel;
+        use crate::xtables::{Family, IptSpec, IptTx, Target};
+        let root = std::env::temp_dir().join(format!("mv2r_ex_db_{}", std::process::id()));
+        let r = root.to_string_lossy().into_owned();
+        let _ = std::fs::remove_dir_all(&root);
+        let net = Arc::new(FakeNetlink::new());
+        let kernel = Arc::new(FakeKernel::new());
+        seed_kernel(&kernel);
+        let host = Arc::new(FakeHost::new());
+        let (d, _sink) = test_daemon_with(&r, net, kernel.clone(), host.clone());
+        host.with_state(|s| {
+            s.files.insert(
+                "/data/system/packages.list".into(),
+                b"# comment\ncom.a 10050 0 /data/user/0/com.a\ncom.low 999 0 x\ncom.high 100000 0 x\ncom.b 10051 10\nno_uid\ncom.x abc\ncom.pad\t10052\t0 extra\n".to_vec(),
+            );
+            s.stat_uids
+                .insert("/data/user_de/0/com.c".into(), (true, 10070));
+            s.stat_uids
+                .insert("/data/data/com.c".into(), (true, 10099));
+        });
+        // packages.list fallback for user 0 without any data dir.
+        assert_eq!(d.inst_uid("com.a", 0, 1), Some(10050));
+        assert_eq!(d.inst_uid("com.pad", 0, 1), Some(10052));
+        // base range / token checks from sscanf("%255s %lu").
+        assert_eq!(d.inst_uid("com.low", 0, 1), None);
+        assert_eq!(d.inst_uid("com.high", 0, 1), None);
+        assert_eq!(d.inst_uid("no_uid", 0, 1), None);
+        assert_eq!(d.inst_uid("com.x", 0, 1), None);
+        // Secondary users only fall back when user_de or CE dir exists.
+        assert_eq!(d.inst_uid("com.b", 10, 1), None);
+        // DE storage is checked before CE storage.
+        assert_eq!(d.inst_uid("com.c", 0, 1), Some(10070));
+        // user_de dir present (uid 0) => packages.list fallback with user offset.
+        host.with_state(|s| {
+            s.stat_uids
+                .insert("/data/user_de/10/com.b".into(), (true, 0));
+        });
+        assert_eq!(d.inst_uid("com.b", 10, 1), Some(1010051));
+        // CE dir still resolves as before.
+        host.with_state(|s| {
+            s.stat_uids
+                .insert("/data/user/10/com.ce".into(), (true, 1010060));
+        });
+        assert_eq!(d.inst_uid("com.ce", 10, 1), Some(1010060));
+
+        // reconcile(): user 0 packages.list entry counts as present; secondary
+        // user needs a user_de/ce directory.
+        util::write_file(
+            &d.paths.settings_file(),
+            crate::service::iface::tests::base64(br#"{"excludeApps":true}"#).as_bytes(),
+        )
+        .unwrap();
+        util::write_file(&d.paths.exclude_list_file(), b"com.a\ncom.b@10\n").unwrap();
+        d.sync_exclude_apps();
+        let mapdir = d.paths.exclude_map_dir();
+        host.with_state(|s| {
+            assert_eq!(
+                s.files
+                    .get(&format!("{mapdir}/com.a"))
+                    .map(|b| String::from_utf8_lossy(b).into_owned()),
+                Some("10050\n".to_string())
+            );
+            assert_eq!(
+                s.files
+                    .get(&format!("{mapdir}/com.b@10"))
+                    .map(|b| String::from_utf8_lossy(b).into_owned()),
+                Some("1010051\n".to_string())
+            );
+        });
+        let tx = IptTx::begin(kernel.as_ref(), Family::V4, "mangle").unwrap();
+        for uid in [10050u32, 1_010_051] {
+            assert_eq!(
+                tx.check(
+                    "XRAY_EXCLUDE_APP",
+                    &IptSpec {
+                        owner: true,
+                        uid_lo: uid,
+                        uid_hi: uid,
+                        target: Target::Accept,
+                        ..IptSpec::default()
+                    }
+                ),
+                0,
+                "uid {uid} rule missing"
+            );
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

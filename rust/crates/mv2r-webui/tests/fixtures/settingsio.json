@@ -38,7 +38,7 @@
   },
   {
    "key": "rootEngine",
-   "expected": "traffic"
+   "expected": "network"
   },
   {
    "key": "bpfToken",
@@ -98,6 +98,18 @@
   },
   {
    "key": "fragment_interval",
+   "expected": "traffic"
+  },
+  {
+   "key": "fragment_maxsplit",
+   "expected": "traffic"
+  },
+  {
+   "key": "auto_spoof_sni",
+   "expected": "traffic"
+  },
+  {
+   "key": "tcpFastOpen",
    "expected": "traffic"
   },
   {
@@ -179,6 +191,10 @@
   {
    "key": "proMode",
    "expected": "traffic"
+  },
+  {
+   "key": "dnsPreset",
+   "expected": "dns"
   },
   {
    "key": "foreignDns",

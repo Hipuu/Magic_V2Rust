@@ -7,12 +7,16 @@ use mv2r_core::node_config::{
     get_full_node_details, normalize_final_mask, parse_xray_wg_genkey,
     serialize_node_details_to_uri, warp_reserved_from_client_id,
 };
-use mv2r_core::profiles::{migrate_node_ids, parse_and_append_nodes, unique_node_id};
+use mv2r_core::profiles::{
+    ensure_subscription_ids_with, keep_node_order, migrate_node_ids, parse_and_append_nodes,
+    unique_node_id,
+};
 use mv2r_core::routing_ui::{
-    active_is_group, all_policy_groups, collect_policy_groups_resolved, collect_route_node_uris,
-    enabled_group_rule_ids, find_node_by_remark_value, find_policy_group,
-    migrate_legacy_policy_groups, node_remark, node_remark_value, policy_group_nodes,
-    resolve_xray_config,
+    active_is_group, all_policy_groups, bound_route_node, collect_policy_groups_resolved,
+    enabled_group_rule_ids, find_policy_group, migrate_legacy_policy_groups, node_remark,
+    node_remark_value, policy_group_nodes, resolve_route_node, resolve_route_targets,
+    resolve_xray_config, route_node_labels, rule_outbound_fields, rule_outbound_type,
+    sync_route_node_name, sync_route_nodes, unique_route_node,
 };
 use mv2r_core::settings::default_adv_settings;
 use mv2r_core::settings_migrate::{
@@ -178,15 +182,145 @@ fn routing_and_policy_groups_match_oracle() {
     let oracle = load_oracle();
     let f = &oracle["fixtures"];
 
-    for case in f["_collectRouteNodeUris"].as_array().unwrap() {
+    for case in f["_ruleOutboundFields"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap_or("");
+        let actual = rule_outbound_fields(&case["rule"]);
+        assert!(
+            json_eq(&actual, &case["expected"]),
+            "_ruleOutboundFields/{id}: expected {}, got {}",
+            case["expected"],
+            actual
+        );
+    }
+    for case in f["_ruleOutboundType"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap_or("");
+        let actual = rule_outbound_type(&case["rule"]);
+        assert_eq!(
+            actual,
+            case["expected"].as_str().unwrap_or(""),
+            "_ruleOutboundType/{id}"
+        );
+    }
+    for case in f["_routeNodeLabels"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap_or("");
+        let profiles = &case["profiles"];
+        let category = case["category"].as_str().unwrap_or("");
+        let labels = route_node_labels(profiles, category);
+        let count = profiles
+            .get(category)
+            .and_then(|c| c.get("nodes"))
+            .and_then(Value::as_array)
+            .map(|a| a.len())
+            .unwrap_or(0);
+        let mut actual: Vec<Value> = vec![Value::Null; count];
+        for (idx, label) in labels {
+            if idx < count {
+                actual[idx] = label;
+            }
+        }
+        assert!(
+            json_eq(&Value::Array(actual.clone()), &case["expected"]),
+            "_routeNodeLabels/{id}: expected {}, got {}",
+            case["expected"],
+            Value::Array(actual)
+        );
+    }
+    for case in f["_uniqueRouteNode"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap_or("");
+        let nodes = case["nodes"].as_array().cloned().unwrap_or_default();
+        let actual = unique_route_node(&nodes, &case["name"]).unwrap_or(Value::Null);
+        assert!(
+            json_eq(&actual, &case["expected"]),
+            "_uniqueRouteNode/{id}: expected {}, got {}",
+            case["expected"],
+            actual
+        );
+    }
+    for case in f["_boundRouteNode"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap_or("");
+        let nodes = case["nodes"].as_array().cloned().unwrap_or_default();
+        let actual = bound_route_node(&nodes, &case["rule"]).unwrap_or(Value::Null);
+        assert!(
+            json_eq(&actual, &case["expected"]),
+            "_boundRouteNode/{id}: expected {}, got {}",
+            case["expected"],
+            actual
+        );
+    }
+    for case in f["_resolveRouteNode"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap_or("");
+        let actual = match resolve_route_node(&case["profiles"], &case["rule"]) {
+            Some((category, node)) => obj(vec![("category", sv(category)), ("node", node)]),
+            None => Value::Null,
+        };
+        assert!(
+            json_eq(&actual, &case["expected"]),
+            "_resolveRouteNode/{id}: expected {}, got {}",
+            case["expected"],
+            actual
+        );
+    }
+    for case in f["_resolveRouteTargets"].as_array().unwrap() {
         let id = case["id"].as_str().unwrap_or("");
         let settings = match case.get("rules") {
-            Some(rules) => json!({ "routingRules": rules }),
-            None => json!({}),
+            Some(rules) if !rules.is_null() => json!({ "routingRules": rules }),
+            _ => json!({}),
         };
-        let actual = collect_route_node_uris(&settings, &case["profiles"]);
-        let expected = case["expectedText"].as_str().unwrap_or("");
-        assert_eq!(to_js_json(&actual), expected, "_collectRouteNodeUris/{id}");
+        let targets = resolve_route_targets(&settings, &case["profiles"]);
+        let actual = obj(vec![
+            ("routingRules", Value::Array(targets.routing_rules)),
+            ("routeNodeUris", targets.route_node_uris),
+        ]);
+        assert!(
+            json_eq(&actual, &case["expected"]),
+            "_resolveRouteTargets/{id}: expected {}, got {}",
+            case["expected"],
+            actual
+        );
+    }
+    for case in f["_syncRouteNodes"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap_or("");
+        let mut settings = match case.get("rules") {
+            Some(rules) if !rules.is_null() => json!({ "routingRules": rules }),
+            _ => json!({}),
+        };
+        let cat = &case["cat"];
+        let previous = case["previous"].as_array().cloned().unwrap_or_default();
+        let res = sync_route_nodes(&mut settings, cat, &Value::Array(previous));
+        let exp = &case["expected"];
+        assert_eq!(
+            res.changed, exp["result"]["changed"],
+            "_syncRouteNodes/{id}: changed"
+        );
+        assert_eq!(
+            res.missing, exp["result"]["missing"],
+            "_syncRouteNodes/{id}: missing"
+        );
+        let actual_rules = settings.get("routingRules").cloned().unwrap_or(Value::Null);
+        assert!(
+            json_eq(&actual_rules, &exp["routingRules"]),
+            "_syncRouteNodes/{id}: rules expected {}, got {}",
+            exp["routingRules"],
+            actual_rules
+        );
+    }
+    for case in f["_syncRouteNodeName"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap_or("");
+        let mut settings = json!({ "routingRules": case["rules"] });
+        let idx = case["index"].as_u64().unwrap_or(0) as usize;
+        let wrote = sync_route_node_name(&mut settings, &case["cat"], idx, &case["node"]);
+        let exp = &case["expected"];
+        assert_eq!(
+            wrote,
+            exp["wrote"].as_bool().unwrap_or(false),
+            "_syncRouteNodeName/{id}: wrote"
+        );
+        assert!(
+            json_eq(&settings["routingRules"], &exp["routingRules"]),
+            "_syncRouteNodeName/{id}: rules expected {}, got {}",
+            exp["routingRules"],
+            settings["routingRules"]
+        );
     }
     for case in f["_nodeRemark"].as_array().unwrap() {
         let id = case["id"].as_str().unwrap_or("");
@@ -194,17 +328,6 @@ fn routing_and_policy_groups_match_oracle() {
         assert!(
             json_eq(&actual, &case["expected"]),
             "_nodeRemark/{id}: expected {}, got {}",
-            case["expected"],
-            actual
-        );
-    }
-    for case in f["_findNodeByRemark"].as_array().unwrap() {
-        let id = case["id"].as_str().unwrap_or("");
-        let actual =
-            find_node_by_remark_value(&case["profiles"], &case["remark"]).unwrap_or(Value::Null);
-        assert!(
-            json_eq(&actual, &case["expected"]),
-            "_findNodeByRemark/{id}: expected {}, got {}",
             case["expected"],
             actual
         );
@@ -636,6 +759,55 @@ fn profile_list_helpers_match_oracle() {
             actual,
             case["expected"].as_str().unwrap_or(""),
             "_uniqueNodeId/{id}"
+        );
+    }
+    for case in f["_ensureSubscriptionIds"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap_or("");
+        let mut profiles = case["profiles"].clone();
+        let words: Vec<[u32; 4]> = case["randWords"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|w| {
+                        let arr = w.as_array().cloned().unwrap_or_default();
+                        let mut out = [0u32; 4];
+                        for (i, slot) in out.iter_mut().enumerate() {
+                            *slot = arr.get(i).and_then(Value::as_u64).unwrap_or(0) as u32;
+                        }
+                        out
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut idx = 0usize;
+        let changed = ensure_subscription_ids_with(&mut profiles, || {
+            let w = words.get(idx).copied().unwrap_or([1, 2, 3, 4]);
+            idx += 1;
+            w
+        });
+        let exp = &case["expected"];
+        assert_eq!(
+            changed,
+            exp["changed"].as_bool().unwrap_or(false),
+            "_ensureSubscriptionIds/{id}: changed"
+        );
+        assert!(
+            json_eq(&profiles, &exp["profiles"]),
+            "_ensureSubscriptionIds/{id}: profiles expected {}, got {}",
+            exp["profiles"],
+            profiles
+        );
+    }
+    for case in f["_keepNodeOrder"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap_or("");
+        let previous = case["previous"].as_array().cloned().unwrap_or_default();
+        let nodes = case["nodes"].as_array().cloned().unwrap_or_default();
+        let actual = Value::Array(keep_node_order(&previous, &nodes));
+        assert!(
+            json_eq(&actual, &case["expected"]),
+            "_keepNodeOrder/{id}: expected {}, got {}",
+            case["expected"],
+            actual
         );
     }
     for case in f["_migrateNodeIds"].as_array().unwrap() {

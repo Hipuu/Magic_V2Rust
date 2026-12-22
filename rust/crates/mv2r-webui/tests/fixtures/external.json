@@ -1904,6 +1904,11 @@
     "mux": true,
     "bypassIfaces": "old",
     "excludeApps": false,
+    "dnsPreset": "chinese",
+    "directDns": "old-direct",
+    "directDnsDomains": "old-dom",
+    "foreignDns": "old-foreign",
+    "dnsOutboundDomain": "old-out",
     "routingRules": [
      {
       "r": "base1"
@@ -1958,13 +1963,18 @@
      ]
     }
    },
-   "expectedJson": "{\"mux\":false,\"bypassIfaces\":\"old\",\"excludeApps\":false,\"routingRules\":[{\"r\":\"new\"},{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"IPIfNonMatch\",\"keep\":\"yes\",\"sniffing\":true,\"bypassVpnService\":true,\"enableIPv6\":false,\"extOutbounds\":{\"o1\":\"vless://x\"}}"
+   "expectedJson": "{\"mux\":false,\"bypassIfaces\":\"old\",\"excludeApps\":false,\"dnsPreset\":\"chinese\",\"directDns\":\"old-direct\",\"directDnsDomains\":\"old-dom\",\"foreignDns\":\"old-foreign\",\"dnsOutboundDomain\":\"old-out\",\"routingRules\":[{\"r\":\"new\"},{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"IPIfNonMatch\",\"keep\":\"yes\",\"sniffing\":true,\"bypassVpnService\":true,\"enableIPv6\":false,\"extOutbounds\":{\"o1\":\"vless://x\"}}"
   },
   {
    "adv": {
     "mux": true,
     "bypassIfaces": "old",
     "excludeApps": false,
+    "dnsPreset": "chinese",
+    "directDns": "old-direct",
+    "directDnsDomains": "old-dom",
+    "foreignDns": "old-foreign",
+    "dnsOutboundDomain": "old-out",
     "routingRules": [
      {
       "r": "base1"
@@ -1986,13 +1996,18 @@
      ]
     }
    },
-   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":true,\"routingRules\":[{\"r\":\"only\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
+   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":true,\"dnsPreset\":\"chinese\",\"directDns\":\"old-direct\",\"directDnsDomains\":\"old-dom\",\"foreignDns\":\"old-foreign\",\"dnsOutboundDomain\":\"old-out\",\"routingRules\":[{\"r\":\"only\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
   },
   {
    "adv": {
     "mux": true,
     "bypassIfaces": "old",
     "excludeApps": false,
+    "dnsPreset": "chinese",
+    "directDns": "old-direct",
+    "directDnsDomains": "old-dom",
+    "foreignDns": "old-foreign",
+    "dnsOutboundDomain": "old-out",
     "routingRules": [
      {
       "r": "base1"
@@ -2018,13 +2033,18 @@
      "outbounds": []
     }
    },
-   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":true,\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\",\"a\":1,\"b\":2}"
+   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":true,\"dnsPreset\":\"chinese\",\"directDns\":\"old-direct\",\"directDnsDomains\":\"old-dom\",\"foreignDns\":\"old-foreign\",\"dnsOutboundDomain\":\"old-out\",\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\",\"a\":1,\"b\":2}"
   },
   {
    "adv": {
     "mux": true,
     "bypassIfaces": "old",
     "excludeApps": false,
+    "dnsPreset": "chinese",
+    "directDns": "old-direct",
+    "directDnsDomains": "old-dom",
+    "foreignDns": "old-foreign",
+    "dnsOutboundDomain": "old-out",
     "routingRules": [
      {
       "r": "base1"
@@ -2045,13 +2065,103 @@
      "mode": "prepend"
     }
    },
-   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":true,\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
+   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":true,\"dnsPreset\":\"chinese\",\"directDns\":\"old-direct\",\"directDnsDomains\":\"old-dom\",\"foreignDns\":\"old-foreign\",\"dnsOutboundDomain\":\"old-out\",\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
   },
   {
    "adv": {
     "mux": true,
     "bypassIfaces": "old",
     "excludeApps": false,
+    "dnsPreset": "chinese",
+    "directDns": "old-direct",
+    "directDnsDomains": "old-dom",
+    "foreignDns": "old-foreign",
+    "dnsOutboundDomain": "old-out",
+    "routingRules": [
+     {
+      "r": "base1"
+     },
+     {
+      "r": "base2"
+     }
+    ],
+    "domainStrategy": "AsIs",
+    "keep": "yes"
+   },
+   "ov": {
+    "traffic": {
+     "directDns": "1.1.1.1"
+    }
+   },
+   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":false,\"dnsPreset\":\"custom\",\"directDns\":\"1.1.1.1\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"dnsOutboundDomain\":\"localdns\",\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
+  },
+  {
+   "adv": {
+    "mux": true,
+    "bypassIfaces": "old",
+    "excludeApps": false,
+    "dnsPreset": "chinese",
+    "directDns": "old-direct",
+    "directDnsDomains": "old-dom",
+    "foreignDns": "old-foreign",
+    "dnsOutboundDomain": "old-out",
+    "routingRules": [
+     {
+      "r": "base1"
+     },
+     {
+      "r": "base2"
+     }
+    ],
+    "domainStrategy": "AsIs",
+    "keep": "yes"
+   },
+   "ov": {
+    "traffic": {
+     "foreignDns": "8.8.8.8",
+     "mux": true
+    }
+   },
+   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":false,\"dnsPreset\":\"custom\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"foreignDns\":\"8.8.8.8\",\"dnsOutboundDomain\":\"localdns\",\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
+  },
+  {
+   "adv": {
+    "mux": true,
+    "bypassIfaces": "old",
+    "excludeApps": false,
+    "dnsPreset": "chinese",
+    "directDns": "old-direct",
+    "directDnsDomains": "old-dom",
+    "foreignDns": "old-foreign",
+    "dnsOutboundDomain": "old-out",
+    "routingRules": [
+     {
+      "r": "base1"
+     },
+     {
+      "r": "base2"
+     }
+    ],
+    "domainStrategy": "AsIs",
+    "keep": "yes"
+   },
+   "ov": {
+    "traffic": {
+     "dnsOutboundDomain": "localdns"
+    }
+   },
+   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":false,\"dnsPreset\":\"custom\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"dnsOutboundDomain\":\"localdns\",\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
+  },
+  {
+   "adv": {
+    "mux": true,
+    "bypassIfaces": "old",
+    "excludeApps": false,
+    "dnsPreset": "chinese",
+    "directDns": "old-direct",
+    "directDnsDomains": "old-dom",
+    "foreignDns": "old-foreign",
+    "dnsOutboundDomain": "old-out",
     "routingRules": [
      {
       "r": "base1"
@@ -2064,7 +2174,7 @@
     "keep": "yes"
    },
    "ov": {},
-   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":false,\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
+   "expectedJson": "{\"mux\":true,\"bypassIfaces\":\"old\",\"excludeApps\":false,\"dnsPreset\":\"chinese\",\"directDns\":\"old-direct\",\"directDnsDomains\":\"old-dom\",\"foreignDns\":\"old-foreign\",\"dnsOutboundDomain\":\"old-out\",\"routingRules\":[{\"r\":\"base1\"},{\"r\":\"base2\"}],\"domainStrategy\":\"AsIs\",\"keep\":\"yes\"}"
   }
  ],
  "mergeHostsCases": [

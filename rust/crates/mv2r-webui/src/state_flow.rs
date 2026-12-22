@@ -29,6 +29,8 @@ use mv2r_core::routing_ui;
 use mv2r_core::settings::DIRECT_NODE_URI;
 use mv2r_core::settings_migrate;
 #[cfg(target_arch = "wasm32")]
+use mv2r_core::util::js_ordered_keys;
+#[cfg(target_arch = "wasm32")]
 use mv2r_core::util::to_js_json;
 use mv2r_core::util::{
     is_js_whitespace, js_to_string, js_trim, number_value, parse_int_str, parse_int_str_radix,
@@ -80,6 +82,51 @@ pub fn url_hostname(url: &str) -> Option<String> {
         Some(url::Host::Ipv6(ip)) => format!("[{ip}]"),
         None => String::new(),
     })
+}
+
+/// `new URL(raw).href`: normalized absolute URL used to compare subscription
+/// links; `None` when the URL parser rejects the input.
+pub fn normalized_url_href(raw: &str) -> Option<String> {
+    url::Url::parse(raw).ok().map(|u| u.as_str().to_string())
+}
+
+/// Whether `name in profiles` is true for a plain JSON-parsed object: own
+/// keys plus the inherited `Object.prototype` members.
+pub fn js_in_profiles(profiles: &Value, name: &str) -> bool {
+    if profiles
+        .as_object()
+        .map(|m| m.contains_key(name))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    matches!(
+        name,
+        "constructor"
+            | "__defineGetter__"
+            | "__defineSetter__"
+            | "hasOwnProperty"
+            | "__lookupGetter__"
+            | "__lookupSetter__"
+            | "isPrototypeOf"
+            | "propertyIsEnumerable"
+            | "toString"
+            | "valueOf"
+            | "__proto__"
+            | "toLocaleString"
+    )
+}
+
+/// `_freeSubscriptionName(host)`: a suggested display name not used by any
+/// profile or in-flight fetch, appending `" (2)"`, `" (3)"`, ...
+pub fn free_subscription_name(host: &str, profiles: &Value, fetching_names: &[String]) -> String {
+    let mut name = host.to_string();
+    let mut i = 2usize;
+    while js_in_profiles(profiles, &name) || fetching_names.iter().any(|n| n == &name) {
+        name = format!("{host} ({i})");
+        i += 1;
+    }
+    name
 }
 
 fn decode_compact_uris(text: &str) -> Option<Vec<String>> {
@@ -687,12 +734,20 @@ pub fn apply_advanced_settings_form(
         "fakeDnsLocal".into(),
         Value::Bool(form_checked(form, "set-fakedns-local")),
     );
+    map.insert(
+        "dnsPreset".into(),
+        Value::String(form_value(form, "set-dns-preset")),
+    );
     map.shift_remove("vpnDns");
     map.insert("mux".into(), Value::Bool(form_checked(form, "set-mux")));
     let mux_conn = parse_int_str(&form_value(form, "set-mux-connections"))
         .filter(|n| !n.is_nan() && *n != 0.0)
         .unwrap_or(8.0);
     map.insert("mux_connections".into(), number_value(mux_conn));
+    map.insert(
+        "auto_spoof_sni".into(),
+        Value::Bool(form_checked(form, "set-auto-spoof")),
+    );
     map.insert(
         "fragment".into(),
         Value::Bool(form_checked(form, "set-fragment")),
@@ -718,6 +773,15 @@ pub fn apply_advanced_settings_form(
         } else {
             fi
         }),
+    );
+    let fm = form_value(form, "set-fragment-maxsplit");
+    map.insert(
+        "fragment_maxsplit".into(),
+        Value::String(js_trim(&fm).to_string()),
+    );
+    map.insert(
+        "tcpFastOpen".into(),
+        Value::Bool(form_checked(form, "set-tcpfastopen")),
     );
     let mtu = parse_int_str_radix(&form_value(form, "set-mtu"), 10);
     let mtu_val = match mtu {
@@ -1440,6 +1504,12 @@ pub fn update_dns_summary_js() {
     web::update_dns_summary();
 }
 
+#[wasm_bindgen(js_name = syncDnsPreset)]
+pub fn sync_dns_preset_js() {
+    #[cfg(target_arch = "wasm32")]
+    web::sync_dns_preset();
+}
+
 #[wasm_bindgen(js_name = syncDnsEngineOptions)]
 pub fn sync_dns_engine_options_js() {
     #[cfg(target_arch = "wasm32")]
@@ -1513,12 +1583,13 @@ pub(crate) mod web {
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::JsCast;
 
-    // Ordered like the JS `Set` kept by `_subFetching`.
-    static SUB_FETCHING: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+    // `_subFetching`: category -> URL, including imports that haven't created
+    // a profile yet (insertion ordered like the JS Map).
+    static SUB_FETCHING: OnceLock<Mutex<Vec<(String, String)>>> = OnceLock::new();
     static STATUS_PENDING_SEQ: AtomicU64 = AtomicU64::new(0);
     static IMPORT_CARD_OPEN: AtomicBool = AtomicBool::new(false);
 
-    fn sub_fetching() -> &'static Mutex<Vec<String>> {
+    fn sub_fetching() -> &'static Mutex<Vec<(String, String)>> {
         SUB_FETCHING.get_or_init(|| Mutex::new(Vec::new()))
     }
 
@@ -1526,7 +1597,31 @@ pub(crate) mod web {
         sub_fetching()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .iter()
+            .map(|(c, _)| c.clone())
+            .collect()
+    }
+
+    fn sub_fetching_urls() -> Vec<String> {
+        sub_fetching()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(_, u)| u.clone())
+            .collect()
+    }
+
+    fn sub_fetching_names() -> Vec<String> {
+        sub_fetching_list()
+    }
+
+    fn same_link(other: Option<&str>, href: &str) -> bool {
+        match other {
+            Some(o) if !o.is_empty() => {
+                crate::state_flow::normalized_url_href(o).as_deref() == Some(href)
+            }
+            _ => false,
+        }
     }
 
     fn t(key: &str) -> String {
@@ -1686,7 +1781,10 @@ pub(crate) mod web {
     }
 
     pub fn save_profiles() {
-        let profiles = st::profiles();
+        let mut profiles = st::profiles();
+        if core_profiles::ensure_subscription_ids(&mut profiles) {
+            st::set_profiles(&profiles);
+        }
         let b64 = crate::utoa_js(&to_js_json(&profiles));
         let paths = run_paths();
         shell::write_file_b64_global(&paths.profiles_file, &b64, JsValue::UNDEFINED);
@@ -2059,10 +2157,15 @@ pub(crate) mod web {
     }
 
     fn custom_config_template() -> String {
-        dom::lexical_string(
+        let from_js = dom::lexical_string(
             "typeof customConfigTemplate === 'function' ? customConfigTemplate() : ''",
         )
-        .unwrap_or_default()
+        .unwrap_or_default();
+        if !from_js.is_empty() {
+            return from_js;
+        }
+        let (addr, port) = st::socks_endpoint();
+        crate::main_logic::custom_config_template_default(&addr, &port)
     }
 
     pub async fn load_custom_config_template_impl() {
@@ -2649,30 +2752,127 @@ pub(crate) mod web {
         }
     }
 
+    pub(crate) fn write_settings_b64(b64: &str) {
+        let paths = run_paths();
+        shell::write_file_b64_global(&paths.settings_file, b64, JsValue::UNDEFINED);
+    }
+
+    pub(crate) fn free_subscription_name_pub(host: &str) -> String {
+        let profiles = st::profiles();
+        let fetching = sub_fetching_names();
+        free_subscription_name(host, &profiles, &fetching)
+    }
+
     pub(crate) fn end_sub_fetch(category: &str, render: bool) {
         sub_fetching()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .retain(|c| c != category);
+            .retain(|(c, _)| c != category);
         if render {
             crate::dashboard::web::render_profiles_impl();
         }
     }
 
-    pub async fn fetch_subscription_impl(category: String, url: String, is_reload: bool) {
-        {
-            let mut set = sub_fetching().lock().unwrap_or_else(|e| e.into_inner());
-            if set.iter().any(|c| c == &category) {
-                return;
+    /// `_importSubscriptionUrl(url)`: validates the link, dedupes against
+    /// in-flight fetches and existing subscriptions (refreshing after a
+    /// confirm), otherwise starts a fetch under a free display name.
+    pub fn import_subscription_url_impl(url: &str) -> bool {
+        let Some(link) = url::Url::parse(url).ok() else {
+            toast(&t("toast_invalid_sub"), "error");
+            return false;
+        };
+        let href = link.as_str().to_string();
+        for pending in sub_fetching_urls() {
+            if same_link(Some(&pending), &href) {
+                return true;
             }
-            set.push(category.clone());
+        }
+        let profiles = st::profiles();
+        let existing = profiles.as_object().and_then(|m| {
+            js_ordered_keys(m).into_iter().find_map(|c| {
+                let u = profiles
+                    .get(c.as_str())
+                    .and_then(|cat| cat.get("url"))
+                    .filter(|v| truthy(Some(v)))
+                    .map(js_to_string)
+                    .unwrap_or_default();
+                if !u.is_empty() && same_link(Some(&u), &href) {
+                    Some(c.clone())
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some(existing) = existing {
+            let msg = crate::i18n::tr("confirm_refresh_sub", &[("name", &existing)]);
+            let opts = js_sys::Object::new();
+            dom::set_prop(&opts, "okText", JsValue::from_str(&t("menu_reload")));
+            js_async::spawn(async move {
+                let p = shell::show_confirm(JsValue::from_str(&msg), opts.into());
+                let ok = js_async::JsFuture::new(p)
+                    .await
+                    .map(|v| v.is_truthy())
+                    .unwrap_or(false);
+                if ok {
+                    let current = st::profiles();
+                    let cur_url = current
+                        .get(&existing)
+                        .and_then(|c| c.get("url"))
+                        .filter(|v| truthy(Some(v)))
+                        .map(js_to_string);
+                    if same_link(cur_url.as_deref(), &href) {
+                        reload_category(&existing);
+                    }
+                }
+            });
+        } else {
+            let host = crate::state_flow::url_hostname(link.as_str()).unwrap_or_default();
+            let name = free_subscription_name_pub(&host);
+            start_fetch_subscription(name, url.to_string(), false);
+        }
+        true
+    }
+
+    fn begin_sub_fetch(category: &str, url: &str) -> Option<(Option<Value>, Option<Value>)> {
+        let profiles = st::profiles();
+        let original = profiles.get(category).cloned().filter(|v| truthy(Some(v)));
+        let original_url = original.as_ref().and_then(|c| c.get("url")).cloned();
+        {
+            let mut list = sub_fetching().lock().unwrap_or_else(|e| e.into_inner());
+            if list.iter().any(|(c, _)| c == category) {
+                return None;
+            }
+            list.push((category.to_string(), url.to_string()));
         }
         crate::dashboard::web::render_profiles_impl();
+        Some((original, original_url))
+    }
 
+    pub(crate) fn start_fetch_subscription(category: String, url: String, is_reload: bool) {
+        let Some((original, original_url)) = begin_sub_fetch(&category, &url) else {
+            return;
+        };
+        js_async::spawn(async move {
+            fetch_subscription_tail(category, url, is_reload, original, original_url).await;
+        });
+    }
+
+    pub async fn fetch_subscription_impl(category: String, url: String, is_reload: bool) {
+        let Some((original, original_url)) = begin_sub_fetch(&category, &url) else {
+            return;
+        };
+        fetch_subscription_tail(category, url, is_reload, original, original_url).await;
+    }
+
+    async fn fetch_subscription_tail(
+        category: String,
+        url: String,
+        is_reload: bool,
+        original: Option<Value>,
+        original_url: Option<Value>,
+    ) {
         let socks = socks_if_running().await;
-        let profiles = st::profiles();
-        let cat_val = profiles.get(&category).cloned();
-        let allow_insecure = cat_val
+        let allow_insecure = original
             .as_ref()
             .and_then(|c| c.get("insecure"))
             .map(|v| v == &Value::Bool(true))
@@ -2680,7 +2880,7 @@ pub(crate) mod web {
         if allow_insecure {
             toast(&t("toast_sub_insecure_warn"), "info");
         }
-        let ua = cat_val
+        let ua = original
             .as_ref()
             .and_then(|c| c.get("useragent"))
             .filter(|v| truthy(Some(v)))
@@ -2752,6 +2952,26 @@ pub(crate) mod web {
         }
 
         end_sub_fetch(&category, false);
+        let mut category = category;
+        if original.is_some() {
+            // The user can rename, replace or delete a category while the request is in flight.
+            let current = st::profiles();
+            let cur = current.get(&category).filter(|v| truthy(Some(v))).cloned();
+            let cur_url = cur.as_ref().and_then(|c| c.get("url")).cloned();
+            if cur.is_none() || cur_url != original_url {
+                crate::dashboard::web::render_profiles_impl();
+                return;
+            }
+        } else {
+            let current = st::profiles();
+            if current
+                .get(&category)
+                .map(|v| truthy(Some(v)))
+                .unwrap_or(false)
+            {
+                category = free_subscription_name_pub(&category);
+            }
+        }
         {
             let mut expanded = st::expanded();
             st::expanded_set(&mut expanded, &category, true);
@@ -2795,10 +3015,7 @@ pub(crate) mod web {
             toast(&t("toast_no_sub_url"), "info");
             return;
         };
-        let cat_s = category.to_string();
-        js_async::spawn(async move {
-            fetch_subscription_impl(cat_s, url, true).await;
-        });
+        start_fetch_subscription(category.to_string(), url, true);
     }
 
     pub fn parse_and_append_nodes_impl(
@@ -2815,6 +3032,15 @@ pub(crate) mod web {
             return false;
         }
         let mut profiles = st::profiles();
+        let previous: Option<Vec<Value>> = if is_reload && !silent {
+            profiles
+                .get(category)
+                .and_then(|c| c.get("nodes"))
+                .and_then(Value::as_array)
+                .cloned()
+        } else {
+            None
+        };
         let mut active = st::active_config();
         let res = core_profiles::parse_and_append_nodes(
             &mut profiles,
@@ -2861,9 +3087,32 @@ pub(crate) mod web {
             }
         }
         if !silent {
+            let mut route_changes = routing_ui::SyncRouteNodesResult::default();
+            let mut route_adv: Option<Value> = None;
+            if let Some(prev) = &previous {
+                if let Some(cat) = profiles.get(category) {
+                    let mut adv = st::adv();
+                    route_changes =
+                        routing_ui::sync_route_nodes(&mut adv, cat, &Value::Array(prev.clone()));
+                    if route_changes.changed {
+                        st::set_adv(&adv);
+                        route_adv = Some(adv);
+                    }
+                }
+            }
             save_profiles();
             crate::dashboard::web::render_profiles_impl();
             refresh_if_policy_groups_used();
+            if let Some(adv) = route_adv {
+                let b64 = crate::utoa_js(&to_js_json(&adv));
+                let paths = run_paths();
+                shell::write_file_b64_global(&paths.settings_file, &b64, JsValue::UNDEFINED);
+            }
+            if route_changes.missing {
+                toast(&t("toast_route_node_invalid"), "error");
+            } else if route_changes.changed {
+                toast(&t("toast_route_node_updated"), "info");
+            }
             auto_fetch_flags(category);
         }
         true
@@ -2876,86 +3125,49 @@ pub(crate) mod web {
         }
     }
 
-    fn plan_string(plan: &Value, key: &str) -> String {
-        plan.get(key)
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string()
-    }
-
-    fn plan_uris(plan: &Value) -> Vec<String> {
-        plan.get("uris")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
     pub fn process_import() {
         let Some(input_el) = dom::el("import-input") else {
             return;
         };
         let input = js_trim(&dom::get_value(&input_el)).to_string();
-        let plan = process_import_plan(&input);
-        let kind = plan_string(&plan, "kind");
-        match kind.as_str() {
-            "empty" => {
-                toast(&t("toast_empty_import"), "error");
+        if input.is_empty() {
+            toast(&t("toast_empty_import"), "error");
+            return;
+        }
+        if input.starts_with("http://") || input.starts_with("https://") {
+            if !import_subscription_url_impl(&input) {
                 return;
             }
-            "invalid_url" => {
-                toast(&t("toast_invalid_sub"), "error");
-                return;
-            }
-            "subscription" => {
-                let domain = plan_string(&plan, "domain");
-                let url = plan_string(&plan, "url");
-                js_async::spawn(async move {
-                    fetch_subscription_impl(domain, url, false).await;
-                });
-            }
-            _ => {
-                let uris = plan_uris(&plan);
-                parse_and_append_nodes_impl("Manual", &uris, None, false, false);
-            }
+        } else {
+            let uris = core_profiles::extract_uris_from_text(&input);
+            parse_and_append_nodes_impl("Manual", &uris, None, false, false);
         }
         dom::set_value(&input_el, "");
     }
 
     pub fn import_from_text_impl(raw: &str) -> usize {
-        let plan = import_text_plan(raw);
-        let kind = plan_string(&plan, "kind");
-        match kind.as_str() {
-            "empty" => {
-                toast(&t("toast_clipboard_empty"), "error");
-                0
-            }
-            "invalid_url" => {
-                toast(&t("toast_invalid_sub"), "error");
-                0
-            }
-            "subscription" => {
-                let domain = plan_string(&plan, "domain");
-                let url = plan_string(&plan, "url");
-                js_async::spawn(async move {
-                    fetch_subscription_impl(domain, url, false).await;
-                });
-                0
-            }
-            "no_configs" => {
-                toast(&t("toast_no_configs_extracted"), "error");
-                0
-            }
-            _ => {
-                let uris = plan_uris(&plan);
-                let count = uris.len();
-                parse_and_append_nodes_impl("Manual", &uris, None, false, false);
-                count
+        let text = js_trim(raw).to_string();
+        if text.is_empty() {
+            toast(&t("toast_clipboard_empty"), "error");
+            return 0;
+        }
+        if http_full_url_re().is_match(&text) {
+            import_subscription_url_impl(&text);
+            return 0;
+        }
+        let mut uris = core_profiles::extract_uris_from_text(&text);
+        if uris.is_empty() {
+            if let Some(more) = decode_compact_uris(&text) {
+                uris = more;
             }
         }
+        if uris.is_empty() {
+            toast(&t("toast_no_configs_extracted"), "error");
+            return 0;
+        }
+        let count = uris.len();
+        parse_and_append_nodes_impl("Manual", &uris, None, false, false);
+        count
     }
 
     pub async fn import_from_clipboard_impl() {
@@ -3085,7 +3297,7 @@ pub(crate) mod web {
 
     // ---- settings forms ---------------------------------------------------
 
-    const SETTINGS_CHECK_IDS: [&str; 17] = [
+    const SETTINGS_CHECK_IDS: [&str; 19] = [
         "set-exposesocks",
         "set-exposesocks-auth",
         "set-sniffing",
@@ -3102,10 +3314,12 @@ pub(crate) mod web {
         "set-localdns",
         "set-fakedns-local",
         "set-mux",
+        "set-auto-spoof",
         "set-fragment",
+        "set-tcpfastopen",
     ];
 
-    const SETTINGS_VALUE_IDS: [&str; 11] = [
+    const SETTINGS_VALUE_IDS: [&str; 13] = [
         "set-exposesocks-port",
         "set-exposesocks-user",
         "set-exposesocks-pass",
@@ -3116,7 +3330,9 @@ pub(crate) mod web {
         "set-fragment-packets",
         "set-fragment-length",
         "set-fragment-interval",
+        "set-fragment-maxsplit",
         "set-mtu",
+        "set-dns-preset",
     ];
 
     fn collect_settings_form() -> Value {
@@ -3216,8 +3432,19 @@ pub(crate) mod web {
             return;
         };
         let adv = st::adv();
+        let mut s = if adv.is_object() {
+            adv.clone()
+        } else {
+            json!({})
+        };
+        if let Some(select) = dom::el("set-dns-preset") {
+            if let Some(map) = s.as_object_mut() {
+                map.insert("dnsPreset".into(), Value::String(dom::get_value(&select)));
+            }
+        }
+        let applied = mv2r_core::dns::apply_dns_preset(&s);
         let count = |key: &str| -> String {
-            let v = match adv.get(key) {
+            let v = match applied.get(key) {
                 Some(Value::String(s)) => s.clone(),
                 Some(v) if truthy(Some(v)) => js_to_string(v),
                 _ => String::new(),
@@ -3236,6 +3463,17 @@ pub(crate) mod web {
             ],
         );
         dom::set_text(&el, &msg);
+    }
+
+    /// `syncDnsPreset()`: Configure is for Custom only; updates the summary.
+    pub fn sync_dns_preset() {
+        let custom = dom::el("set-dns-preset")
+            .map(|e| dom::get_value(&e) == "custom")
+            .unwrap_or(false);
+        if let Some(btn) = dom::el("btn-dns-configure") {
+            dom::set_style(&btn, "display", if custom { "" } else { "none" });
+        }
+        update_dns_summary();
     }
 
     pub fn update_dns_group_visibility() {
@@ -3429,7 +3667,12 @@ pub(crate) mod web {
         sync_dns_engine_options();
         set_c("set-localdns", truthy_key("localDns"));
         set_c("set-fakedns-local", truthy_key("fakeDnsLocal"));
-        update_dns_summary();
+        let preset_val = match adv.get("dnsPreset").and_then(Value::as_str) {
+            Some(p) if mv2r_core::dns::has_dns_preset(p) => p.to_string(),
+            _ => "custom".to_string(),
+        };
+        set_v("set-dns-preset", &preset_val);
+        sync_dns_preset();
         update_dns_group_visibility();
 
         set_c("set-mux", truthy_key("mux"));
@@ -3439,6 +3682,7 @@ pub(crate) mod web {
         );
         toggle_sub_setting_field("set-mux", "mux-sub-fields");
 
+        set_c("set-auto-spoof", truthy_key("auto_spoof_sni"));
         set_c("set-fragment", truthy_key("fragment"));
         set_v(
             "set-fragment-packets",
@@ -3452,7 +3696,12 @@ pub(crate) mod web {
             "set-fragment-interval",
             &adv_value_or(&adv, "fragment_interval", Some("10-20")),
         );
+        set_v(
+            "set-fragment-maxsplit",
+            &adv_value_or(&adv, "fragment_maxsplit", Some("")),
+        );
         toggle_sub_setting_field("set-fragment", "fragment-sub-fields");
+        set_c("set-tcpfastopen", truthy_key("tcpFastOpen"));
 
         set_v("set-mtu", &adv_value_or(&adv, "mtu", Some("1350")));
 
@@ -3487,10 +3736,9 @@ pub(crate) mod web {
             adv.get("allowTether") != Some(&Value::Bool(false)),
         );
         st::call_or("updateTetherOffloadWarning", &[], || {});
-        let re = if adv.get("rootEngine").and_then(Value::as_str) == Some("bpf2socks") {
-            "bpf2socks"
-        } else {
-            "tun"
+        let re = match adv.get("rootEngine").and_then(Value::as_str) {
+            Some(r @ ("bpf2socks" | "tproxy")) => r,
+            _ => "tun",
         };
         set_v("set-rootengine", re);
         set_c(
@@ -3603,6 +3851,33 @@ mod tests {
         assert_eq!(plan["kind"], "uris");
         assert_eq!(plan["uris"].as_array().unwrap().len(), 1);
         assert_eq!(import_text_plan("plain text"), json!({"kind":"no_configs"}));
+    }
+
+    #[test]
+    fn subscription_names_and_url_normalization() {
+        assert_eq!(
+            normalized_url_href("HTTPS://Sub.Example.COM:443/x"),
+            Some("https://sub.example.com/x".to_string())
+        );
+        assert_eq!(normalized_url_href("https://[::1"), None);
+        let profiles = json!({ "example.com": {}, "example.com (2)": {} });
+        assert_eq!(
+            free_subscription_name("example.com", &profiles, &[]),
+            "example.com (3)"
+        );
+        assert_eq!(
+            free_subscription_name("example.com", &profiles, &["example.com (3)".to_string()]),
+            "example.com (4)"
+        );
+        assert_eq!(
+            free_subscription_name("other.com", &profiles, &[]),
+            "other.com"
+        );
+        // JS `name in profiles` sees Object.prototype members too.
+        assert_eq!(
+            free_subscription_name("constructor", &json!({}), &[]),
+            "constructor (2)"
+        );
     }
 
     #[test]

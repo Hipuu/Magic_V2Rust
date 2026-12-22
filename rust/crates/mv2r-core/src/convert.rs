@@ -5,8 +5,8 @@
 use crate::urlq::QueryParams;
 use crate::util::{
     arr, as_str, decode_base64, decode_uri_component, get, js_number_to_string, js_object_assign,
-    js_to_string, js_trim, number_value, obj, or_str, parse_int_str, set, sv, to_number,
-    to_number_value, truthy, try_decode_base64, unwrap_ipv6,
+    js_to_string, js_trim, number_value, obj, or_str, parse_int_radix, parse_int_str, set, sv,
+    to_number, to_number_value, truthy, try_decode_base64, unwrap_ipv6,
 };
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -157,6 +157,12 @@ pub fn extract_final_mask_from_uri(uri: &str) -> Option<Value> {
     serde_json::from_str::<Value>(raw).ok()
 }
 
+/// `^([a-z0-9_-]+\.)+[a-z][a-z0-9-]*$`: a bare domain (not an IP).
+pub fn domain_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^([a-z0-9_-]+\.)+[a-z][a-z0-9-]*$").unwrap())
+}
+
 /// `_mergeFinalMask(streamSettings, userMask)`.
 pub fn merge_final_mask(stream_settings: &mut Value, user_mask: Option<&Value>) {
     let Some(Value::Object(user)) = user_mask else {
@@ -215,6 +221,62 @@ pub fn merge_final_mask(stream_settings: &mut Value, user_mask: Option<&Value>) 
     }
 }
 
+/// `_spoofTtlValue(method, ttl)`.
+pub fn spoof_ttl_value(method: Option<&Value>, ttl: Option<&Value>) -> f64 {
+    let method_ok = matches!(
+        method,
+        Some(Value::String(s)) if s == "low-ttl" || s == "decoy222"
+    );
+    if !method_ok {
+        return 0.0;
+    }
+    match parse_int_radix(ttl, 10) {
+        Some(n) if (1.0..=255.0).contains(&n) => n,
+        _ => 0.0,
+    }
+}
+
+/// `_spoofFields(domain, method, count, ttl)`: ordered keys for the TLS/reality
+/// settings object, or empty when no spoof domain is set.
+pub fn spoof_fields(
+    domain: Option<&Value>,
+    method: Option<&Value>,
+    count: Option<&Value>,
+    ttl: Option<&Value>,
+) -> Vec<(&'static str, Value)> {
+    if !truthy(domain) {
+        return Vec::new();
+    }
+    let t = spoof_ttl_value(method, ttl);
+    let method_val = if truthy(method) {
+        method.cloned().unwrap_or(Value::Null)
+    } else {
+        sv("wrong-sequence")
+    };
+    let count_val = match parse_int_radix(count, 10) {
+        Some(n) if n > 0.0 => number_value(n),
+        _ => num(1),
+    };
+    let mut out = vec![
+        ("spoof", domain.cloned().unwrap_or(Value::Null)),
+        ("spoofMethod", method_val),
+        ("spoofCount", count_val),
+    ];
+    if t != 0.0 {
+        out.push(("spoofTTL", number_value(t)));
+    }
+    out
+}
+
+/// `_spoofFields(p.get('spoof'), ...)` for URL query params.
+fn spoof_fields_query(p: &QueryParams) -> Vec<(&'static str, Value)> {
+    let sp = p.get("spoof").map(sv);
+    let sm = p.get("spoofMethod").map(sv);
+    let sc = p.get("spoofCount").map(sv);
+    let st = p.get("spoofTTL").map(sv);
+    spoof_fields(sp.as_ref(), sm.as_ref(), sc.as_ref(), st.as_ref())
+}
+
 fn parse_json_js_like(s: &str) -> Result<Value, String> {
     serde_json::from_str::<Value>(s).map_err(|_| "Invalid JSON".to_string())
 }
@@ -259,6 +321,9 @@ fn apply_tls_or_reality(ss: &mut Value, params: &QueryParams, sec: &str) {
             ("shortId", sv(params.get("sid").unwrap_or(""))),
             ("spiderX", sv(params.get("spx").unwrap_or(""))),
         ]);
+        for (k, v) in spoof_fields_query(params) {
+            set(&mut r, k, v);
+        }
         if let Some(pqv) = qstr(params, "pqv") {
             set(&mut r, "mldsa65Verify", sv(pqv));
         }
@@ -274,6 +339,9 @@ fn apply_tls_or_reality(ss: &mut Value, params: &QueryParams, sec: &str) {
         }
         if let Some(fp) = qstr(params, "fp") {
             set(&mut t, "fingerprint", sv(fp));
+        }
+        for (k, v) in spoof_fields_query(params) {
+            set(&mut t, k, v);
         }
         if let Some(ech) = qstr(params, "ech") {
             set(&mut t, "echConfigList", sv(ech));
@@ -428,6 +496,14 @@ fn parse_vmess(uri: &str, settings: &Value) -> Result<Value, String> {
                 .and_then(as_str)
                 .ok_or_else(|| "c.alpn.split is not a function".to_string())?;
             set(&mut t, "alpn", arr(alpn.split(',').map(sv).collect()));
+        }
+        for (k, v) in spoof_fields(
+            get(&c, "spoof"),
+            get(&c, "spoofMethod"),
+            get(&c, "spoofCount"),
+            get(&c, "spoofTTL"),
+        ) {
+            set(&mut t, k, v);
         }
         if truthy(get(&c, "ech")) {
             set(

@@ -160,6 +160,45 @@ fn push_q(q: &mut Vec<(String, String)>, k: &str, v: impl Into<String>) {
     q.push((k.to_string(), v.into()));
 }
 
+/// `_copySpoofToQuery(q, settings)` for the URL query builder.
+fn copy_spoof_to_query(q: &mut Vec<(String, String)>, settings: &Value) {
+    let Some(spoof) = get(settings, "spoof").filter(|v| truthy(Some(v))) else {
+        return;
+    };
+    push_q(q, "spoof", js_to_string(spoof));
+    if let Some(m) = get(settings, "spoofMethod").filter(|v| truthy(Some(v))) {
+        push_q(q, "spoofMethod", js_to_string(m));
+    }
+    if let Some(c) = get(settings, "spoofCount").filter(|v| truthy(Some(v))) {
+        push_q(q, "spoofCount", js_to_string(c));
+    }
+    let t =
+        crate::convert::spoof_ttl_value(get(settings, "spoofMethod"), get(settings, "spoofTTL"));
+    if t != 0.0 {
+        push_q(q, "spoofTTL", crate::util::js_number_to_string(t));
+    }
+}
+
+/// `_copySpoofToQuery(obj, tls)` for the VMess JSON object (raw spoof values,
+/// stringified count/TTL).
+fn insert_spoof_into_obj(obj: &mut Map<String, Value>, settings: &Value) {
+    let Some(spoof) = get(settings, "spoof").filter(|v| truthy(Some(v))) else {
+        return;
+    };
+    obj.insert("spoof".into(), spoof.clone());
+    if let Some(m) = get(settings, "spoofMethod").filter(|v| truthy(Some(v))) {
+        obj.insert("spoofMethod".into(), m.clone());
+    }
+    if let Some(c) = get(settings, "spoofCount").filter(|v| truthy(Some(v))) {
+        obj.insert("spoofCount".into(), sv(js_to_string(c)));
+    }
+    let t =
+        crate::convert::spoof_ttl_value(get(settings, "spoofMethod"), get(settings, "spoofTTL"));
+    if t != 0.0 {
+        obj.insert("spoofTTL".into(), sv(crate::util::js_number_to_string(t)));
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FmOpts {
     pub drop_udp_salamander: bool,
@@ -339,6 +378,7 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
             obj.insert("ech".into(), raw_or(get(&tls, "echConfigList"), sv("")));
             let alpn = join_if_truthy(get(&tls, "alpn"), "tls.alpn")?;
             obj.insert("alpn".into(), sv(alpn));
+            insert_spoof_into_obj(&mut obj, &tls);
 
             if net_is("ws") {
                 let ws = setting_obj(ss, "wsSettings");
@@ -462,6 +502,7 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
                 if let Some(alpn) = join_if_nonempty(get(&tls, "alpn"), "tls.alpn")? {
                     push_q(&mut q, "alpn", alpn);
                 }
+                copy_spoof_to_query(&mut q, &tls);
             } else if sec == "reality" {
                 let r = setting_obj(ss, "realitySettings");
                 for (key, out_key) in [
@@ -476,6 +517,7 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
                         push_q(&mut q, out_key, js_to_string(v));
                     }
                 }
+                copy_spoof_to_query(&mut q, &r);
             }
 
             match net.as_str() {
@@ -700,6 +742,7 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
                 if let Some(alpn) = join_if_nonempty(get(&tls, "alpn"), "tls.alpn")? {
                     push_q(&mut q, "alpn", alpn);
                 }
+                copy_spoof_to_query(&mut q, &tls);
             } else if sec == "reality" {
                 let r = setting_obj(ss, "realitySettings");
                 for (key, out_key) in [
@@ -714,6 +757,7 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
                         push_q(&mut q, out_key, js_to_string(v));
                     }
                 }
+                copy_spoof_to_query(&mut q, &r);
             }
             match net.as_str() {
                 "ws" => {

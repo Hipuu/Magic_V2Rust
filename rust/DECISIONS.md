@@ -138,3 +138,22 @@ eBPF emitter, Aya TC/UDP6 programs with a linked ELF, userspace loader/bridge/CL
 builders. Remaining before calling it done: rooted-device validation, bridge parity gaps
 listed in `PARITY.md`, and bundling the Android-built binary into Magic V2Rust's payload.
 
+## ADR-011: Track upstream alpha with a pinned lock, file map and sync tooling
+Status: accepted (2026-12-22, extended 2026-12-23)
+Context: rules 11-14 require easy upstream updates, bug-for-bug preservation, no dropped features
+and no extra features. Upstream moved 27 commits past the original `4c566da` base while the
+Rust rewrite was in progress, and future updates must not require rediscovering which Rust
+target owns each upstream file.
+Decision: `rust/upstream.lock` pins the upstream repo/branch/commit, version/versionCode and Go
+engine reference commit; `rust/upstream-map.json` maps every upstream path pattern to its Rust
+target and porting notes; `cargo run -p xtask -- upstream status|refs|pin|check` compares,
+exports reference JS/HTML into `rust/references/`, updates the pin and fails when upstream
+moves. `rust/UPSTREAM.md` documents the workflow and sync log; `rust/PARITY.md` records each
+alpha delta including explicit engine gaps. The engine fork (`Hipuu/xray-rust`, branch
+`huskydg/xhuskydg`) follows the Go fork's pinned commit and is updated by porting its config
+fields/runtime behavior, never by helper-side workarounds.
+Consequences: the alpha sync to `5ce42ed` is complete except tracked engine gaps (`decoy222`
+rejected with a clear runtime error, low-ttl automatic TTL measurement missing, raw SNI spoof
+only on Linux/Android). Upstream bugs are copied rather than fixed, and no user-visible
+features are added beyond upstream.
+

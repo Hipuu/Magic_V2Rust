@@ -30,7 +30,7 @@
         if (k === 'routingRules' || k === 'policyGroups') return 'routing';
         if (k === 'customHosts') return 'hosts';
         if (k === 'excludeApps' || k === 'excludeAutoApply') return 'exclude';
-        if (/^(networkMode|allowTether|shizuku.*|bypass.*|upstreamIface|lanProxyCidrs|enableIPv6.*)$/.test(k)) return 'network';
+        if (/^(networkMode|allowTether|rootEngine|shizuku.*|bypass.*|upstreamIface|lanProxyCidrs|enableIPv6.*)$/.test(k)) return 'network';
         if (/^(dns.*|queryStrategy|hijackDns|localDns|fakeDnsLocal|foreignDns|directDns.*)$/.test(k)) return 'dns';
         return 'traffic';
     }
@@ -129,6 +129,8 @@
                 window.MVTheme.set(upd);
             }
             if (id === 'appearance' && !(d.adv && 'lang' in d.adv)) delete advSettings.lang;   // file says "follow system"
+            // Backups made before the built-in DNS sets: let migrateDnsSettings() infer the set from the lists.
+            if (id === 'dns' && d.adv && !('dnsPreset' in d.adv)) delete advSettings.dnsPreset;
             mergeAdv(id, d.adv);
             touchedAdv = true;
             if (id !== 'appearance') touchedEngine = true;

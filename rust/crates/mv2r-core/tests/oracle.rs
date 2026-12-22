@@ -10,11 +10,13 @@ use mv2r_core::chain::{
 };
 use mv2r_core::config::convert_chain_hops_to_xray_json;
 use mv2r_core::context::ConvertContext;
-use mv2r_core::convert::{extract_final_mask_from_uri, merge_final_mask};
+use mv2r_core::convert::{
+    extract_final_mask_from_uri, merge_final_mask, spoof_fields, spoof_ttl_value,
+};
 use mv2r_core::dns::{
-    build_dns_engine_options, build_dns_upstream_routing_rules, build_exposed_socks_inbounds,
-    build_outbound_dns_routing_rules, build_outbound_dns_servers, dns_server_route_target,
-    resolve_dns_query_strategy, split_dns_list, DnsRouteTarget,
+    apply_dns_preset, build_dns_engine_options, build_dns_upstream_routing_rules,
+    build_exposed_socks_inbounds, build_outbound_dns_routing_rules, build_outbound_dns_servers,
+    dns_server_route_target, resolve_dns_query_strategy, split_dns_list, DnsRouteTarget,
 };
 use mv2r_core::hosts::{
     build_dns_hosts, is_usable_hosts_ip, is_usable_hosts_key, merge_dns_hosts, normalize_host_key,
@@ -209,6 +211,19 @@ fn run_helper(name: &str, args: &Value) -> Value {
             ss
         }
         "resolveDnsQueryStrategy" => json!(resolve_dns_query_strategy(arg_opt(0))),
+        "applyDnsPreset" => apply_dns_preset(&arg(0)),
+        "_spoofTtlValue" => {
+            let v = spoof_ttl_value(Some(&arg(0)), Some(&arg(1)));
+            mv2r_core::util::number_value(v)
+        }
+        "_spoofFields" => {
+            let entries = spoof_fields(Some(&arg(0)), Some(&arg(1)), Some(&arg(2)), Some(&arg(3)));
+            let mut map = Map::new();
+            for (k, v) in entries {
+                map.insert(k.to_string(), v);
+            }
+            Value::Object(map)
+        }
         "buildDnsEngineOptions" => build_dns_engine_options(arg_opt(0)),
         "_dnsServerRouteTarget" => match dns_server_route_target(arg(0).as_str().unwrap_or("")) {
             Some(DnsRouteTarget::Ip(ip)) => json!({ "ip": ip }),

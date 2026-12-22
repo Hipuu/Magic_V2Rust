@@ -458,7 +458,7 @@ mod tests {
     #[test]
     fn all_tables_are_embedded_with_the_same_keys() {
         let en = keys("en");
-        assert_eq!(en.len(), 959);
+        assert_eq!(en.len(), 979);
         let mut en_sorted = en.clone();
         en_sorted.sort();
         for lang in LANGUAGES {

@@ -20,6 +20,67 @@ pub trait Kernel {
     /// Stores `image` as the new `family`/`table`; `old_entries` is the
     /// number of entries in the table as the transaction loaded it.
     fn store(&self, family: Family, table: &str, image: &IptImage, old_entries: u32) -> i32;
+
+    /// True for the kernel socket backend (`BE == &BE_SOCK` in `ipt.c`).
+    fn is_real_backend(&self) -> bool {
+        false
+    }
+
+    /// Queries the running kernel's revision for an xtables target/match
+    /// (`ipt_probe_target` / `ipt_probe_match`). Only called when
+    /// [`Kernel::is_real_backend`] is true.
+    fn probe_revision(
+        &self,
+        family: Family,
+        name: &str,
+        is_target: bool,
+        min_rev: i32,
+        max_rev: i32,
+    ) -> i32 {
+        let _ = (family, name, is_target, min_rev, max_rev);
+        -ENOENT
+    }
+}
+
+/// `probe_ext` in `ipt.c`: validates the arguments, then returns `max_rev`
+/// for the offline fake kernel or queries the real kernel.
+fn probe_ext(
+    kernel: &dyn Kernel,
+    family: Family,
+    name: &str,
+    is_target: bool,
+    min_rev: i32,
+    max_rev: i32,
+) -> i32 {
+    if name.is_empty() || min_rev < 0 || max_rev < min_rev || max_rev > 255 {
+        return -EINVAL;
+    }
+    if !kernel.is_real_backend() {
+        return max_rev;
+    }
+    kernel.probe_revision(family, name, is_target, min_rev, max_rev)
+}
+
+/// `ipt_probe_target`: highest supported target revision in `[min_rev, max_rev]`.
+pub fn probe_target(
+    kernel: &dyn Kernel,
+    family: Family,
+    name: &str,
+    min_rev: i32,
+    max_rev: i32,
+) -> i32 {
+    probe_ext(kernel, family, name, true, min_rev, max_rev)
+}
+
+/// `ipt_probe_match`: highest supported match revision in `[min_rev, max_rev]`.
+pub fn probe_match(
+    kernel: &dyn Kernel,
+    family: Family,
+    name: &str,
+    min_rev: i32,
+    max_rev: i32,
+) -> i32 {
+    probe_ext(kernel, family, name, false, min_rev, max_rev)
 }
 
 // ============================================================ FakeKernel
@@ -492,6 +553,54 @@ mod linux {
     impl Kernel for LinuxKernel {
         fn load(&self, family: Family, table: &str, out: &mut IptImage) -> i32 {
             load_raw(family, table, out)
+        }
+
+        fn is_real_backend(&self) -> bool {
+            true
+        }
+
+        fn probe_revision(
+            &self,
+            family: Family,
+            name: &str,
+            is_target: bool,
+            min_rev: i32,
+            max_rev: i32,
+        ) -> i32 {
+            const IPT_SO_GET_REVISION_MATCH: libc::c_int = 66;
+            const IPT_SO_GET_REVISION_TARGET: libc::c_int = 67;
+            let opt = if is_target {
+                IPT_SO_GET_REVISION_TARGET
+            } else {
+                IPT_SO_GET_REVISION_MATCH
+            };
+            let fd = match open_raw_socket(family) {
+                Ok(fd) => fd,
+                Err(rc) => return rc,
+            };
+            let raw = fd.as_raw_fd();
+            let lvl = level(family);
+            let mut last_err = -ENOENT;
+            for r in (min_rev..=max_rev).rev() {
+                // struct xt_get_revision { char name[29]; __u8 revision; }
+                let mut rev = [0u8; 30];
+                wire::write_cstr(&mut rev[..29], name);
+                rev[29] = r as u8;
+                let mut len = rev.len() as libc::socklen_t;
+                // SAFETY: rev is a valid xt_get_revision buffer and len its size.
+                let rc = unsafe {
+                    libc::getsockopt(raw, lvl, opt, rev.as_mut_ptr().cast::<c_void>(), &mut len)
+                };
+                if rc == 0 {
+                    return r;
+                }
+                last_err = -errno();
+            }
+            if last_err < 0 {
+                last_err
+            } else {
+                -ENOENT
+            }
         }
 
         fn store(&self, family: Family, table: &str, image: &IptImage, old_entries: u32) -> i32 {

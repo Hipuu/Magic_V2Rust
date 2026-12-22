@@ -176,6 +176,11 @@ public final class NativeBridge {
     static native String updateJobRun();
     static native String updateJobOnStop();
     static native String apkInstallRun();
+
+    // ---- SubUpdateJobService
+    static native String subUpdateJobOnStart();
+    static native String subUpdateJobRun();
+    static native String subUpdateJobOnStop();
     static native String apkInstallCancel();
 
     // ---- HotspotService (AIDL)
@@ -1388,6 +1393,27 @@ public final class NativeBridge {
                                 .setPersisted(true)
                                 .build();
                         js.schedule(ji);
+                    }
+                    return null;
+                }
+                case "subupdate.sync_job": {
+                    JobScheduler js = (JobScheduler) app.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+                    if (js == null) return null;
+                    int jobId = 0x4d57;
+                    try {
+                        if (!"nonroot".equals(app.getSharedPreferences("run_mode", Context.MODE_PRIVATE)
+                                .getString("mode", null))) {
+                            js.cancel(jobId);
+                            return null;
+                        }
+                        if (js.getPendingJob(jobId) != null) return null;
+                        js.schedule(new JobInfo.Builder(jobId, new ComponentName(app, SubUpdateJobService.class))
+                                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                                .setPeriodic(3600 * 1000L)
+                                .setPersisted(true)
+                                .build());
+                    } catch (RuntimeException e) {
+                        android.util.Log.w("SubUpdate", "cannot schedule: " + e.getMessage());
                     }
                     return null;
                 }

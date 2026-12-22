@@ -1122,7 +1122,8 @@ fn memory_assets_and_inject_helpers() {
             "/pkg/mv2r-webui_bg.wasm",
             "/remote-login.css",
             "/favicon.svg",
-            "/favicon.png"
+            "/favicon.png",
+            "/apple-touch-icon.png"
         ]
     );
     // inject_shim returns original bytes byte-for-byte when the anchor is absent

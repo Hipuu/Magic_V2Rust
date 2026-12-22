@@ -105,43 +105,16 @@ pub fn node_remark_js(node: JsValue) -> String {
     routing_ui::node_remark(&value_arg(node))
 }
 
-/// `_findNodeByRemark(remark)` over the current `profiles`.
-#[wasm_bindgen(js_name = _findNodeByRemark)]
-pub fn find_node_by_remark_js(remark: JsValue) -> JsValue {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let profiles = crate::app_state::profiles();
-        let r = value_arg(remark);
-        match routing_ui::find_node_by_remark_value(&profiles, &r) {
-            Some(n) => crate::to_js(n),
-            None => JsValue::NULL,
-        }
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let _ = remark;
-        JsValue::NULL
-    }
+/// `_ruleOutboundFields(rule)`.
+#[wasm_bindgen(js_name = _ruleOutboundFields)]
+pub fn rule_outbound_fields_js(rule: JsValue) -> JsValue {
+    crate::to_js(routing_ui::rule_outbound_fields(&value_arg(rule)))
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
-fn collect_route_node_uris_state(adv: &Value, profiles: &Value) -> Value {
-    routing_ui::collect_route_node_uris(adv, profiles)
-}
-
-/// `_collectRouteNodeUris()` over the current settings/profiles.
-#[wasm_bindgen(js_name = _collectRouteNodeUris)]
-pub fn collect_route_node_uris_js() -> JsValue {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let adv = crate::app_state::adv();
-        let profiles = crate::app_state::profiles();
-        crate::to_js(collect_route_node_uris_state(&adv, &profiles))
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        crate::to_js(json!({}))
-    }
+/// `_ruleOutboundType(rule)`.
+#[wasm_bindgen(js_name = _ruleOutboundType)]
+pub fn rule_outbound_type_js(rule: JsValue) -> String {
+    routing_ui::rule_outbound_type(&value_arg(rule)).to_string()
 }
 
 /// `dnsSettingsFor(settings)`.
@@ -675,18 +648,13 @@ mod tests {
     }
 
     #[test]
-    fn collect_route_node_uris_uses_profiles() {
-        let adv = json!({
-            "routingRules": [
-                { "outboundTag": "HK 1", "enabled": true },
-                { "outboundTag": "group:g1", "enabled": true },
-                { "outboundTag": "Missing", "enabled": true }
-            ]
-        });
-        let profiles = json!({
-            "Manual": { "nodes": [ { "id": "n1", "name": "HK 1", "rawUri": "vless://u@h:443" } ] }
-        });
-        let out = collect_route_node_uris_state(&adv, &profiles);
-        assert_eq!(out, json!({ "HK 1": "vless://u@h:443" }));
+    fn rule_outbound_fields_and_type_defaults() {
+        let r = json!({ "outboundTag": "HK 1", "subscriptionId": "s_1", "nodeId": "n1" });
+        assert_eq!(
+            routing_ui::rule_outbound_fields(&r),
+            json!({ "outboundTag": "HK 1", "subscriptionId": "s_1", "nodeId": "n1" })
+        );
+        assert_eq!(routing_ui::rule_outbound_type(&r), "node");
+        assert_eq!(routing_ui::rule_outbound_type(&json!({})), "builtin");
     }
 }

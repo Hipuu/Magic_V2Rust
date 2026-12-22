@@ -580,7 +580,12 @@ pub fn hotspot_config(host: &str, port: i64, block_ipv6: bool) -> String {
         "protocol": "socks",
         "settings": {"servers": [server]}
     });
-    let block = json!({"tag": "block", "protocol": "blackhole"});
+    let reject = json!({"action": "block", "delay": 0, "logLevel": "none"});
+    let block = json!({
+        "tag": "block",
+        "protocol": "freedom",
+        "settings": {"firewall": [reject]}
+    });
     cfg.insert("outbounds".into(), json!([main_out, block]));
 
     let mut rules: Vec<Value> = Vec::new();
@@ -1132,7 +1137,7 @@ mod tests {
         let cfg = hotspot_config("127.17.1.3", 808, false);
         assert_eq!(
             cfg,
-            r#"{"log":{"loglevel":"warning"},"inbounds":[{"tag":"tun-in","protocol":"tun","settings":{"name":"xraytun1","mtu":1500}}],"outbounds":[{"tag":"main","protocol":"socks","settings":{"servers":[{"address":"127.17.1.3","port":808}]}},{"tag":"block","protocol":"blackhole"}],"routing":{"domainStrategy":"AsIs","rules":[{"type":"field","inboundTag":["tun-in"],"outboundTag":"main"}]}}"#
+            r#"{"log":{"loglevel":"warning"},"inbounds":[{"tag":"tun-in","protocol":"tun","settings":{"name":"xraytun1","mtu":1500}}],"outbounds":[{"tag":"main","protocol":"socks","settings":{"servers":[{"address":"127.17.1.3","port":808}]}},{"tag":"block","protocol":"freedom","settings":{"firewall":[{"action":"block","delay":0,"logLevel":"none"}]}}],"routing":{"domainStrategy":"AsIs","rules":[{"type":"field","inboundTag":["tun-in"],"outboundTag":"main"}]}}"#
         );
         let cfg = hotspot_config("127.9.8.7", 41234, true);
         let v: Value = remote_json::parse(&cfg).unwrap();

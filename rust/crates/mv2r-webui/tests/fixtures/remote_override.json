@@ -555,5 +555,246 @@
     }
    }
   }
+ ],
+ "pinCases": [
+  {
+   "input": {
+    "id": "resolve-one",
+    "cfg": {
+     "__domains": [
+      "a.example.com"
+     ],
+     "outbounds": []
+    },
+    "resp": {
+     "/api/resolve": {
+      "ok": true,
+      "ips": [
+       "1.2.3.4",
+       ""
+      ]
+     }
+    }
+   },
+   "expected": {
+    "result": {
+     "__domains": [
+      "a.example.com"
+     ],
+     "outbounds": [],
+     "dns": {
+      "hosts": {
+       "a.example.com": [
+        "1.2.3.4"
+       ]
+      }
+     }
+    },
+    "error": null,
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/resolve",
+      "body": {
+       "host": "a.example.com"
+      },
+      "async": true
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "id": "existing-host-wins",
+    "cfg": {
+     "__domains": [
+      "a.example.com"
+     ],
+     "dns": {
+      "hosts": {
+       "a.example.com": [
+        "9.9.9.9"
+       ]
+      }
+     }
+    },
+    "resp": {
+     "/api/resolve": {
+      "ok": true,
+      "ips": [
+       "1.2.3.4"
+      ]
+     }
+    }
+   },
+   "expected": {
+    "result": {
+     "__domains": [
+      "a.example.com"
+     ],
+     "dns": {
+      "hosts": {
+       "a.example.com": [
+        "9.9.9.9"
+       ]
+      }
+     }
+    },
+    "error": null,
+    "xhrs": []
+   }
+  },
+  {
+   "input": {
+    "id": "reserved-skipped",
+    "cfg": {
+     "__domains": [
+      "localdns"
+     ]
+    },
+    "resp": {
+     "/api/resolve": {
+      "ok": true,
+      "ips": [
+       "1.2.3.4"
+      ]
+     }
+    }
+   },
+   "expected": {
+    "result": {
+     "__domains": [
+      "localdns"
+     ],
+     "dns": {
+      "hosts": {}
+     }
+    },
+    "error": null,
+    "xhrs": []
+   }
+  },
+  {
+   "input": {
+    "id": "no-domains",
+    "cfg": {
+     "outbounds": []
+    },
+    "resp": {
+     "/api/resolve": {
+      "ok": true,
+      "ips": [
+       "1.2.3.4"
+      ]
+     }
+    }
+   },
+   "expected": {
+    "result": {
+     "outbounds": [],
+     "dns": {
+      "hosts": {}
+     }
+    },
+    "error": null,
+    "xhrs": []
+   }
+  },
+  {
+   "input": {
+    "id": "empty-answer",
+    "cfg": {
+     "__domains": [
+      "none.example"
+     ],
+     "dns": {
+      "hosts": {}
+     }
+    },
+    "resp": {
+     "/api/resolve": {
+      "ok": false
+     }
+    }
+   },
+   "expected": {
+    "result": {
+     "__domains": [
+      "none.example"
+     ],
+     "dns": {
+      "hosts": {}
+     }
+    },
+    "error": null,
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/resolve",
+      "body": {
+       "host": "none.example"
+      },
+      "async": true
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "id": "two-domains",
+    "cfg": {
+     "__domains": [
+      "a.example.com",
+      "b.example.com"
+     ],
+     "dns": null
+    },
+    "resp": {
+     "/api/resolve": {
+      "ok": true,
+      "ips": [
+       "5.6.7.8"
+      ]
+     }
+    }
+   },
+   "expected": {
+    "result": {
+     "__domains": [
+      "a.example.com",
+      "b.example.com"
+     ],
+     "dns": {
+      "hosts": {
+       "a.example.com": [
+        "5.6.7.8"
+       ],
+       "b.example.com": [
+        "5.6.7.8"
+       ]
+      }
+     }
+    },
+    "error": null,
+    "xhrs": [
+     {
+      "method": "POST",
+      "path": "/api/resolve",
+      "body": {
+       "host": "a.example.com"
+      },
+      "async": true
+     },
+     {
+      "method": "POST",
+      "path": "/api/resolve",
+      "body": {
+       "host": "b.example.com"
+      },
+      "async": true
+     }
+    ]
+   }
+  }
  ]
 }

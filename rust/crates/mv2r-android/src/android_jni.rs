@@ -44,7 +44,48 @@ use crate::vpn_plan::{self, ApplyAction, NetChange, ServiceUpdate, VpnResult, Vp
 use crate::vpn_runtime;
 use regex::Regex;
 use serde_json::{json, Map, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+
+/// `SubUpdateJobService.running` / `stopped` (non-root hourly subscription auto-update).
+static SUBUPDATE_RUNNING: AtomicBool = AtomicBool::new(false);
+static SUBUPDATE_STOPPED: AtomicBool = AtomicBool::new(false);
+
+/// `SubUpdateJobService.onStopJob`: sets the stop flag without taking the
+/// engine lock so the worker notices it while [`Engine::subupdate_job_run`]
+/// is still downloading.
+pub fn sub_update_job_on_stop() -> String {
+    SUBUPDATE_STOPPED.store(true, Ordering::SeqCst);
+    r#"{"ok":true,"retry":false,"actions":[]}"#.to_string()
+}
+
+/// `SubUpdateJobService.fetch`: direct download, then through xray's loopback
+/// SOCKS5 inbound when the VPN is running.
+fn sub_update_request(ops: &mut dyn PlatformOps, url: &str, socks: &str) -> Option<String> {
+    let options = json!({
+        "url": url,
+        "schemes": "http,https",
+        "socks": socks,
+        "timeoutMs": 40_000,
+        "maxBytes": 16 << 20,
+        "headers": {"User-Agent": "v2rayNG/2.2.3"},
+    });
+    let raw = ops.call(
+        "http.request",
+        &json!({"options": org_json::to_string(&options)}),
+    );
+    let reply = match raw {
+        Value::String(s) => crate::remote_json::parse(&s).unwrap_or(Value::Null),
+        other => other,
+    };
+    let code = org_json::opt_int(&reply, "code", 1);
+    let body = org_json::opt_string(&reply, "body", "");
+    if code == 0 && !body.is_empty() {
+        Some(body)
+    } else {
+        None
+    }
+}
 
 /// Pure handlers behind the representative JNI entry points.
 pub mod handlers {
@@ -599,6 +640,7 @@ impl Engine {
         }
         let _ = update_runtime::cleanup_cache_platform(ops, update_runtime::now_ms());
         crate::external_assets::sweep_all(std::path::Path::new(&ops.env().cache_dir));
+        let _ = ops.call("subupdate.sync_job", &json!({}));
         self.state.pending.remove("link");
         self.state.pending.remove("provider_add");
         let intent = json_opt(intent_json);
@@ -849,8 +891,11 @@ impl Engine {
                 self.state.vpn.engine_up = true;
                 self.state.vpn.starting = false;
                 self.state.vpn.pending_update = Some(ServiceUpdate::Running);
-                let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
-                self.state.vpn_ctl.set_running(&mut host);
+                {
+                    let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
+                    self.state.vpn_ctl.set_running(&mut host);
+                }
+                let _ = ops.call("subupdate.sync_job", &json!({}));
             }
             "failed" => {
                 self.state.vpn.engine_up = false;
@@ -2372,6 +2417,68 @@ impl Engine {
         plan(ops, json!({"retry": false}))
     }
 
+    // ---------------------------------------------------------- SubUpdateJobService
+
+    pub fn subupdate_job_on_start(&mut self, ops: &mut dyn PlatformOps) -> String {
+        let mode = ops.call(
+            "prefs.get",
+            &json!({"name": crate::app_prefs::RUN_MODE_PREFS, "key": crate::app_prefs::RUN_MODE_KEY}),
+        );
+        let nonroot = mode
+            .as_str()
+            .map(|m| crate::app_prefs::is_non_root(Some(m)))
+            .unwrap_or(false);
+        if !nonroot {
+            let _ = ops.call("subupdate.sync_job", &json!({}));
+            return plan(ops, json!({"work": false}));
+        }
+        if SUBUPDATE_RUNNING
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return plan(ops, json!({"work": false}));
+        }
+        SUBUPDATE_STOPPED.store(false, Ordering::SeqCst);
+        plan(ops, json!({"work": true}))
+    }
+
+    pub fn subupdate_job_run(&mut self, ops: &mut dyn PlatformOps) -> String {
+        struct ClearRunning;
+        impl Drop for ClearRunning {
+            fn drop(&mut self) {
+                SUBUPDATE_RUNNING.store(false, Ordering::SeqCst);
+            }
+        }
+        let _clear = ClearRunning;
+        let env = ops.env();
+        let layout = env.layout();
+        let running = self.state.vpn.service_present && self.state.vpn.engine_up;
+        let mut socks_spec: Option<String> = None;
+        let mut fetch = |url: &str| -> Option<String> {
+            if let Some(body) = sub_update_request(ops, url, "") {
+                return Some(body);
+            }
+            if !running {
+                return None;
+            }
+            if socks_spec.is_none() {
+                let mut fresh = || call_opt_string(ops, "socks.fresh", json!({}));
+                socks_spec = Some(nonroot_env::socks_loopback_with_file(
+                    &layout.socks_loopback_file(),
+                    &mut fresh,
+                ));
+            }
+            sub_update_request(ops, url, socks_spec.as_deref().unwrap_or(""))
+        };
+        let result = crate::sub_updater::update_all(&layout.datadir(), &mut fetch, &|| {
+            SUBUPDATE_STOPPED.load(Ordering::SeqCst)
+        });
+        match result {
+            Ok(()) => plan(ops, json!({"ok": true})),
+            Err(error) => plan(ops, json!({"ok": false, "error": error})),
+        }
+    }
+
     // ---------------------------------------------------------- HotspotService
 
     pub fn hotspot_contract_version(&mut self) -> i32 {
@@ -3770,6 +3877,58 @@ mod tests {
             .any(|(o, a)| o == "update.sync_job" && a["auto"] == false));
         let out = engine.update_job_on_stop(&mut ops2);
         assert!(out.contains("\"retry\":false"));
+    }
+
+    #[test]
+    fn subupdate_job_flow() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = dir.path().join("files");
+        std::fs::create_dir_all(files.join("data")).unwrap();
+        std::fs::write(
+            files.join("data/autocheck_sublist.txt"),
+            "https://example.test/sub#Cat\n",
+        )
+        .unwrap();
+        let mut env = FakeOps::ops_with_env(true);
+        env.files_dir = files.to_string_lossy().replace('\\', "/");
+        let mut engine = Engine::new();
+
+        // Root mode (or unset): no work, but asks the platform to cancel the job.
+        let mut ops = FakeOps::new()
+            .with_env(env.clone())
+            .respond("prefs.get", json!("root"));
+        let out = engine.subupdate_job_on_start(&mut ops);
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["work"], false);
+        assert!(ops.called("subupdate.sync_job"));
+
+        // Non-root: runs one update round and writes pending_sublist.txt.
+        let nodes = "vless://a@b:1#x\n";
+        let body =
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, nodes.as_bytes());
+        let mut ops = FakeOps::new()
+            .with_env(env.clone())
+            .respond("prefs.get", json!("nonroot"))
+            .respond(
+                "http.request",
+                json!({"code": 0, "body": body, "meta": "{}"}),
+            );
+        let out = engine.subupdate_job_on_start(&mut ops);
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["work"], true);
+        let out = engine.subupdate_job_run(&mut ops);
+        assert_eq!(crate::remote_json::parse(&out).unwrap()["ok"], true);
+        let pending = std::fs::read_to_string(files.join("data/pending_sublist.txt")).unwrap();
+        assert_eq!(
+            pending,
+            format!(
+                "Cat:{}\n",
+                base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    nodes.as_bytes()
+                )
+            )
+        );
+        let stop = crate::android_jni::sub_update_job_on_stop();
+        assert!(stop.contains("\"retry\":false"));
     }
 
     #[test]

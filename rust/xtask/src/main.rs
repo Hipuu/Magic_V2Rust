@@ -23,6 +23,7 @@ mod android;
 mod desktop;
 mod modscripts;
 mod native;
+mod upstream;
 
 use std::env;
 use std::ffi::OsString;
@@ -49,6 +50,8 @@ commands:
   build-all [options] run module-scripts --regen, webui, native, android --module-zip
                       (options: --abi <name> --debug --skip-native --skip-webui
                        --no-sign --stub-zip)
+  upstream <command>  track upstream alpha (status | refs | pin | check;
+                      run `cargo xtask upstream help`)
   help                show this message
 ";
 
@@ -66,6 +69,7 @@ fn main() -> ExitCode {
         "module-scripts" => modscripts::cmd_module_scripts(&rest),
         "desktop" => desktop::cmd_desktop(&rest),
         "build-all" => cmd_build_all(&rest),
+        "upstream" => upstream::cmd_upstream(&rest),
         "help" | "--help" | "-h" => {
             print!("{USAGE}");
             Ok(())

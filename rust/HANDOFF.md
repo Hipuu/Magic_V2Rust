@@ -399,11 +399,28 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   under the helper while xray runs and disappears on stop, zero `ClassNotFoundException` in
   logcat, SOCKS + TUN proxy traffic still passes. APKs rebuilt (`xtask android --abi all
   --module-zip`).
+- **Upstream alpha sync completed 2026-12-23 (baseline `5ce42ed`, `v7.1.6-alpha`, code 252).**
+  Read `rust/UPSTREAM.md` and `PARITY.md` section 8 first. Added `rust/upstream.lock`,
+  `rust/upstream-map.json`, `rust/xtask/src/upstream.rs` (`cargo run -p xtask -- upstream
+  status|refs|pin|check`); refreshed `rust/references/webroot` to alpha and ported:
+  WebUI/core JS (DNS presets, spoof UI, maxsplit/TFO, failover policy group, firewall block,
+  bound-node outbound picker, subscription IDs/dedupe/order, drag reorder, probe DNS pinning),
+  static webroot/CSS/icons, launcher drawables + desktop `app.ico`, `SubUpdater.java` +
+  `SubUpdateJobService` shim/JNI/platform job (`mv2r-android::sub_updater`), helper C TPROXY
+  engine + routing/iface/exclude/xray deltas (subagent B), and engine fork TLS SNI spoof
+  (`xray-transport::tls_spoof`) + freedom `firewall`/`reply` + `mtu` warning (subagent work
+  + main). Engine track gaps (not silently dropped): `decoy222` accepted by validation but
+  errors at dial (`not supported yet`), `low-ttl` auto TTL falls back to 3, raw spoof only
+  on Linux/Android. Module/APK versions bumped; shim regenerated (36 classes); prebuilts/APKs
+  rebuilt. Engine fork commit `49632b06` is pushed to `fork` (`Hipuu/xray-rust`
+  `huskydg/xhuskydg`). Physical phone root-mode retest of the alpha-generated config
+  (spoof low-ttl + firewall block + tun mtu 1350) is the next verification step (the phone
+  was not attached to ADB after the 2026-12-23 02:15 server restart).
 - Next: re-verify on the physical phone once reconnected (root-mode VINA start + UI toggle;
   rebuild/reinstall module payload from the new APK), release signing (keystore option),
-  NSIS/desktop release package, 32-bit prebuilts, engine follow-ups (`MV_DNS_SYSTEM_FD`
-  fd protocol, `routing.process` supplier, ECH, Mux restrictions), ADB pairing protocol, live
-  Shizuku/tethering device test.
+  NSIS/desktop release package, 32-bit prebuilts, engine follow-ups (decoy222, auto low-ttl,
+  `MV_DNS_SYSTEM_FD` fd protocol, `routing.process` supplier, ECH, Mux restrictions), ADB
+  pairing protocol, live Shizuku/tethering device test.
 
 ## Tools available on this machine
 

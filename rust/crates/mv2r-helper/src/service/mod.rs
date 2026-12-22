@@ -20,6 +20,7 @@ pub mod settings;
 pub mod subupdate;
 pub mod sysdns;
 pub mod tether;
+pub mod tproxy;
 pub mod traffic;
 pub mod ula;
 pub mod util;

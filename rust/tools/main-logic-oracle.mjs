@@ -104,7 +104,9 @@ const MAIN_FUNCTIONS = [
   'parseProxyUri', 'extractUrisFromText', 'parseSubUserinfo', 'buildNodeKey', '_cyrb53', '_hashNodeId', '_isGroupNode',
   'shQuote', 'loadState', '_stripMark255', '_dropMark255Text', '_stripSockoptMarks',
   'migrateDnsSettings', 'migrateLanBypassSetting', 'parseDnsEntries',
-  '_nodeRemark', '_findNodeByRemark', '_collectRouteNodeUris', 'dnsSettingsFor', 'dnsSetting', '_resolveXrayConfig',
+  '_nodeRemark', '_ruleOutboundFields', '_ruleOutboundType', '_routeNodeLabels', '_uniqueRouteNode',
+  '_boundRouteNode', '_resolveRouteNode', '_syncRouteNodes', '_syncRouteNodeName', '_resolveRouteTargets',
+  'dnsSettingsFor', 'dnsSetting', '_resolveXrayConfig',
   '_toGroup', '_allPolicyGroups', '_findPolicyGroup', '_policyGroupNodes', '_enabledGroupRuleIds',
   '_collectPolicyGroupsResolved', '_activeIsGroup', '_migrateLegacyPolicyGroups',
   '_normalizeFinalMask', 'getFullNodeDetails', 'serializeNodeDetailsToUri', '_parseXrayWgGenkey',
@@ -113,7 +115,8 @@ const MAIN_FUNCTIONS = [
   '_normalizeProviderUrl', '_iconMime', '_normalizeProcessInput', 'fmtTrafficBytes', 'fmtTrafficRate', '_tmonParse',
   '_shizukuFmtBytes', '_normGeoIpSb', '_normGeoIpWho', '_geoComplete', '_parseTraceLoc', '_flagCode', '_flagSrc',
   '_rtSplitCsv', '_rtToCsv', '_ruleHasProcess', '_summarizeRoutingRule', '_uniqueNodeId', '_migrateNodeIds',
-  'parseAndAppendNodes', 'syncAutocheckList', 'importPendingSublist', '_nodeProbeTarget',
+  '_ensureSubscriptionIds', '_keepNodeOrder', 'parseAndAppendNodes', 'syncAutocheckList',
+  'importPendingSublist', '_nodeProbeTarget',
 ];
 const MAIN_CONSTS = [
   'ROUTING_BUILTIN_TAGS_UI', 'HASH_ID_RE', 'AUTOCHECK_FILE', 'PENDING_FILE', 'LOCAL_ADDR_SKIP_IFACE_RE',
@@ -135,6 +138,17 @@ function makeBaseContext() {
   ctx.document = { addEventListener() {}, getElementById() { return null; }, querySelector() { return null; }, querySelectorAll() { return []; }, createElement() { return {}; }, body: {} };
   ctx.navigator = { userAgent: 'node-oracle' };
   vm.createContext(ctx);
+  // Deterministic crypto.getRandomValues for _ensureSubscriptionIds fixtures:
+  // tests set __randWords to the sequence of uint32[4] chunks to return.
+  ctx.__randWords = [];
+  ctx.__randIdx = 0;
+  vm.runInContext(`globalThis.crypto = {
+    getRandomValues(arr) {
+      const w = globalThis.__randWords[globalThis.__randIdx++] || [1, 2, 3, 4];
+      for (let i = 0; i < arr.length; i++) arr[i] = (w[i] === undefined ? 0 : w[i]) >>> 0;
+      return arr;
+    }
+  };`, ctx, { filename: 'oracle-crypto-stub' });
   vm.runInContext(fs.readFileSync(path.join(ref, 'helper.js'), 'utf8'), ctx, { filename: 'helper.js' });
   vm.runInContext(fs.readFileSync(path.join(ref, 'vars.js'), 'utf8'), ctx, { filename: 'vars.js' });
   const extra = (MAIN_FUNCTIONS.map(n => extractFunction(mainSrc, n)).join('\n') + '\n'
@@ -185,6 +199,12 @@ const add = (group, obj) => { (fixtures[group] ||= []).push(obj); };
     ['domestic-null', { domesticDns: null, foreignDns: 'x' }],
     ['existing-layout-order', { localDns: true, directDns: '9.9.9.9', domesticDns: 'old', dnsOutboundDomain: ' localdns ' }],
     ['whitespace-outbound', { dnsOutboundDomain: '  \t ', directDnsDomains: 'geosite:cn' }],
+    ['preset-string-kept', { dnsPreset: 'russian', directDns: '9.9.9.9', directDnsDomains: 'x', foreignDns: '8.8.8.8', dnsOutboundDomain: 'localdns' }],
+    ['preset-non-string-inferred', { dnsPreset: 5, directDns: 'quic+local://223.5.5.5', directDnsDomains: 'geosite:cn, geosite:private', foreignDns: 'https://one.one.one.one/dns-query, https://dns.google/dns-query', dnsOutboundDomain: 'localdns' }],
+    ['preset-chinese-default-outbound', { directDns: 'quic+local://223.5.5.5', directDnsDomains: 'geosite:cn, geosite:private', foreignDns: 'https://one.one.one.one/dns-query, https://dns.google/dns-query', dnsOutboundDomain: 'localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query', dnsSystemResolveOutbound: true }],
+    ['preset-chinese-default-outbound-system-off', { directDns: 'quic+local://223.5.5.5', directDnsDomains: 'geosite:cn, geosite:private', foreignDns: 'https://one.one.one.one/dns-query, https://dns.google/dns-query', dnsOutboundDomain: 'localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query', dnsSystemResolveOutbound: false }],
+    ['preset-custom-lists', { directDns: '223.5.5.5', directDnsDomains: 'geosite:cn, geosite:private', foreignDns: 'https://one.one.one.one/dns-query, https://dns.google/dns-query', dnsOutboundDomain: 'localdns' }],
+    ['preset-missing-outbound-system-off', { directDns: 'quic+local://223.5.5.5', directDnsDomains: 'geosite:cn, geosite:private', foreignDns: 'https://one.one.one.one/dns-query, https://dns.google/dns-query', dnsSystemResolveOutbound: false }],
   ];
   for (const [id, input] of cases) {
     setVars({ advSettings: cloneJson(input) });
@@ -326,60 +346,25 @@ const groupNode = (id, name, type, source, filter) => ({
 });
 
 {
-  // _collectRouteNodeUris
   const profiles = {
-    Manual: { url: null, nodes: [
+    Manual: { id: 's_manual', url: null, nodes: [
       node('n1', 'Alpha', V1),
       node('n2', 'Beta', V2, { name: '' , address: 'beta.example.com' }),
-      node('g1', 'Group', 'pgroup://g1', { pg: { type: 'random', source: '', filter: '' } }),
-      node('n3', 'Alpha', V3), // duplicate remark: first wins
+      groupNode('g1', 'Group', 'random', '', ''),
+      node('n3', 'Alpha', V3), // duplicate remark
       node('n4', 'NoUri', '', { rawUri: '' }),
       node('n5', 'toString', V4),
       node('n6', 'constructor', V4),
       node('n7', 'num', V3, { name: 123 }),
     ] },
-    Sub: { url: 'https://s.example.com', nodes: [
+    Sub: { id: 's_sub', url: 'https://s.example.com', nodes: [
       node('s1', 'Gamma', V4),
       node('s2', '', V1, { name: null, address: 'AddrRemark' }),
       node('s3', '123', V1),
     ] },
   };
-  const rules = [
-    { enabled: true, outboundTag: 'Alpha' },
-    { enabled: false, outboundTag: 'Gamma' },
-    { enabled: true, outboundTag: 'proxy' },
-    { enabled: true, outboundTag: 'direct' },
-    { enabled: true, outboundTag: 'block' },
-    { enabled: true, outboundTag: 'group:g1' },
-    { enabled: true, outboundTag: 'Alpha' },
-    { outboundTag: 'beta.example.com' },
-    { enabled: 0, outboundTag: 'Gamma' },
-    { enabled: null, outboundTag: 'AddrRemark' },
-    { enabled: true, outboundTag: '' },
-    { enabled: true, outboundTag: 'Missing' },
-    { enabled: true, outboundTag: 'toString' },
-    { enabled: true, outboundTag: 'constructor' },
-    { enabled: true, outboundTag: '__proto__' },
-    { enabled: true, outboundTag: 'hasOwnProperty' },
-    { enabled: true, outboundTag: 'NoUri' },
-    { enabled: true, outboundTag: '123' },
-    { enabled: true, outboundTag: 'num' },
-    { enabled: 'false', outboundTag: 'Gamma' },
-    null,
-    { enabled: true },
-  ];
-  for (const [id, rl, cats] of [
-    ['mixed', rules, profiles],
-    ['no-rules', undefined, profiles],
-    ['empty-rules', [], profiles],
-    ['no-profiles', rules, {}],
-    ['proto-order', [{ enabled: true, outboundTag: '10' }, { enabled: true, outboundTag: '2' }, { enabled: true, outboundTag: 'Alpha' }, { enabled: true, outboundTag: 'Beta' }], { C: { nodes: [node('a', 'Alpha', V1), node('b', 'Beta', V2), node('c', '10', V3), node('d', '2', V4)] } }],
-  ]) {
-    setVars({ profiles: cloneJson(cats), advSettings: { routingRules: cloneJson(rl) } });
-    add('_collectRouteNodeUris', { id, profiles: cats, rules: rl, expectedText: evalIn('JSON.stringify(_collectRouteNodeUris())') });
-  }
 
-  // _nodeRemark / _findNodeByRemark
+  // _nodeRemark
   const remarkNodes = [
     {}, { name: 'N' }, { address: 'A' }, { name: '', address: 'A' }, { name: null, address: 'A' },
     { name: 123, address: 'A' }, { name: ['x'], address: 'A' }, { name: '0', address: 'A' }, null, 'str',
@@ -391,12 +376,235 @@ const groupNode = (id, name, type, source, filter) => ({
     delete ctx.__tmp;
     add('_nodeRemark', { id: `case-${i}`, input: n, expected: JSON.parse(r) });
   }
-  for (const [id, remark] of [['Alpha', 'Alpha'], ['Beta-address', 'beta.example.com'], ['123-number-node', 123], ['123-string-node', '123'], ['missing', 'Nope'], ['empty', '']]) {
-    setVars({ profiles: cloneJson(profiles) });
-    ctx.__tmp = jsonStr(remark);
-    const r = evalIn('JSON.stringify(_findNodeByRemark(JSON.parse(__tmp)))');
+
+  // _ruleOutboundFields / _ruleOutboundType
+  const ruleFieldCases = [
+    ['defaults', {}],
+    ['builtin', { outboundTag: 'proxy' }],
+    ['empty-tag', { outboundTag: '' }],
+    ['numeric-tag', { outboundTag: 123 }],
+    ['object-tag', { outboundTag: { a: 1 } }],
+    ['falsy-tag', { outboundTag: 0 }],
+    ['subscription-string', { outboundTag: 'A', subscriptionId: 's_1' }],
+    ['subscription-empty', { subscriptionId: '' }],
+    ['subscription-number', { subscriptionId: 7, nodeId: 'n1' }],
+    ['node-empty', { nodeId: '' }],
+    ['all', { outboundTag: 'N', subscriptionId: 's_1', nodeId: 'n1', extra: 1 }],
+    ['null-fields', { outboundTag: null, subscriptionId: null, nodeId: null }],
+  ];
+  for (const [id, rule] of ruleFieldCases) {
+    ctx.__tmp = jsonStr(rule);
+    const fields = JSON.parse(evalIn('JSON.stringify(_ruleOutboundFields(JSON.parse(__tmp)))'));
+    let type = null, threw = false;
+    try { type = evalIn('_ruleOutboundType(JSON.parse(__tmp))'); } catch (e) { threw = true; }
     delete ctx.__tmp;
-    add('_findNodeByRemark', { id, profiles, remark, expected: JSON.parse(r) });
+    add('_ruleOutboundFields', { id, rule, expected: fields });
+    if (!threw) add('_ruleOutboundType', { id, rule, expected: type });
+  }
+  for (const [id, rule] of [
+    ['builtin-direct', { outboundTag: 'direct' }],
+    ['builtin-block', { outboundTag: 'block' }],
+    ['group', { outboundTag: 'group:g1' }],
+    ['empty-group', { outboundTag: 'group:' }],
+    ['node-name', { outboundTag: 'Alpha' }],
+    ['empty-tag-defaults-proxy', { outboundTag: '' }],
+    ['missing-tag-defaults-proxy', {}],
+    ['subscription-overrides-group', { outboundTag: 'group:g1', subscriptionId: 's_1' }],
+    ['nodeid-number', { outboundTag: 'proxy', nodeId: 5 }],
+    ['empty-sub-keeps-group', { outboundTag: 'group:g1', subscriptionId: '', nodeId: '' }],
+    ['proto-tag', { outboundTag: '__proto__' }],
+    ['case-sensitive', { outboundTag: 'Proxy' }],
+  ]) {
+    ctx.__tmp = jsonStr(rule);
+    const type = evalIn('_ruleOutboundType(JSON.parse(__tmp))');
+    delete ctx.__tmp;
+    add('_ruleOutboundType', { id, rule, expected: type });
+  }
+
+  // _routeNodeLabels
+  const labelProfiles = {
+    Manual: { id: 's_manual', url: null, nodes: [
+      node('n1', 'Alpha', V1),
+      node('n2', 'Beta', V2, { name: '', address: 'beta.example.com' }),
+      groupNode('g1', 'Alpha', 'random', '', ''),
+      node('n3', 'Alpha', V3),
+      node('n4', 'Alpha', V4),
+      node('n5', '', V1, { name: null, address: '' }),
+      node('n6', '', V2, { name: null, address: '' }),
+      node('n7', 123, V3, { name: 123 }),
+      node('n8', '123', V4),
+      node('n9', 'Same', V4),
+      node('n10', 'Same', V3),
+    ] },
+    Empty: { id: 's_empty', nodes: [] },
+  };
+  for (const [id, cat] of [['mixed', 'Manual'], ['empty', 'Empty']]) {
+    setVars({ profiles: cloneJson(labelProfiles) });
+    ctx.__tmp = jsonStr(cat);
+    const res = evalIn(`(() => {
+      const cat = JSON.parse(__tmp);
+      const labels = _routeNodeLabels(cat);
+      return JSON.stringify(profiles[cat].nodes.map(n => labels.has(n) ? labels.get(n) : null));
+    })()`);
+    delete ctx.__tmp;
+    add('_routeNodeLabels', { id, profiles: labelProfiles, category: cat, expected: JSON.parse(res) });
+  }
+
+  // _uniqueRouteNode / _boundRouteNode / _resolveRouteNode
+  const routeNodes = [
+    node('n1', 'Alpha', V1),
+    node('n2', 'Beta', V2),
+    node('n3', 'Alpha', V3),
+    node('n4', '', V4, { name: null, address: 'Addr' }),
+    node('n5', 123, V3, { name: 123 }),
+    groupNode('g1', 'Alpha', 'random', '', ''),
+    node('n6', 'Solo', V1),
+  ];
+  const uniqueCases = [
+    ['alpha-duplicate', 'Alpha'], ['solo', 'Solo'], ['addr', 'Addr'], ['numeric-123', 123],
+    ['numeric-string-123', '123'], ['group-only-name', 'Group'], ['missing', 'Nope'], ['empty', ''],
+  ];
+  for (const [id, name] of uniqueCases) {
+    setVars({});
+    ctx.__tmp = jsonStr({ nodes: routeNodes, name });
+    const res = evalIn('(() => { const a = JSON.parse(__tmp); return JSON.stringify(_uniqueRouteNode(a.nodes, a.name)); })()');
+    delete ctx.__tmp;
+    add('_uniqueRouteNode', { id, nodes: routeNodes, name, expected: JSON.parse(res) });
+  }
+  const boundRules = [
+    ['by-id', { nodeId: 'n2', outboundTag: 'ignored' }],
+    ['by-id-group', { nodeId: 'g1', outboundTag: 'Solo' }],
+    ['by-id-missing', { nodeId: 'nope', outboundTag: 'Alpha' }],
+    ['by-remark-solo', { outboundTag: 'Solo' }],
+    ['by-remark-dup', { outboundTag: 'Alpha' }],
+    ['by-remark-addr', { outboundTag: 'Addr' }],
+    ['by-remark-numeric', { outboundTag: 123 }],
+    ['no-nodeid-empty', { nodeId: '', outboundTag: 'Solo' }],
+  ];
+  for (const [id, rule] of boundRules) {
+    setVars({});
+    ctx.__tmp = jsonStr({ nodes: routeNodes, rule });
+    const res = evalIn('(() => { const a = JSON.parse(__tmp); const v = _boundRouteNode(a.nodes, a.rule); return JSON.stringify(v === undefined ? null : v); })()');
+    delete ctx.__tmp;
+    add('_boundRouteNode', { id, nodes: routeNodes, rule, expected: JSON.parse(res) });
+  }
+  const resolveRules = [
+    ['legacy-first', { outboundTag: 'Alpha' }],
+    ['legacy-solo', { outboundTag: 'Solo' }],
+    ['legacy-numeric-strict', { outboundTag: '123' }],
+    ['bound-manual', { outboundTag: 'Alpha', subscriptionId: 's_manual', nodeId: 'n1' }],
+    ['bound-dup-remark-id', { outboundTag: 'Alpha', subscriptionId: 's_manual', nodeId: 'n3' }],
+    ['bound-sub', { outboundTag: 'Gamma', subscriptionId: 's_sub', nodeId: 's1' }],
+    ['bound-wrong-cat', { outboundTag: 'Alpha', subscriptionId: 's_sub', nodeId: 'n1' }],
+    ['bound-missing-node', { outboundTag: 'Alpha', subscriptionId: 's_manual', nodeId: 'missing' }],
+    ['nodeid-without-sub', { outboundTag: 'Alpha', nodeId: 'n1' }],
+    ['legacy-unknown-sub-cat', { outboundTag: 'Gamma', subscriptionId: 's_nope' }],
+    ['legacy-addr', { outboundTag: 'AddrRemark' }],
+  ];
+  for (const [id, rule] of resolveRules) {
+    setVars({ profiles: cloneJson(profiles) });
+    ctx.__tmp = jsonStr(rule);
+    const res = evalIn('(() => { const r = _resolveRouteNode(JSON.parse(__tmp)); return JSON.stringify(r); })()');
+    delete ctx.__tmp;
+    add('_resolveRouteNode', { id, profiles, rule, expected: JSON.parse(res) });
+  }
+
+  // _resolveRouteTargets
+  const targetRules = [
+    { enabled: true, outboundTag: 'Alpha' },
+    { enabled: false, outboundTag: 'Gamma' },
+    { enabled: true, outboundTag: 'proxy' },
+    { enabled: true, outboundTag: 'group:g1' },
+    { enabled: true, outboundTag: 'Beta' },
+    { outboundTag: 'beta.example.com' },
+    { enabled: 0, outboundTag: 'Gamma' },
+    { enabled: true, outboundTag: 'Missing' },
+    { enabled: true, outboundTag: 'NoUri' },
+    { enabled: true, outboundTag: 'num' },
+    { enabled: true, outboundTag: 'ref:legacy' },
+    { enabled: true, outboundTag: 'node-id-bound', subscriptionId: 's_manual', nodeId: 'n1' },
+    { enabled: true, outboundTag: 'old-name', subscriptionId: 's_manual', nodeId: 'n3' },
+    { enabled: true, outboundTag: 'Gamma', subscriptionId: 's_sub', nodeId: 's1' },
+    { enabled: true, outboundTag: 'Gone', subscriptionId: 's_sub', nodeId: 'missing' },
+    { enabled: true, outboundTag: 'ext:x', ext: true },
+    { enabled: true, outboundTag: 'no-sub-binding', subscriptionId: 's_manual', nodeId: 'n2' },
+    null,
+    { enabled: true },
+  ];
+  for (const [id, rl, cats] of [
+    ['mixed', targetRules, profiles],
+    ['no-rules', undefined, profiles],
+    ['empty-rules', [], profiles],
+    ['no-profiles', targetRules, {}],
+    ['proto-order', [{ enabled: true, outboundTag: '10' }, { enabled: true, outboundTag: '2' }, { enabled: true, outboundTag: 'Alpha' }, { enabled: true, outboundTag: 'Beta' }], { C: { id: 's_c', nodes: [node('a', 'Alpha', V1), node('b', 'Beta', V2), node('c', '10', V3), node('d', '2', V4)] } }],
+    ['duplicate-overwrite', [{ enabled: true, outboundTag: 'node-id-bound', subscriptionId: 's_manual', nodeId: 'n1' }, { enabled: true, outboundTag: 'loud', subscriptionId: 's_manual', nodeId: 'n1' }], profiles],
+    ['ref-name-prefix', [{ enabled: true, outboundTag: 'ref:Solo' }], { A: { id: 's_a', nodes: [node('x', 'ref:Solo', V1)] } }],
+  ]) {
+    setVars({ profiles: cloneJson(cats), advSettings: { routingRules: cloneJson(rl) } });
+    const res = evalIn('JSON.stringify(_resolveRouteTargets())');
+    add('_resolveRouteTargets', { id, profiles: cats, rules: rl, expected: JSON.parse(res) });
+  }
+
+  // _syncRouteNodes / _syncRouteNodeName
+  const syncCat = { id: 's_cat', url: 'https://s.example.com', nodes: [
+    node('n1', 'Alpha', V1),
+    node('n2', 'Beta', V2),
+    node('n3', 'Alpha', V3),
+    node('n4', 'Gamma', V4),
+    groupNode('g1', 'Alpha', 'random', '', ''),
+  ] };
+  const syncRuleSets = [
+    ['no-change', [{ outboundTag: 'Alpha', subscriptionId: 's_cat', nodeId: 'n1' }]],
+    ['rename-tag', [{ outboundTag: 'Old Alpha', subscriptionId: 's_cat', nodeId: 'n1' }]],
+    ['rebind-by-previous', [{ outboundTag: 'Alpha', subscriptionId: 's_cat', nodeId: 'old-id' }]],
+    ['dup-remark-missing', [{ outboundTag: 'Alpha', subscriptionId: 's_cat', nodeId: 'old-id' }], ['old-id']],
+    ['nodeid-not-in-previous', [{ outboundTag: 'Alpha', subscriptionId: 's_cat', nodeId: 'other-old' }], ['old-id']],
+    ['previous-dup-name', [{ outboundTag: 'Alpha', subscriptionId: 's_cat', nodeId: 'old-id' }], ['old-id', 'old-id2']],
+    ['other-sub', [{ outboundTag: 'Alpha', subscriptionId: 's_other', nodeId: 'old-id' }]],
+    ['group-node', [{ outboundTag: 'Alpha', subscriptionId: 's_cat', nodeId: 'g1' }]],
+    ['missing-remark', [{ subscriptionId: 's_cat', nodeId: 'old-id' }]],
+    ['no-sub-id', [{ outboundTag: 'Alpha', subscriptionId: 's_cat', nodeId: 'n1' }], undefined, { id: undefined }],
+    ['no-rules', undefined],
+  ];
+  for (const [id, rules, prevIdsOverride, catOverride] of syncRuleSets) {
+    const prevIds = prevIdsOverride || ['old-id'];
+    const prevNodes = prevIds.map((pid, i) => node(pid, 'Alpha', i === 0 ? V1 : V3));
+    const cats = { Cat: catOverride ? { ...syncCat, id: catOverride.id } : syncCat };
+    setVars({ profiles: cloneJson(cats), advSettings: rules === undefined ? {} : { routingRules: cloneJson(rules) } });
+    ctx.__tmp = jsonStr(prevNodes);
+    const res = evalIn(`(() => {
+      const prev = JSON.parse(__tmp);
+      const r = _syncRouteNodes(profiles.Cat, prev);
+      return JSON.stringify({ result: r, routingRules: advSettings.routingRules === undefined ? null : advSettings.routingRules });
+    })()`);
+    delete ctx.__tmp;
+    add('_syncRouteNodes', { id, cat: cats.Cat, previous: prevNodes, rules: rules === undefined ? null : rules, expected: JSON.parse(res) });
+  }
+  const syncNameRules = [
+    ['rename-bound', [{ outboundTag: 'Alpha', subscriptionId: 's_cat', nodeId: 'n1' }, { outboundTag: 'Other', subscriptionId: 's_other', nodeId: 'n1' }], 'n1', 'Alpha Renamed'],
+    ['unchanged-name', [{ outboundTag: 'Alpha', subscriptionId: 's_cat', nodeId: 'n1' }], 'n1', 'Alpha'],
+    ['no-matching-rule', [{ outboundTag: 'Alpha', subscriptionId: 's_other', nodeId: 'n1' }], 'n1', 'Renamed'],
+    ['no-cat-id', [{ outboundTag: 'Alpha', subscriptionId: 's_cat', nodeId: 'n1' }], 'n1', 'Renamed', { id: undefined }],
+    ['remark-falls-to-address', [{ outboundTag: 'Gamma', subscriptionId: 's_cat', nodeId: 'n4' }], 'n4', { name: '', address: 'NewAddr' }],
+  ];
+  for (const [id, rules, idxOrId, newName, catOverride] of syncNameRules) {
+    const idx = syncCat.nodes.findIndex(n => n.id === idxOrId);
+    const oldNode = cloneJson(syncCat.nodes[idx]);
+    const newNode = typeof newName === 'string' ? { ...oldNode, name: newName } : { ...oldNode, ...newName };
+    const cats = { Cat: catOverride ? { ...syncCat, id: catOverride.id } : syncCat };
+    let writes = [];
+    ctx.writeFileB64 = (p, content, cb) => { writes.push([p, content]); if (cb) cb('', '', 0); };
+    setVars({ profiles: cloneJson(cats), advSettings: { routingRules: cloneJson(rules) } });
+    ctx.__tmp = jsonStr(newNode);
+    const res = evalIn(`(() => {
+      const node = JSON.parse(__tmp);
+      _syncRouteNodeName(profiles.Cat, ${idx}, node);
+      return JSON.stringify(advSettings.routingRules);
+    })()`);
+    delete ctx.__tmp;
+    ctx.writeFileB64 = () => {};
+    const expected = JSON.parse(res);
+    add('_syncRouteNodeName', { id, cat: cats.Cat, index: idx, node: newNode, rules, expected: { routingRules: expected, wrote: writes.length > 0 } });
   }
 
   // policy group helpers
@@ -465,6 +673,30 @@ const groupNode = (id, name, type, source, filter) => ({
     add('_policyGroupNodes', { id, profiles: pgProfiles, group: g, expected: JSON.parse(r) });
   }
 
+  const rules = [
+    { enabled: true, outboundTag: 'Alpha' },
+    { enabled: false, outboundTag: 'Gamma' },
+    { enabled: true, outboundTag: 'proxy' },
+    { enabled: true, outboundTag: 'direct' },
+    { enabled: true, outboundTag: 'block' },
+    { enabled: true, outboundTag: 'group:g1' },
+    { enabled: true, outboundTag: 'Alpha' },
+    { outboundTag: 'beta.example.com' },
+    { enabled: 0, outboundTag: 'Gamma' },
+    { enabled: null, outboundTag: 'AddrRemark' },
+    { enabled: true, outboundTag: '' },
+    { enabled: true, outboundTag: 'Missing' },
+    { enabled: true, outboundTag: 'toString' },
+    { enabled: true, outboundTag: 'constructor' },
+    { enabled: true, outboundTag: '__proto__' },
+    { enabled: true, outboundTag: 'hasOwnProperty' },
+    { enabled: true, outboundTag: 'NoUri' },
+    { enabled: true, outboundTag: '123' },
+    { enabled: true, outboundTag: 'num' },
+    { enabled: 'false', outboundTag: 'Gamma' },
+    null,
+    { enabled: true },
+  ];
   const ruleSets = [
     ['mixed', [{ enabled: true, outboundTag: 'group:g2' }, { enabled: false, outboundTag: 'group:g1' }, { outboundTag: 'group:g2' }, { outboundTag: 'group:g1' }, { outboundTag: 'proxy' }, { outboundTag: 'group:' }, {}, null]],
     ['empty', []], ['none', undefined], ['no-group', [{ enabled: true, outboundTag: 'direct' }]],
@@ -525,7 +757,7 @@ const groupNode = (id, name, type, source, filter) => ({
 
   // _resolveXrayConfig
   const resolveProfiles = {
-    Manual: { url: null, nodes: [
+    Manual: { id: 's_manual', url: null, nodes: [
       { id: 'v1', name: 'Alpha', protocol: 'vless', address: 'a.example.com', port: '443', uuid: UUID, security: 'tls', rawUri: V1 },
       { id: 'v2', name: 'Beta', protocol: 'trojan', address: 'b.example.com', port: '443', uuid: 'pw', security: 'tls', rawUri: V2 },
       groupNode('g1', 'G1', 'leastPing', '', ''),
@@ -533,6 +765,11 @@ const groupNode = (id, name, type, source, filter) => ({
       groupNode('g3', 'G3', 'roundRobin', '', '('),
       groupNode('g4', 'G4', 'leastLoad', 'Manual', 'Alpha'),
       node('ch', 'ChainNode', CHAIN),
+      node('v5', 'Alpha', V3),
+    ] },
+    Sub: { id: 's_sub', url: 'https://s.example.com', nodes: [
+      { id: 's1', name: 'Alpha', protocol: 'ss', address: 'c.example.com', port: '8388', uuid: 'pw', security: 'aes-256-gcm', rawUri: V3 },
+      { id: 's2', name: 'Alpha', protocol: 'vless', address: 'd.example.com', port: '8443', uuid: UUID, security: 'reality', rawUri: V4 },
     ] },
   };
   const baseSettings = { localDns: false, directDns: '9.9.9.9', dnsOutboundDomain: '1.1.1.1', mtu: 1400, loglevel: 'warning' };
@@ -561,6 +798,18 @@ const groupNode = (id, name, type, source, filter) => ({
     ['chain-raw-uri', { routingRules: [] }, {}, CHAIN, undefined],
     ['chain-invalid-hops', { routingRules: [] }, {}, 'chain://localhost/?hop1=vless%3A%2F%2Fu%40x%3A443', undefined],
     ['pgroup-missing-uri', {}, {}, 'pgroup://g1', undefined],
+    ['route-bound-node-and-dup-remark', { localDns: true, routingRules: [
+      { enabled: true, outboundTag: 'old', subscriptionId: 's_manual', nodeId: 'v1', domain: 'bound.example.com' },
+      { enabled: true, outboundTag: 'old2', subscriptionId: 's_sub', nodeId: 's2', domain: 'bound2.example.com' },
+      { enabled: true, outboundTag: 'Alpha', domain: 'legacy-dup.example.com' },
+      { enabled: true, outboundTag: 'Alpha', subscriptionId: 's_manual', nodeId: 'missing', domain: 'gone.example.com' },
+      { enabled: true, outboundTag: 'ref:legacy', domain: 'refname.example.com' },
+    ] }, resolveProfiles, V1, undefined],
+    ['dns-preset-russian', { localDns: true, dnsPreset: 'russian', directDns: 'custom-dns', directDnsDomains: 'custom.domain', foreignDns: 'foreign-dns', routingRules: [] }, {}, V1, undefined],
+    ['dns-preset-global', { localDns: true, dnsPreset: 'global', directDns: 'custom-dns', directDnsDomains: 'custom.domain', foreignDns: 'foreign-dns', dnsOutboundDomain: '8.8.8.8', routingRules: [] }, {}, V1, undefined],
+    ['dns-preset-custom-unknown', { localDns: true, dnsPreset: 'bogus', directDns: 'custom-dns', directDnsDomains: 'geosite:category-ru, domain:example.com', foreignDns: 'foreign-dns', routingRules: [] }, {}, V1, undefined],
+    ['dns-preset-localdns-off-defaults', { localDns: false, dnsPreset: 'russian', routingRules: [] }, {}, V1, undefined],
+    ['route-no-profiles-bound-rule', { localDns: true, routingRules: [{ enabled: true, outboundTag: 'x', subscriptionId: 's_manual', nodeId: 'v1', domain: 'a.com' }, { enabled: true, outboundTag: 'Beta', domain: 'b.com' }] }, {}, V1, undefined],
   ];
   for (const [id, settings, projs, rawUri, extGroup] of resolveCases) {
     setVars({ profiles: cloneJson(projs), advSettings: cloneJson(settings), hostsFileText: '', activeConfig: null });
@@ -600,8 +849,12 @@ const groupNode = (id, name, type, source, filter) => ({
     `vless://${UUID}@[2001:db8::1]:8443?security=tls#v6`,
     `vless://${UUID}@2001:db8::1:8443?security=tls#barev6`,
     `vless://${UUID}@example.com:443?security=tls&insecure=1&allowInsecure=1&pcs=pin&ech=echval&vcn=vc&fm=${encodeURIComponent(JSON.stringify({ tcp: [{ type: 'fragment', length: '10-20' }] }))}#fm`,
-    `trojan://p%40ss@example.com:443?security=tls&sni=x&alpn=h2&fp=ios&allowInsecure=true&pcs=p&ech=e&vcn=v&fm=%7B%22udp%22%3A%5B%5D%7D#Trojan`,
-    `trojan://pw@example.com:443?security=reality&pbk=k&sid=1&spx=sp&pqv=q&type=ws&path=%2Ft#trw`,
+    `vless://${UUID}@example.com:443?security=tls&sni=example.com&spoof=www.example.com&spoofMethod=low-ttl&spoofCount=3&spoofTTL=7#spoof1`,
+    `vless://${UUID}@example.com:443?security=tls&sni=example.com&spoof=decoy.example.com&spoofMethod=decoy222#spoof2`,
+    `vless://${UUID}@example.com:443?security=tls&sni=example.com&spoof=www.example.com#spoof3`,
+    `vless://${UUID}@example.com:443?security=reality&sni=example.com&pbk=PK&sid=ab&spoof=www.example.com&spoofMethod=wrong-sequence&spoofCount=2&spoofTTL=99#spoof4`,
+    `trojan://p%40ss@example.com:443?security=tls&sni=x&alpn=h2&fp=ios&allowInsecure=true&pcs=p&ech=e&vcn=v&spoof=sp.example.com&spoofMethod=decoy222&spoofTTL=bad&fm=%7B%22udp%22%3A%5B%5D%7D#Trojan`,
+    `trojan://pw@example.com:443?security=reality&pbk=k&sid=1&spx=sp&pqv=q&type=ws&path=%2Ft&spoof=r.example.com&spoofMethod=low-ttl&spoofCount=4&spoofTTL=12abc#trw`,
     vmessOf(),
     vmessOf({ net: 'tcp', type: 'http', host: 'th.com', path: '/tp' }),
     vmessOf({ net: 'kcp', type: 'wechat-video', host: 'kh.com', seed: 'sd', port: 8443, tls: '' }),
@@ -617,8 +870,9 @@ const groupNode = (id, name, type, source, filter) => ({
     vmessOf({ allowInsecure: 1, aid: 2, fm: { tcp: [] } }),
     vmessOf({ fm: 'not-json', finalmask: '{"udp":[]}', sni: '', alpn: 'h2' }),
     vmessOf({ aid: undefined, port: 443, add: 'add.example.com', ps: '' }),
-    `ss://${ssUser('aes-256-gcm', 'p@ss')}@ss.example.com:8388?type=ws&security=tls&sni=s.example.com&alpn=h2&fp=chrome&pcs=p&ech=e&vcn=v&path=%2Fsp&host=sh.example.com&fm=%7B%22tcp%22%3A%5B%5D%7D#SS%20WS`,
-    `ss://${ssUser('chacha20-poly1305', 'pw')}@ss.example.com:443?type=grpc&security=reality&pbk=k&sid=s&spx=x&pqv=q&serviceName=svc&mode=gun&authority=a#SSR`,
+    vmessOf({ spoof: 'spoof-vmess.example.com', spoofMethod: 'low-ttl', spoofCount: '3', spoofTTL: '5' }),
+    `ss://${ssUser('aes-256-gcm', 'p@ss')}@ss.example.com:8388?type=ws&security=tls&sni=s.example.com&alpn=h2&fp=chrome&pcs=p&ech=e&vcn=v&spoof=sp.example.com&spoofMethod=low-ttl&spoofCount=2&spoofTTL=6&path=%2Fsp&host=sh.example.com&fm=%7B%22tcp%22%3A%5B%5D%7D#SS%20WS`,
+    `ss://${ssUser('chacha20-poly1305', 'pw')}@ss.example.com:443?type=grpc&security=reality&pbk=k&sid=s&spx=x&pqv=q&spoof=sp.example.com&spoofMethod=decoy222&spoofTTL=9&serviceName=svc&mode=gun&authority=a#SSR`,
     `ss://${ssUser('aes-128-gcm', 'pw')}@ss.example.com:8388?type=tcp&headerType=http&host=h&path=%2Fp#SSTCP`,
     `ss://${ssUser('aes-128-gcm', 'pw')}@ss.example.com:8388?type=kcp&headerType=wechat-video&host=h&seed=s#SSKCP`,
     `ss://${ssUser('aes-128-gcm', 'pw')}@ss.example.com:8388?type=httpupgrade&host=h&path=%2Fu#SSHU`,
@@ -711,6 +965,19 @@ const groupNode = (id, name, type, source, filter) => ({
     [{ name: 'N', uuid: 'u', security: 'reality', network: 'tcp', publicKey: 'pk', shortId: 'sid', spiderX: '/sp', pqv: 'pq' }, 'vless'],
     [{ name: 'N', uuid: 'u', security: 'tls', alpn: 'h2', sni: 's', fingerprint: 'chrome', allowInsecure: true, pcs: 'p', ech: 'e', vcn: 'v', finalMask: '{"x":1}' }, 'vless'],
     [{ name: 'N', uuid: 'u', security: 'tls', sni: 's', alpn: 'h2', fingerprint: 'chrome', pcs: 'p', ech: 'e', vcn: 'v' }, 'vless'],
+    [{ name: 'N', uuid: 'u', security: 'tls', sni: 's', spoof: 'sp.example.com', spoofMethod: 'low-ttl', spoofCount: '3', spoofTTL: '5' }, 'vless'],
+    [{ name: 'N', uuid: 'u', security: 'tls', sni: 's', spoof: 'sp.example.com', spoofMethod: 'decoy222', spoofCount: '', spoofTTL: '' }, 'vless'],
+    [{ name: 'N', uuid: 'u', security: 'tls', sni: 's', spoof: 'sp.example.com', spoofMethod: 'wrong-sequence', spoofCount: '0', spoofTTL: '9' }, 'vless'],
+    [{ name: 'N', uuid: 'u', security: 'tls', sni: 's', spoof: 'sp.example.com', spoofMethod: '', spoofCount: '2', spoofTTL: '9' }, 'vless'],
+    [{ name: 'N', uuid: 'u', security: 'reality', network: 'tcp', publicKey: 'k', shortId: 's', spiderX: 'x', spoof: 'sp.example.com', spoofMethod: 'low-ttl', spoofCount: '2', spoofTTL: '12abc' }, 'trojan'],
+    [{ name: 'N', uuid: 'u', security: 'tls', spoof: 'sp.example.com', spoofMethod: 'low-ttl', spoofTTL: '0' }, 'vless'],
+    [{ name: 'N', uuid: 'u', security: 'tls', spoof: 'sp.example.com', spoofMethod: 'low-ttl', spoofTTL: 'abc' }, 'vless'],
+    [{ name: 'N', uuid: 'u', security: 'tls', spoof: 'sp.example.com', spoofMethod: 'low-ttl', spoofCount: '4', spoofTTL: 8 }, 'vless'],
+    [{ name: 'N', uuid: 'u', security: 'tls', spoof: 'sp.example.com', spoofMethod: 0, spoofCount: 0, spoofTTL: 166 }, 'vless'],
+    [{ name: 'N', ssMethod: 'aes-256-gcm', uuid: 'pw', address: 'a.com', port: '8388', network: 'ws', security: 'tls', sni: 's', spoof: 'sp.example.com', spoofMethod: 'decoy222', spoofCount: '2', spoofTTL: '6', wsPath: '/p', wsHost: 'h' }, 'shadowsocks'],
+    [{ name: 'N', ssMethod: 'aes-256-gcm', uuid: 'pw', address: 'a.com', port: '8388', network: 'grpc', security: 'reality', publicKey: 'k', shortId: 's', spoof: 'sp.example.com', spoofMethod: 'low-ttl', spoofCount: '2', spoofTTL: '6', grpcServiceName: 'svc' }, 'shadowsocks'],
+    [{ name: 'N', address: 'a.com', port: '443', uuid: 'u', network: 'ws', security: 'tls', sni: 's', wsPath: '/p', wsHost: 'h', spoof: 'sp.example.com', spoofMethod: 'low-ttl', spoofCount: '3', spoofTTL: '5' }, 'vmess'],
+    [{ name: 'N', address: 'a.com', port: '443', uuid: 'u', network: 'ws', security: 'none', wsPath: '/p', wsHost: 'h', spoof: 'sp.example.com', spoofMethod: 'low-ttl', spoofCount: '3', spoofTTL: '5' }, 'vmess'],
     [{ name: 'A B/✓&=', address: '例子.com', port: '8443', uuid: 'u@x/y', security: 'tls', network: 'ws', wsPath: '/p?a=1&b=2', wsHost: 'h.example.com', sni: 's.example.com', alpn: 'h2,http/1.1' }, 'vless'],
     [{ name: 'N', ssMethod: 'aes-256-gcm', uuid: 'p@ss:word', address: '2001:db8::1', port: '8388', network: 'ws', security: 'tls', sni: 's', alpn: 'h2', fingerprint: 'chrome', pcs: 'p', ech: 'e', vcn: 'v', wsPath: '/p', wsHost: 'h' }, 'shadowsocks'],
     [{ name: 'N', ssMethod: 'chacha20-poly1305', uuid: 'pw', address: 'ss.example.com', port: '8388', network: 'grpc', security: 'reality', publicKey: 'k', shortId: 's', spiderX: 'x', pqv: 'q', grpcServiceName: 'svc', grpcMode: 'gun', grpcAuth: 'a' }, 'shadowsocks'],
@@ -1035,44 +1302,108 @@ dips
     add('_uniqueNodeId', { id: `case-${i}`, nodes, base, expected: ctx._uniqueNodeId(nodes, base) });
   }
 
-  // _migrateNodeIds
+  // _migrateNodeIds (category ids seeded so _ensureSubscriptionIds is a no-op)
   const migCases = [
     ['basic', {
-      Manual: { url: null, nodes: [
+      Manual: { id: 's_manual', url: null, nodes: [
         { id: 'rand1', protocol: 'vless', address: 'a.com', port: '443', uuid: 'u', security: 'tls', rawUri: V1 },
         { id: 'h_abc', protocol: 'vless', address: 'b.com', port: '443', uuid: 'u', security: 'tls', rawUri: V2 },
         { id: 'h_abc-2', protocol: 'vless', address: 'c.com', port: '443', uuid: 'u', security: 'tls', rawUri: V3 },
         groupNode('g1', 'G', 'random', '', ''),
         { id: 'old', protocol: 'trojan', address: 'b.com', port: '443', uuid: 'u', security: 'tls', rawUri: V2 },
       ] },
-      Sub: { url: 'x', nodes: [
+      Sub: { id: 's_sub', url: 'x', nodes: [
         { protocol: 'vless', address: 'noid.com', port: '443', uuid: 'u', security: 'tls', rawUri: V4 },
       ] },
     }, 'Manual:rand1'],
     ['active-other-cat', {
-      A: { nodes: [{ id: 'old', rawUri: V1 }, { id: 'old2', rawUri: V1 }] },
-      B: { nodes: [{ id: 'x', rawUri: V2 }] },
+      A: { id: 's_a', nodes: [{ id: 'old', rawUri: V1 }, { id: 'old2', rawUri: V1 }] },
+      B: { id: 's_b', nodes: [{ id: 'x', rawUri: V2 }] },
     }, 'B:old'],
-    ['active-missing', { A: { nodes: [{ id: 'old', rawUri: V1 }] } }, 'A:nope'],
-    ['active-hash-stable', { A: { nodes: [{ id: 'h_zzz', rawUri: V1 }] } }, 'A:h_zzz'],
+    ['active-missing', { A: { id: 's_a', nodes: [{ id: 'old', rawUri: V1 }] } }, 'A:nope'],
+    ['active-hash-stable', { A: { id: 's_a', nodes: [{ id: 'h_zzz', rawUri: V1 }] } }, 'A:h_zzz'],
     ['empty', {}, null],
-    ['non-string-id', { A: { nodes: [{ id: 5, rawUri: V1 }, { id: 'h_x9-3', rawUri: V2 }, { id: 'h_bad!', rawUri: V3 }] } }, 'A:5'],
-    ['no-id', { A: { nodes: [{ rawUri: V1 }] } }, 'A:undefined'],
+    ['non-string-id', { A: { id: 's_a', nodes: [{ id: 5, rawUri: V1 }, { id: 'h_x9-3', rawUri: V2 }, { id: 'h_bad!', rawUri: V3 }] } }, 'A:5'],
+    ['no-id', { A: { id: 's_a', nodes: [{ rawUri: V1 }] } }, 'A:undefined'],
   ];
   for (const [id, projs, active] of migCases) {
     let savedP = 0, savedA = 0;
     ctx.saveProfiles = () => { savedP++; };
     ctx.saveActiveConfig = () => { savedA++; };
-    setVars({ profiles: cloneJson(projs), activeConfig: active });
+    setVars({ profiles: cloneJson(projs), advSettings: {}, activeConfig: active });
     ctx._migrateNodeIds();
     const snap = JSON.parse(evalIn('JSON.stringify({ profiles, activeConfig })'));
     add('_migrateNodeIds', { id, input: { profiles: projs, activeConfig: active }, expected: { ...snap, savedProfiles: savedP, savedActive: savedA } });
   }
   ctx.saveProfiles = () => {}; ctx.saveActiveConfig = () => {};
 
+  // _ensureSubscriptionIds (deterministic crypto stub sequence)
+  const ensureCases = [
+    ['no-categories', {}, []],
+    ['valid-kept', { A: { id: 's_a', nodes: [] }, B: { id: 's_b', nodes: [] } }, []],
+    ['falsy-skipped', { A: null, B: { id: 's_b', nodes: [] }, C: false }, []],
+    ['assign-missing', { A: { nodes: [] }, B: { nodes: [] } }, [[1, 2, 3, 4], [31, 32, 35, 36]]],
+    ['replace-wrong-types', { A: { id: 123, nodes: [] }, B: { id: '', nodes: [] }, C: { id: null, nodes: [] } }, [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]]],
+    ['duplicate-and-collision', { A: { id: 's_1234', nodes: [] }, B: { id: 's_1234', nodes: [] }, C: { nodes: [] } }, [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]]],
+    ['numeric-category-order', { 2: { nodes: [] }, B: { nodes: [] }, 10: { nodes: [] } }, [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]]],
+  ];
+  for (const [id, projs, randWords] of ensureCases) {
+    setVars({ profiles: cloneJson(projs), __randWords: randWords, __randIdx: 0 });
+    const changed = evalIn('_ensureSubscriptionIds()');
+    const snap = JSON.parse(evalIn('JSON.stringify(profiles)'));
+    add('_ensureSubscriptionIds', { id, profiles: projs, randWords, expected: { changed, profiles: snap } });
+  }
+  ctx.__randWords = []; ctx.__randIdx = 0;
+
+  // _keepNodeOrder
+  const orderPrev = [
+    node('id1', 'One', V1, { protocol: 'vless' }),
+    node('id2', 'Two', V2, { protocol: 'trojan' }),
+    node('id3', 'Three', V3, { protocol: 'vless' }),
+    node('id4', 'Four', V4, { protocol: 'trojan' }),
+    node('id5', 'Dup', V1, { protocol: 'vless' }),
+    node('id6', 'Dup', V2, { protocol: 'trojan' }),
+  ];
+  const orderCases = [
+    ['same-order', orderPrev, orderPrev],
+    ['reversed-order', orderPrev, [...orderPrev].reverse()],
+    ['id-plus-name-beats-id', orderPrev, [
+      node('id2', 'Renamed', V2, { protocol: 'trojan' }),
+      node('id2', 'Two', V2, { protocol: 'trojan' }),
+    ]],
+    ['id-renamed', orderPrev, [node('id4', 'New Four', V4, { protocol: 'trojan' }), node('id1', 'New One', V1)]],
+    ['protocol-name-unique', orderPrev, [
+      node('new1', 'Three', V3, { protocol: 'vless' }),
+      node('new2', 'One', V1, { protocol: 'vless' }),
+      node('new3', 'Four', V4, { protocol: 'trojan' }),
+    ]],
+    ['protocol-name-ambiguous', orderPrev, [
+      node('new1', 'Dup', V1, { protocol: 'vless' }),
+      node('new2', 'Dup', V2, { protocol: 'trojan' }),
+    ]],
+    ['new-nodes-stable', orderPrev, [
+      node('x1', 'X1', V1), node('x2', 'X2', V2), node('id3', 'Three', V3),
+    ]],
+    ['gone-dropped', orderPrev, [node('id5', 'Dup', V1), node('id1', 'One', V1)]],
+    ['empty-previous', [], [node('a', 'A', V1), node('b', 'B', V2)]],
+    ['no-node-id-or-name', [{ protocol: 'vless', rawUri: V1 }, { protocol: 'trojan', rawUri: V2 }], [{ protocol: 'vless', rawUri: V2 }, { protocol: 'trojan', rawUri: V1 }]],
+  ];
+  for (const [id, previous, cur] of orderCases) {
+    setVars({});
+    ctx.__tmp = jsonStr({ previous, nodes: cur });
+    const res = evalIn('(() => { const a = JSON.parse(__tmp); return JSON.stringify(_keepNodeOrder(a.previous, a.nodes)); })()');
+    delete ctx.__tmp;
+    add('_keepNodeOrder', { id, previous, nodes: cur, expected: JSON.parse(res) });
+  }
+
   // parseAndAppendNodes
   const b64u = s => Buffer.from(s, 'utf8').toString('base64');
   const vmUri = 'vmess://' + b64u(JSON.stringify({ v: '2', ps: 'VM', add: 'vm.example.com', port: '443', id: UUID, aid: '0', net: 'ws', type: 'none', host: 'h', path: '/p', tls: 'tls', sni: 's' }));
+  const hashOf = (uri) => {
+    const p = ctx.parseProxyUri(uri);
+    return ctx._hashNodeId(p, new Set());
+  };
+  const hV1 = hashOf(V1), hV2 = hashOf(V2), hV3 = hashOf(V3), hV4 = hashOf(V4);
   const appendCases = [
     ['new-category-dedup', {}, null, 'NewCat', [V1, V2, V1, 'bad://x', V3], 'https://sub.example.com/a', false],
     ['existing-append-url', { Cat: { url: 'https://old.example.com', nodes: [node('old', 'Old', V1, { loc: 'us' })] } }, 'Cat:x', 'Cat', [V1, V2], 'https://new.example.com', false],
@@ -1108,10 +1439,35 @@ dips
     ['vmess-dedup', { Cat: { url: null, nodes: [] } }, null, 'Cat', [vmUri, vmUri, V1], null, false],
     ['existing-falsy-category', { Cat: null }, null, 'Cat', [V1], null, false],
     ['reload-no-old-flags-falsy', { Cat: { url: 'u', nodes: [{ id: 'x', name: 'X', protocol: 'trojan', address: 'b.example.com', port: '443', uuid: 'pw', security: 'tls', rawUri: V2, loc: '', locFail: false }] } }, null, 'Cat', [V2], null, true],
+    ['custom-order-kept', {
+      Cat: { url: 'https://s.example.com', customOrder: true, nodes: [
+        { id: hV4, name: 'D', protocol: 'vless', address: 'd.example.com', port: '8443', uuid: 'u', security: 'reality', rawUri: V4 },
+        { id: hV2, name: 'B', protocol: 'trojan', address: 'b.example.com', port: '443', uuid: 'pw', security: 'tls', rawUri: V2 },
+        { id: hV1, name: 'A', protocol: 'vless', address: 'a.example.com', port: '443', uuid: 'u', security: 'tls', rawUri: V1 },
+      ] },
+    }, null, 'Cat', [V1, V3, V2], 'https://s.example.com', true],
+    ['custom-order-new-at-end', {
+      Cat: { url: 'https://s.example.com', customOrder: true, nodes: [
+        { id: hV3, name: 'C', protocol: 'ss', address: 'c.example.com', port: '8388', uuid: 'pw', security: 'aes-256-gcm', rawUri: V3 },
+        { id: hV1, name: 'A', protocol: 'vless', address: 'a.example.com', port: '443', uuid: 'u', security: 'tls', rawUri: V1 },
+      ] },
+    }, null, 'Cat', [V4, V2, V3, V1], null, true],
+    ['custom-order-false-ignored', {
+      Cat: { url: 'https://s.example.com', customOrder: false, nodes: [
+        { id: hV3, name: 'C', protocol: 'ss', address: 'c.example.com', port: '8388', uuid: 'pw', security: 'aes-256-gcm', rawUri: V3 },
+        { id: hV1, name: 'A', protocol: 'vless', address: 'a.example.com', port: '443', uuid: 'u', security: 'tls', rawUri: V1 },
+      ] },
+    }, null, 'Cat', [V2, V1, V3], null, true],
+    ['custom-order-rename-by-id', {
+      Cat: { url: 'https://s.example.com', customOrder: true, nodes: [
+        { id: hV3, name: 'Old C', protocol: 'ss', address: 'c.example.com', port: '8388', uuid: 'pw', security: 'aes-256-gcm', rawUri: V3 },
+        { id: hV1, name: 'Old A', protocol: 'vless', address: 'a.example.com', port: '443', uuid: 'u', security: 'tls', rawUri: V1 },
+      ] },
+    }, null, 'Cat', [V1, V3], null, true],
   ];
   for (const [id, projs, active, cat, configs, url, isReload] of appendCases) {
     ctx.showToast = () => {};
-    setVars({ profiles: cloneJson(projs), activeConfig: active });
+    setVars({ profiles: cloneJson(projs), advSettings: {}, activeConfig: active });
     ctx.__tmp = jsonStr({ cat, configs, url, isReload });
     const res = evalIn('(() => { const a = JSON.parse(__tmp); return JSON.stringify(parseAndAppendNodes(a.cat, a.configs, a.url, a.isReload, true)); })()');
     delete ctx.__tmp;
@@ -1187,7 +1543,7 @@ dips
       if (cb) cb('', '', 0);
     };
     ctx.showToast = () => {};
-    setVars({ profiles: cloneJson(projs), activeConfig: active });
+    setVars({ profiles: cloneJson(projs), advSettings: {}, activeConfig: active });
     ctx.importPendingSublist();
     const snap = JSON.parse(evalIn('JSON.stringify({ profiles, activeConfig })'));
     add('importPendingSublist', { id, input: { profiles: projs, activeConfig: active, out }, expected: { ok: !rmCache, ...snap } });

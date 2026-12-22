@@ -103,14 +103,15 @@ pub fn lan_bypass_cidrs() -> Value {
 
 /// `dnsSettingsFor(settings)`: while `localDns` is off, the DNS keys fall back
 /// to `DNS_SETTINGS_DEFAULTS` (saved values stay untouched in the stored
-/// settings); keys not in the snapshot keep their values.
+/// settings); keys not in the snapshot keep their values. The selected
+/// built-in DNS preset (`dnsPreset`) is then applied on top as a copy.
 pub fn dns_settings_for(settings: Option<&Value>) -> Value {
     let source = match settings {
         Some(s) if truthy(Some(s)) => s,
-        _ => return dns_settings_defaults(),
+        _ => return crate::dns::apply_dns_preset(&dns_settings_defaults()),
     };
-    if source.is_object() && truthy(get(source, "localDns")) {
-        return source.clone();
+    if truthy(get(source, "localDns")) {
+        return crate::dns::apply_dns_preset(source);
     }
     let defaults = dns_settings_defaults();
     let mut out = obj(vec![]);
@@ -118,22 +119,13 @@ pub fn dns_settings_for(settings: Option<&Value>) -> Value {
     // nothing / strings copy index keys, matching JS.
     js_object_assign(&mut out, source);
     js_object_assign(&mut out, &defaults);
-    out
+    crate::dns::apply_dns_preset(&out)
 }
 
-/// `dnsSetting(key)` for a given settings object: `settings[key]` when
-/// `localDns` is on, otherwise the DNS default.
+/// `dnsSetting(key)` for a given settings object: `dnsSettingsFor(settings)[key]`.
 pub fn dns_setting(settings: Option<&Value>, key: &str) -> Value {
-    let Some(s) = settings.filter(|s| truthy(Some(s))) else {
-        return Value::Null;
-    };
-    if truthy(get(s, "localDns")) {
-        get(s, key).cloned().unwrap_or(Value::Null)
-    } else {
-        get(&dns_settings_defaults(), key)
-            .cloned()
-            .unwrap_or(Value::Null)
-    }
+    let s = dns_settings_for(settings);
+    get(&s, key).cloned().unwrap_or(Value::Null)
 }
 
 /// Applies the Traffic-tab defaults to `settings` (what "Reset to defaults"
@@ -193,7 +185,20 @@ mod tests {
     fn defaults_cover_all_expected_keys() {
         let adv = default_adv_settings();
         let obj = adv.as_object().expect("advSettings object");
-        assert_eq!(obj.len(), 51);
+        assert_eq!(obj.len(), 55);
+        assert_eq!(
+            obj.get("dnsPreset").and_then(Value::as_str),
+            Some("chinese")
+        );
+        assert_eq!(
+            obj.get("fragment_maxsplit").and_then(Value::as_str),
+            Some("")
+        );
+        assert_eq!(
+            obj.get("auto_spoof_sni").and_then(Value::as_bool),
+            Some(false)
+        );
+        assert_eq!(obj.get("tcpFastOpen").and_then(Value::as_bool), Some(false));
         assert_eq!(obj.get("loglevel").and_then(Value::as_str), Some("info"));
         assert_eq!(obj.get("mtu").and_then(Value::as_i64), Some(1350));
         assert_eq!(
@@ -207,8 +212,8 @@ mod tests {
                 .map(|a| a.len()),
             Some(11)
         );
-        assert_eq!(dns_setting_keys().len(), 16);
-        assert_eq!(traffic_setting_keys().len(), 30);
+        assert_eq!(dns_setting_keys().len(), 17);
+        assert_eq!(traffic_setting_keys().len(), 34);
         assert_eq!(lan_bypass_cidrs().as_array().map(|a| a.len()), Some(24));
     }
 

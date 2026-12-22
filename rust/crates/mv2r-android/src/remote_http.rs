@@ -53,7 +53,7 @@ script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; b
 /// Pages and scripts an anonymous visitor may fetch: the login screen, its
 /// stylesheet/icon and the WebUI WASM bootstrap it loads (`loader.js` +
 /// `pkg/` bundle), nothing else.
-pub const ANON: [&str; 7] = [
+pub const ANON: [&str; 8] = [
     "/login.html",
     "/loader.js",
     "/pkg/mv2r-webui.js",
@@ -61,6 +61,7 @@ pub const ANON: [&str; 7] = [
     "/remote-login.css",
     "/favicon.svg",
     "/favicon.png",
+    "/apple-touch-icon.png",
 ];
 
 fn static_re() -> &'static Regex {

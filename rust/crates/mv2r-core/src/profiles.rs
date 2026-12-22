@@ -697,9 +697,194 @@ fn _assign_node(node: &mut Value, extra: &Value) {
 }
 
 // ---------------------------------------------------------------------------
-// Profile list helpers from main.js: _uniqueNodeId, _migrateNodeIds,
-// parseAndAppendNodes
+// Profile list helpers from main.js: _ensureSubscriptionIds, _keepNodeOrder,
+// _uniqueNodeId, _migrateNodeIds, parseAndAppendNodes
 // ---------------------------------------------------------------------------
+
+fn to_base36_u32(mut n: u32) -> String {
+    if n == 0 {
+        return "0".to_string();
+    }
+    let mut digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        let d = (n % 36) as u8;
+        digits.push(if d < 10 { b'0' + d } else { b'a' + d - 10 });
+        n /= 36;
+    }
+    digits.reverse();
+    String::from_utf8(digits).unwrap_or_default()
+}
+
+/// `_ensureSubscriptionIds()` with an injectable random source: every truthy
+/// profile category gets a unique non-empty string `id` (`s_` + four base36
+/// uint32 words). Returns whether any id was assigned/replaced.
+pub fn ensure_subscription_ids_with<F: FnMut() -> [u32; 4]>(
+    profiles: &mut Value,
+    mut next_words: F,
+) -> bool {
+    let mut taken: Vec<String> = Vec::new();
+    let mut changed = false;
+    let Some(map) = profiles.as_object_mut() else {
+        return false;
+    };
+    let keys: Vec<String> = js_ordered_keys(map).into_iter().cloned().collect();
+    for key in keys {
+        let Some(cat) = map.get_mut(&key) else {
+            continue;
+        };
+        // `if (!cat) continue;`
+        if !truthy(Some(cat)) {
+            continue;
+        }
+        if !cat.is_object() {
+            continue;
+        }
+        let valid = matches!(
+            get(cat, "id"),
+            Some(Value::String(s)) if !s.is_empty() && !taken.iter().any(|t| t == s)
+        );
+        if !valid {
+            loop {
+                let words = next_words();
+                let mut id = String::from("s_");
+                for w in words {
+                    id.push_str(&to_base36_u32(w));
+                }
+                if !taken.iter().any(|t| t == &id) {
+                    cat.as_object_mut()
+                        .expect("checked object")
+                        .insert("id".into(), sv(id));
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        let assigned = get(cat, "id")
+            .map(js_to_string)
+            .unwrap_or_else(|| "undefined".to_string());
+        taken.push(assigned);
+    }
+    changed
+}
+
+/// `_ensureSubscriptionIds()` using the platform random source.
+pub fn ensure_subscription_ids(profiles: &mut Value) -> bool {
+    ensure_subscription_ids_with(profiles, || {
+        let mut buf = [0u8; 16];
+        let _ = getrandom::fill(&mut buf);
+        [
+            u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]),
+            u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]),
+            u32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),
+            u32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]),
+        ]
+    })
+}
+
+fn js_json_key(v: Option<&Value>) -> String {
+    match v {
+        None => "undefined".to_string(),
+        Some(val) => to_js_json(val),
+    }
+}
+
+fn node_pair_key(n: &Value) -> String {
+    let id = get(n, "id");
+    let name = get(n, "name");
+    let id = if id.is_some() {
+        id.cloned()
+    } else {
+        Some(Value::Null)
+    };
+    let name = if name.is_some() {
+        name.cloned()
+    } else {
+        Some(Value::Null)
+    };
+    // JSON.stringify([n.id, n.name]) — undefined entries become null in arrays.
+    let arr_val = json_array_pair(id.unwrap_or(Value::Null), name.unwrap_or(Value::Null));
+    to_js_json(&arr_val)
+}
+
+fn json_array_pair(a: Value, b: Value) -> Value {
+    Value::Array(vec![a, b])
+}
+
+fn proto_name_key(n: &Value) -> String {
+    let proto = get(n, "protocol");
+    let name = get(n, "name");
+    let proto = if proto.is_some() {
+        proto.cloned()
+    } else {
+        Some(Value::Null)
+    };
+    let name = if name.is_some() {
+        name.cloned()
+    } else {
+        Some(Value::Null)
+    };
+    to_js_json(&json_array_pair(
+        proto.unwrap_or(Value::Null),
+        name.unwrap_or(Value::Null),
+    ))
+}
+
+/// `_keepNodeOrder(previous, nodes)`: sort freshly imported `nodes` back into
+/// the order of `previous` (hand-sorted list). Matching passes: `[id, name]`,
+/// then `id`, then unique `[protocol, name]`; new nodes keep provider order at
+/// the end.
+pub fn keep_node_order(previous: &[Value], nodes: &[Value]) -> Vec<Value> {
+    let mut rank: Vec<Option<usize>> = vec![None; nodes.len()];
+    let mut taken: Vec<bool> = vec![false; previous.len()];
+    let run_pass = |key_of: &dyn Fn(&Value) -> String,
+                    unique_only: bool,
+                    rank: &mut Vec<Option<usize>>,
+                    taken: &mut Vec<bool>| {
+        let mut olds: Vec<(String, Vec<usize>)> = Vec::new();
+        for (i, n) in previous.iter().enumerate() {
+            if taken[i] {
+                continue;
+            }
+            let key = key_of(n);
+            if let Some((_, list)) = olds.iter_mut().find(|(k, _)| k == &key) {
+                list.push(i);
+            } else {
+                olds.push((key, vec![i]));
+            }
+        }
+        let mut news: Vec<(String, Vec<usize>)> = Vec::new();
+        for (i, n) in nodes.iter().enumerate() {
+            if rank[i].is_some() {
+                continue;
+            }
+            let key = key_of(n);
+            if let Some((_, list)) = news.iter_mut().find(|(k, _)| k == &key) {
+                list.push(i);
+            } else {
+                news.push((key, vec![i]));
+            }
+        }
+        for (key, list) in news {
+            let Some((_, from)) = olds.iter().find(|(k, _)| k == &key) else {
+                continue;
+            };
+            if unique_only && (from.len() > 1 || list.len() > 1) {
+                continue;
+            }
+            for (j, node_idx) in list.iter().enumerate().take(from.len()) {
+                rank[*node_idx] = Some(from[j]);
+                taken[from[j]] = true;
+            }
+        }
+    };
+    run_pass(&node_pair_key, false, &mut rank, &mut taken);
+    run_pass(&|n| js_json_key(get(n, "id")), false, &mut rank, &mut taken);
+    run_pass(&proto_name_key, true, &mut rank, &mut taken);
+    let prev_len = previous.len();
+    let mut order: Vec<usize> = (0..nodes.len()).collect();
+    order.sort_by_key(|&i| rank[i].unwrap_or(prev_len));
+    order.into_iter().map(|i| nodes[i].clone()).collect()
+}
 
 fn hash_id_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -748,7 +933,10 @@ pub fn migrate_node_ids(
     profiles: &mut Value,
     active_config: &mut Option<String>,
 ) -> MigrateNodeIdsResult {
-    let mut res = MigrateNodeIdsResult::default();
+    let mut res = MigrateNodeIdsResult {
+        changed: ensure_subscription_ids(profiles),
+        ..Default::default()
+    };
     let Some(pmap) = profiles.as_object_mut() else {
         return res;
     };
@@ -825,6 +1013,24 @@ pub fn parse_and_append_nodes(
         return result;
     };
     let exists_truthy = pmap.get(category).map(|v| truthy(Some(v))).unwrap_or(false);
+    // The order before this reload, for a category the user sorted by hand.
+    let custom_order: Option<Vec<Value>> = if is_reload && exists_truthy {
+        let cat = pmap.get(category);
+        let has_custom = cat
+            .and_then(|c| get(c, "customOrder"))
+            .map(|v| truthy(Some(v)))
+            .unwrap_or(false);
+        if has_custom {
+            match cat.and_then(|c| get(c, "nodes")).and_then(Value::as_array) {
+                Some(nodes) => Some(nodes.clone()),
+                None => Some(Vec::new()),
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     struct OldFlags {
         loc: Option<Value>,
         loc_fail: Option<Value>,
@@ -926,6 +1132,10 @@ pub fn parse_and_append_nodes(
             existing_keys.push(key);
         }
         imported += 1;
+    }
+    if let Some(prev_order) = custom_order {
+        let ordered = keep_node_order(&prev_order, nodes.as_slice());
+        *nodes = ordered;
     }
     if is_reload {
         if let Some(ac) = active_config.clone() {

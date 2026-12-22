@@ -16,6 +16,11 @@ use crate::service::util;
 /// Default engine binary name inside `<moddir>/bin`.
 pub const XRAY_BIN_NAME: &str = "xray";
 
+/// Root engine codes (`ENG_*` in xray.c).
+pub const ENG_TUN: i32 = 0;
+pub const ENG_BPF: i32 = 1;
+pub const ENG_TPROXY: i32 = 2;
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 static NOTIFY_BUSY: AtomicBool = AtomicBool::new(false);
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -63,11 +68,12 @@ pub fn notify_app_state() {
 }
 
 /// Environment variables added for xray (`XRAY_TUN_FD`, `XRAY_LOCATION_ASSET`,
-/// `MV_DNS_SYSTEM_FD`), in the C order.
+/// `MV_DNS_SYSTEM_FD`, `MV_FAKEDNS_MAPS_FD`), in the C order.
 pub fn xray_env_extras(
     tun_fd: Option<i32>,
     asset_fd: Option<i32>,
     dns_fd: Option<i32>,
+    fake_fd: Option<i32>,
 ) -> Vec<(String, String)> {
     let mut v = Vec::new();
     if let Some(fd) = tun_fd {
@@ -78,6 +84,9 @@ pub fn xray_env_extras(
     }
     if let Some(fd) = dns_fd {
         v.push(("MV_DNS_SYSTEM_FD".into(), fd.to_string()));
+    }
+    if let Some(fd) = fake_fd {
+        v.push(("MV_FAKEDNS_MAPS_FD".into(), fd.to_string()));
     }
     v
 }
@@ -130,8 +139,9 @@ impl Daemon {
             Ok(_) => Some((MV_XRAY_UID, gid)),
             Err(e) => {
                 self.log_msg(&format!(
-                    "no ambient capabilities on this kernel ({}): xray keeps running as root",
-                    util::strerror(e)
+                    "no ambient capabilities on this kernel ({}): xray keeps running as root (gid {})",
+                    util::strerror(e),
+                    MV_XRAY_BPF_GID
                 ));
                 None
             }
@@ -151,6 +161,7 @@ impl Daemon {
                 "XRAY_LOCATION_ASSET=".into(),
                 "XRAY_TUN_FD=".into(),
                 "MV_DNS_SYSTEM_FD=".into(),
+                "MV_FAKEDNS_MAPS_FD=".into(),
             ],
             config_path: cfg,
             use_tun,
@@ -187,7 +198,9 @@ impl Daemon {
             }
         };
         let token = self.bpf_config_token();
-        let use_tun = token.is_none();
+        let use_bpf = token.is_some();
+        let use_tproxy = !use_bpf && self.tproxy_config_port().is_some();
+        let use_tun = !use_bpf && !use_tproxy;
         let launch = self.build_xray_launch(&resolved, use_tun, token.as_deref());
         let (pid, dns_fd) = self.host.spawn_xray(&launch, &self.log)?;
         let log = self.log.clone();
@@ -286,10 +299,36 @@ impl Daemon {
         self.sysdns_attach(dns_fd);
         self.host
             .write_file(&self.paths.pidfile(), format!("{pid}\n").as_bytes());
-        self.log_msg(&format!("xray (tun={TUN_NAME}) started with pid {pid}"));
-        if self.apply_routing_rules() != 0 && self.bpf_config_token().is_some() {
+        let bpf = self.bpf_config_token();
+        let tp_port = if bpf.is_some() {
+            None
+        } else {
+            self.tproxy_config_port()
+        };
+        let eng = if bpf.is_some() {
+            ENG_BPF
+        } else if tp_port.is_some() {
+            ENG_TPROXY
+        } else {
+            ENG_TUN
+        };
+        let tp_port = tp_port.unwrap_or(0);
+        if eng == ENG_TPROXY {
+            self.log_msg(&format!("xray (tproxy=:{tp_port}) started with pid {pid}"));
+        } else if eng == ENG_BPF {
+            self.log_msg(&format!("xray (bpf2socks) started with pid {pid}"));
+        } else {
+            self.log_msg(&format!("xray (tun={TUN_NAME}) started with pid {pid}"));
+        }
+        if self.apply_routing_rules() != 0 && eng != ENG_TUN {
+            // nothing would capture traffic: do not report "running"
             self.stop_xray();
             return -1;
+        }
+        {
+            let mut st = self.state.lock().unwrap();
+            st.active_eng = eng;
+            st.active_tp_port = tp_port;
         }
         self.refresh_uid_rule();
         self.apps_monitor_start();
@@ -306,7 +345,12 @@ impl Daemon {
         self.kill_stale_pidfile();
         self.sysdns_detach(true);
         self.host.remove_file(&self.paths.pidfile());
-        self.state.lock().unwrap().xray_pid = 0;
+        {
+            let mut st = self.state.lock().unwrap();
+            st.xray_pid = 0;
+            st.active_eng = ENG_TUN;
+            st.active_tp_port = 0;
+        }
         self.enabled_set(false);
         self.log_msg("xray stopped");
         notify_app_state();
@@ -325,18 +369,39 @@ impl Daemon {
             return -1;
         }
         let token = self.bpf_config_token();
-        let bpf = token.is_some();
-        let was_bpf = self.tracker.pid("bpf2socks") != 0;
-        if bpf != was_bpf {
+        let tp_port_opt = if token.is_some() {
+            None
+        } else {
+            self.tproxy_config_port()
+        };
+        let eng = if token.is_some() {
+            ENG_BPF
+        } else if tp_port_opt.is_some() {
+            ENG_TPROXY
+        } else {
+            ENG_TUN
+        };
+        let tp_port = tp_port_opt.unwrap_or(0);
+        let active_eng = self.state.lock().unwrap().active_eng;
+        let active_tp_port = self.state.lock().unwrap().active_tp_port;
+        let was_eng = if self.tracker.pid("bpf2socks") != 0 {
+            ENG_BPF
+        } else {
+            active_eng
+        };
+        if eng != was_eng || (eng == ENG_TPROXY && tp_port != active_tp_port) {
+            // the engine (or TPROXY listener port) changed: rebuild cleanly
             self.hold_traffic();
             self.stop_xray();
             let r = self.start_xray();
             self.release_traffic();
             return r;
         }
-        if !bpf {
-            self.root_direct_window(true);
-            self.install_tun_blackhole();
+        if eng == ENG_TUN {
+            self.root_direct_window(true); // uid 0 keeps the real network
+            self.install_tun_blackhole(); // fail closed for everyone else
+        } else if eng == ENG_TPROXY {
+            self.root_direct_window(true); // keep uid 0 direct
         }
         self.kill_tracked_xray();
         self.kill_stale_pidfile();
@@ -348,7 +413,7 @@ impl Daemon {
             Err(_) => {
                 self.state.lock().unwrap().xray_pid = 0;
                 self.sysdns_detach(true);
-                if !bpf {
+                if eng != ENG_BPF {
                     self.root_direct_window(false);
                 }
                 return -1;
@@ -358,11 +423,20 @@ impl Daemon {
         self.host
             .write_file(&self.paths.pidfile(), format!("{pid}\n").as_bytes());
         self.log_msg(&format!(
-            "xray reloaded with pid {pid} (tun={TUN_NAME} re-created, firewall/ip-rule left untouched)"
+            "xray reloaded with pid {pid} (engine={}, firewall/ip-rule left untouched)",
+            if eng == ENG_TPROXY {
+                "tproxy"
+            } else if eng == ENG_BPF {
+                "bpf2socks"
+            } else {
+                TUN_NAME
+            }
         ));
         let mut rc = 0;
-        if !bpf {
+        if eng == ENG_TUN {
             rc = self.configure_tun_iface();
+            self.root_direct_window(false);
+        } else if eng == ENG_TPROXY {
             self.root_direct_window(false);
         } else if !self.bpf_running_with(token.as_deref().unwrap_or("")) {
             rc = if self.apply_routing_rules() != 0 {
@@ -385,7 +459,7 @@ mod tests {
 
     #[test]
     fn env_extras_match_c_contract_and_order() {
-        let e = xray_env_extras(Some(7), Some(11), Some(13));
+        let e = xray_env_extras(Some(7), Some(11), Some(13), Some(17));
         assert_eq!(
             e,
             vec![
@@ -395,11 +469,12 @@ mod tests {
                     "/proc/self/fd/11".to_string()
                 ),
                 ("MV_DNS_SYSTEM_FD".to_string(), "13".to_string()),
+                ("MV_FAKEDNS_MAPS_FD".to_string(), "17".to_string()),
             ]
         );
-        let e = xray_env_extras(None, None, Some(3));
+        let e = xray_env_extras(None, None, Some(3), None);
         assert_eq!(e, vec![("MV_DNS_SYSTEM_FD".to_string(), "3".to_string())]);
-        assert!(xray_env_extras(None, None, None).is_empty());
+        assert!(xray_env_extras(None, None, None, None).is_empty());
     }
 
     #[test]
@@ -464,6 +539,93 @@ mod tests {
         assert!(d.tracker.running("xray"));
         assert!(sink.text().contains("xray reloaded with pid 4100"));
         assert_eq!(d.stop_xray(), 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn tproxy_engine_start_restart_stop() {
+        use crate::netlink::{FakeNetlink, NetlinkBackend};
+        use crate::service::iface::tests::{base64, test_daemon_with_reaper};
+        use crate::service::runtime::{seed_kernel, FakeHost};
+        use crate::xtables::FakeKernel;
+        let root = std::env::temp_dir().join(format!("mv2r_xray_tp_{}", std::process::id()));
+        let r = root.to_string_lossy().into_owned();
+        let _ = std::fs::remove_dir_all(&root);
+        let net = Arc::new(FakeNetlink::new());
+        net.add_link("lo", 1, true);
+        net.add_link("wlan0", 2, true);
+        net.with_state(|s| s.default_table = 1002);
+        net.route_add_default(crate::netlink::AF_INET, 1002, "wlan0", None, 0);
+        let kernel = Arc::new(FakeKernel::new());
+        seed_kernel(&kernel);
+        let host = Arc::new(FakeHost::new());
+        let (d, sink, _reaper) =
+            test_daemon_with_reaper(&r, net.clone(), kernel.clone(), host.clone());
+        d.state.lock().unwrap().real_iface = "wlan0".into();
+        d.state.lock().unwrap().real_iface_at = 100_000;
+        crate::service::util::write_file(
+            &d.paths.settings_file(),
+            base64(br#"{"enableIPv6":false,"allowTether":false}"#).as_bytes(),
+        )
+        .unwrap();
+        let cfg = |port: i32| {
+            format!(
+                r#"{{"inbounds":[{{"tag":"tun-in","protocol":"dokodemo-door","port":{port},"streamSettings":{{"sockopt":{{"tproxy":"tproxy"}}}}}}]}}"#
+            )
+        };
+        crate::service::util::write_file(&d.paths.config_file(), cfg(810).as_bytes()).unwrap();
+        assert_eq!(d.start_xray(), 0);
+        assert!(
+            sink.text()
+                .contains("xray (tproxy=:810) started with pid 4100"),
+            "{}",
+            sink.text()
+        );
+        {
+            let launches = host.state.lock().unwrap().xray_launches.clone();
+            assert_eq!(launches.len(), 1);
+            assert!(!launches[0].use_tun);
+            assert_eq!(launches[0].tun_name, TUN_NAME);
+        }
+        assert_eq!(d.state.lock().unwrap().active_eng, ENG_TPROXY);
+        assert_eq!(d.state.lock().unwrap().active_tp_port, 810);
+        assert!(d.tp.lock().unwrap().active);
+
+        // Same engine + port: soft reload keeps the firewall, window uid 0.
+        assert_eq!(d.restart_xray(), 0);
+        assert!(
+            sink.text().contains(
+                "xray reloaded with pid 4100 (engine=tproxy, firewall/ip-rule left untouched)"
+            ),
+            "{}",
+            sink.text()
+        );
+        assert!(sink
+            .text()
+            .contains("soft restart: uid 0 uses the network directly"));
+        assert!(sink
+            .text()
+            .contains("soft restart: uid 0 back under normal routing"));
+        assert!(d.tp.lock().unwrap().active);
+
+        // Listener port changed: full stop/start rebuild.
+        crate::service::util::write_file(&d.paths.config_file(), cfg(811).as_bytes()).unwrap();
+        assert_eq!(d.restart_xray(), 0);
+        assert!(sink.text().contains("xray stopped"));
+        assert!(
+            sink.text()
+                .contains("xray (tproxy=:811) started with pid 4100"),
+            "{}",
+            sink.text()
+        );
+        assert_eq!(d.state.lock().unwrap().active_tp_port, 811);
+        assert_eq!(d.tp.lock().unwrap().port, 811);
+        assert!(sink.text().contains("tproxy: applied on port 811"));
+
+        assert_eq!(d.stop_xray(), 0);
+        assert!(!d.tp.lock().unwrap().active);
+        assert_eq!(d.state.lock().unwrap().active_eng, ENG_TUN);
+        assert_eq!(d.state.lock().unwrap().active_tp_port, 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

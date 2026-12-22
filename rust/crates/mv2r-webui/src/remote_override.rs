@@ -239,6 +239,77 @@ pub mod web {
         dom::json_to_js(&json!(ips))
     }
 
+    async fn resolve_domain_for_pin(domain: &str) -> Vec<String> {
+        let Some(v) = js_async::call_global_async(
+            "_resolveDomainViaServers",
+            vec![JsValue::from_str(domain)],
+        )
+        .await
+        .ok() else {
+            return Vec::new();
+        };
+        match crate::from_js(v) {
+            Some(Value::Array(items)) => items
+                .iter()
+                .filter_map(|x| match x {
+                    Value::String(s) if !s.is_empty() => Some(s.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Remote `_pinProbeDns(configStr)`: Check HTTP / Check IP only (a real
+    /// start is untouched); the device resolves the node's server names and
+    /// they are pinned in the probe's dns.hosts.
+    async fn pin_probe_dns(config_str: &str) -> String {
+        let Ok(mut cfg) = serde_json::from_str::<Value>(config_str) else {
+            return config_str.to_string();
+        };
+        if !cfg.is_object() {
+            return config_str.to_string();
+        }
+        let dns_ok = cfg
+            .get("dns")
+            .map(|d| mv2r_core::util::truthy(Some(d)) && d.is_object())
+            .unwrap_or(false);
+        if !dns_ok {
+            if let Some(map) = cfg.as_object_mut() {
+                map.insert("dns".to_string(), json!({}));
+            }
+        }
+        let hosts_ok = cfg
+            .get("dns")
+            .and_then(|d| d.get("hosts"))
+            .map(|h| mv2r_core::util::truthy(Some(h)) && h.is_object())
+            .unwrap_or(false);
+        if !hosts_ok {
+            if let Some(map) = cfg.get_mut("dns").and_then(Value::as_object_mut) {
+                map.insert("hosts".to_string(), json!({}));
+            }
+        }
+        let mut hosts = cfg
+            .get("dns")
+            .and_then(|d| d.get("hosts"))
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        for d in crate::main_logic::collect_outbound_domains(&cfg) {
+            if hosts.contains_key(&d) {
+                continue; // user / built-in entry wins
+            }
+            let ips = resolve_domain_for_pin(&d).await;
+            if !ips.is_empty() {
+                hosts.insert(d, json!(ips));
+            }
+        }
+        if let Some(dns_map) = cfg.get_mut("dns").and_then(Value::as_object_mut) {
+            dns_map.insert("hosts".to_string(), Value::Object(hosts));
+        }
+        mv2r_core::util::to_js_json(&cfg)
+    }
+
     async fn start_probe(tmp_file: JsValue, config_b64: JsValue) -> JsValue {
         let t = dom::js_to_string(&tmp_file);
         let Some(slot) = probe_slot(&t) else {
@@ -375,6 +446,15 @@ pub mod web {
             "_resolveDomainViaServers",
             Closure::<dyn FnMut(JsValue) -> js_sys::Promise>::new(|domain: JsValue| {
                 js_async::spawn_promise(async move { Ok(resolve_domain(domain).await) })
+            })
+        );
+        set_global_fn!(
+            "_pinProbeDns",
+            Closure::<dyn FnMut(JsValue) -> js_sys::Promise>::new(|config_str: JsValue| {
+                let s = dom::js_to_string(&config_str);
+                js_async::spawn_promise(
+                    async move { Ok(JsValue::from_str(&pin_probe_dns(&s).await)) },
+                )
             })
         );
         set_global_fn!(

@@ -1364,10 +1364,13 @@ pub(crate) mod web {
                 "allowTether".into(),
                 Value::Bool(wc::checked("set-allowtether")),
             );
-            m.insert(
-                "rootEngine".into(),
-                Value::String(wc::input_value("set-rootengine")),
-            );
+            let re = wc::input_value("set-rootengine");
+            let re_val = if re == "bpf2socks" || re == "tproxy" {
+                re
+            } else {
+                "tun".to_string()
+            };
+            m.insert("rootEngine".into(), Value::String(re_val));
             m.insert(
                 "bypassVpnService".into(),
                 Value::Bool(wc::checked("set-bypassvpn")),

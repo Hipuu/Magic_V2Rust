@@ -144,8 +144,24 @@ const CONVERT_CASES = [
   ['ss-urlsafe-padding', `ss://${b64url(SS_AES + ':secret')}@ss.example.com:8388/?type=tcp#SSurl`],
   ['ss-plain', `ss://${encodeURIComponent(SS_AES + ':' + 'p@ss')}@ss.example.com:8388#SSplain`],
   ['ss-legacy-whole', `ss://${b64(SS_AES + ':legacy@ss.example.com:8388')}#SSlegacy`],
-  ['ss-ws-tls-ext', `ss://${SS_USER}@ss.example.com:443?type=ws&security=tls&sni=ss.example.com&path=%2Fss&host=ss.example.com&fp=chrome#SSws`],
-  ['ss-grpc-reality', `ss://${SS_USER}@ss.example.com:443?type=grpc&security=reality&serviceName=gs&sni=r.example.com&pbk=PK&sid=ab&spx=%2F#SSgrpc`],
+  ['ss-ws-tls-ext', `ss://${SS_USER}@ss.example.com:443?type=ws&security=tls&sni=ss.example.com&spoof=decoy.example.com&spoofMethod=low-ttl&spoofCount=3&spoofTTL=7&path=%2Fss&host=ss.example.com&fp=chrome#SSws`],
+  ['ss-grpc-reality', `ss://${SS_USER}@ss.example.com:443?type=grpc&security=reality&serviceName=gs&sni=r.example.com&pbk=PK&sid=ab&spx=%2F&spoof=r.example.com&spoofMethod=decoy222#SSgrpc`],
+  ['vless-spoof-tls-lowttl', `vless://${VLESS_UUID}@example.com:443?security=tls&sni=example.com&spoof=www.example.com&spoofMethod=low-ttl&spoofCount=3&spoofTTL=7#spoof`],
+  ['vless-spoof-tls-no-method', `vless://${VLESS_UUID}@example.com:443?security=tls&sni=example.com&spoof=www.example.com&spoofCount=0&spoofTTL=9#spoof`],
+  ['vless-spoof-reality', `vless://${VLESS_UUID}@example.com:443?security=reality&sni=example.com&pbk=PK&sid=ab&spoof=www.example.com&spoofMethod=decoy222&spoofCount=2&spoofTTL=5#spoof`],
+  ['vless-spoof-tls-decoy', `vless://${VLESS_UUID}@example.com:443?security=tls&sni=example.com&spoof=www.example.com&spoofMethod=decoy222&spoofTTL=notanumber#spoofdecoy`],
+  ['trojan-spoof-tls-badcount', `trojan://pw@trojan.example.com:443?security=tls&sni=trojan.example.com&spoof=sp.example.com&spoofMethod=wrong-sequence&spoofCount=abc&spoofTTL=15#spoof`],
+  ['vmess-spoof-tls', VMESS({ spoof: 'spoof.example.com', spoofMethod: 'low-ttl', spoofCount: 4, spoofTTL: '6' })],
+  ['vmess-spoof-nonstring', VMESS({ spoof: 'spoof.example.com', spoofMethod: 0, spoofCount: '0', spoofTTL: 200 })],
+  ['vless-auto-diff-sni', `vless://${VLESS_UUID}@www.speedtest.net:443?security=tls&sni=own.example.com#auto`],
+  ['vless-auto-upper-dot', `vless://${VLESS_UUID}@Sub.Example.COM.:443?security=tls&sni=other.example.com#auto`],
+  ['vless-auto-ip', `vless://${VLESS_UUID}@1.2.3.4:443?security=tls&sni=own.example.com#auto`],
+  ['vless-auto-alpn-h3', `vless://${VLESS_UUID}@www.speedtest.net:443?security=tls&sni=own.example.com&alpn=h3#auto`],
+  ['vless-auto-finalmask', `vless://${VLESS_UUID}@www.speedtest.net:443?security=tls&sni=own.example.com&fm=${encodeURIComponent(JSON.stringify({ tcp: [{ type: 'fragment' }] }))}#auto`],
+  ['vless-auto-non-tcp', `vless://${VLESS_UUID}@www.speedtest.net:443?security=tls&sni=own.example.com&type=kcp#auto`],
+  ['vless-auto-empty-sni', `vless://${VLESS_UUID}@www.speedtest.net:443?security=tls#auto`],
+  ['vless-auto-same-sni', `vless://${VLESS_UUID}@WWW.Example.com.:443?security=tls&sni=www.example.com#auto`],
+  ['vmess-auto', VMESS({ add: 'www.speedtest.net', sni: 'own.example.com', spoof: '', spoofMethod: '', spoofTTL: '' })],
   ['ss-plugin-v2ray-tls', `ss://${SS_USER}@ss.example.com:443?plugin=${encodeURIComponent('v2ray-plugin;tls;host=cdn.example.com;path=/ws')}#SSplugin`],
   ['ss-plugin-v2ray-quic', `ss://${SS_USER}@ss.example.com:443?plugin=${encodeURIComponent('v2ray-plugin;mode=quic')}#SSquic`],
   ['ss-ipv6', `ss://${SS_USER}@[2001:db8::2]:8388#SSv6`],
@@ -227,6 +243,63 @@ function settingsVariants(ctx) {
   v.fullExposeSocksAuth = { ...base, exposeSocks: true, exposeSocksPort: 12345, exposeSocksAuth: true, exposeSocksUser: 'alice', exposeSocksPass: 's3cret' };
   v.fullExposeSocksBad = { ...base, exposeSocks: true, exposeSocksPort: 80, exposeSocksAuth: true, exposeSocksUser: 'alice' };
   v.fullMuxFragment = { ...base, mux: true, mux_connections: 16, fragment: true, fragment_packets: '1-3', fragment_length: '10-20', fragment_interval: '5-10', mtu: 1400 };
+  v.fullFragmentMaxsplit = { ...base, fragment: true, fragment_packets: '1-3', fragment_length: '0', fragment_interval: 'bad', fragment_maxsplit: '128' };
+  v.fullFragmentInvalidSplit = { ...base, fragment: true, fragment_packets: '', fragment_length: '10-20, 0', fragment_interval: '5-10', fragment_maxsplit: ' 12-24 ' };
+  v.fullFragmentNoSplit = { ...base, fragment: true, fragment_maxsplit: 'abc', fragment_length: 'bad, 10', fragment_interval: ' 7 , x , 9-10 ' };
+  v.fullFragmentZeroMid = { ...base, fragment: true, fragment_length: '0, 10-20', fragment_maxsplit: '0' };
+  v.fullTcpFastOpen = { ...base, tcpFastOpen: true };
+  v.fullAutoSpoof = { ...base, auto_spoof_sni: true };
+  v.fullAutoFragmentTfo = { ...base, auto_spoof_sni: true, fragment: true, tcpFastOpen: true, fragment_packets: '1-3', fragment_length: '50-100', fragment_interval: '10-20', fragment_maxsplit: '64' };
+  v.fullDnsRu = { ...base, localDns: true, directDns: '223.5.5.5', directDnsDomains: 'geosite:category-ru, geosite:private' };
+  v.fullDnsProto = { ...base, localDns: true, directDns: '223.5.5.5', directDnsDomains: '__proto__' };
+  v.fullDnsCtor = { ...base, localDns: true, directDns: '223.5.5.5', directDnsDomains: 'constructor, geosite:cn' };
+  v.fullDnsToString = { ...base, localDns: true, directDns: '223.5.5.5', directDnsDomains: 'toString' };
+  v.fullDnsUnknown = { ...base, localDns: true, directDns: '223.5.5.5', directDnsDomains: 'geosite:cn, domain:custom.example' };
+  v.fullTproxy = { ...base, rootEngine: 'tproxy', enableIPv6: false, loglevel: 'warning' };
+  v.fullTproxyV6 = { ...base, rootEngine: 'tproxy', enableIPv6: true };
+  v.fullTproxyHijackOff = { ...base, rootEngine: 'tproxy', enableIPv6: false, hijackDns: false };
+  const failoverUris = [
+    `vless://${VLESS_UUID}@fo1.example.com:443?security=tls#FO1`,
+    'not a uri',
+    `trojan://pw@fo2.example.com:443?security=tls#FO2`,
+    'chain://localhost/?hopList=' + encodeURIComponent(JSON.stringify([`vless://${VLESS_UUID}@foc1.example.com:443#FC1`, 'socks://fc2.example.com:1080#FC2'])),
+  ];
+  v.fullFailoverOnly = {
+    ...base, activeGroupId: 'fo',
+    policyGroupsResolved: [{ id: 'fo', type: 'failover', uris: failoverUris }],
+    routingRules: [{ enabled: true, outboundTag: 'group:fo', domain: 'fo.example.com' }],
+  };
+  v.fullFailoverEmpty = {
+    ...base, activeGroupId: 'fo',
+    policyGroupsResolved: [{ id: 'fo', type: 'failover', uris: ['bad uri'] }],
+    routingRules: [{ enabled: true, outboundTag: 'group:fo', domain: 'fo.example.com' }],
+  };
+  v.fullFailoverMixedObs = {
+    ...base,
+    policyGroupsResolved: [
+      { id: 'fo', type: 'failover', uris: failoverUris.slice(0, 3) },
+      { id: 'll', type: 'leastLoad', uris: [`trojan://pw@ll.example.com:443#LL`] },
+      { id: 'rr', type: 'roundRobin', uris: [`trojan://pw@rr.example.com:443#RR`] },
+    ],
+    routingRules: [
+      { enabled: true, outboundTag: 'group:fo', domain: 'fo.example.com' },
+      { enabled: true, outboundTag: 'group:ll', domain: 'll.example.com' },
+      { enabled: true, outboundTag: 'group:rr', domain: 'rr.example.com' },
+    ],
+  };
+  v.fullFailoverObsOnly = {
+    ...base,
+    policyGroupsResolved: [
+      { id: 'fo', type: 'failover', uris: failoverUris.slice(0, 2) },
+      { id: 'rp', type: 'leastPing', uris: [`trojan://pw@lp.example.com:443#LP`] },
+      { id: 'rd', type: 'random', uris: [`trojan://pw@rd.example.com:443#RD`] },
+    ],
+    routingRules: [
+      { enabled: true, outboundTag: 'group:fo', domain: 'fo.example.com' },
+      { enabled: true, outboundTag: 'group:rp', domain: 'rp.example.com' },
+      { enabled: true, outboundTag: 'group:rd', domain: 'rd.example.com' },
+    ],
+  };
   v.fullBpf = { ...base, rootEngine: 'bpf2socks', bpfToken: '0123456789abcdef0123456789abcdef', enableIPv6: false };
   v.fullBpfV6 = { ...base, rootEngine: 'bpf2socks', bpfToken: '0123456789abcdef0123456789abcdef', enableIPv6: true, mtu: 100 };
   v.fullRules = {
@@ -481,12 +554,31 @@ function buildConvertFixtures() {
   }
 
   // Every settings variant against representative URIs.
-  const reps = ['vless-ws-tls', 'vless-plain', 'vless-xdrive', 'vmess-ws-tls', 'ss-ws-tls-ext', 'wg-basic', 'hy2-obfs-brutal', 'masque-warp', 'socks-auth', 'http-basic', 'freedom-direct', 'chain-two'];
+  const reps = [
+    'vless-ws-tls', 'vless-plain', 'vless-xdrive', 'vmess-ws-tls', 'ss-ws-tls-ext', 'wg-basic',
+    'hy2-obfs-brutal', 'masque-warp', 'socks-auth', 'http-basic', 'freedom-direct', 'chain-two',
+    'vless-spoof-tls-lowttl', 'vless-spoof-tls-decoy', 'vless-spoof-reality', 'vmess-spoof-tls',
+    'vless-auto-diff-sni', 'vless-fm',
+  ];
   for (const [sname, settings] of Object.entries(variants)) {
     if (['defaults', 'empty', 'full'].includes(sname)) continue;
     for (const rid of reps) {
       const opts = { ...commonCtx };
       if (sname === 'fullRulesPc') opts.isPc = true;
+      const expected = runConvert(ctx, repUri[rid], settings, opts);
+      fixtures.convert.push({ id: `${rid}/${sname}`, uri: repUri[rid], settings, isNonRoot: false, opts, expected });
+    }
+  }
+
+  // Auto spoof SNI / fragment / TCP Fast Open combinations on the auto-spoof URIs.
+  const autoUris = [
+    'vless-auto-diff-sni', 'vless-auto-upper-dot', 'vless-auto-ip', 'vless-auto-alpn-h3',
+    'vless-auto-finalmask', 'vless-auto-non-tcp', 'vless-auto-empty-sni', 'vless-auto-same-sni',
+    'vmess-auto',
+  ];
+  for (const [sname, settings] of [['fullAutoSpoof', variants.fullAutoSpoof], ['fullAutoFragmentTfo', variants.fullAutoFragmentTfo], ['fullTcpFastOpen', variants.fullTcpFastOpen]]) {
+    for (const rid of autoUris) {
+      const opts = { ...commonCtx };
       const expected = runConvert(ctx, repUri[rid], settings, opts);
       fixtures.convert.push({ id: `${rid}/${sname}`, uri: repUri[rid], settings, isNonRoot: false, opts, expected });
     }
@@ -498,6 +590,11 @@ function buildConvertFixtures() {
       const expected = runConvert(ctx, uri, variants.full, opts);
       fixtures.convert.push({ id: `${id}/nonroot-${opts.socks[1] === 23456 ? 'custom' : 'default'}`, uri, settings: variants.full, isNonRoot: true, opts, expected });
     }
+  }
+  {
+    const opts = { ...commonCtx, isNonRoot: true, socks: ['127.0.0.1', 23456] };
+    const settings = variants.fullTproxy;
+    fixtures.convert.push({ id: 'vless-ws-tls/nonroot-tproxy-ignored', uri: repUri['vless-ws-tls'], settings, isNonRoot: true, opts, expected: runConvert(ctx, repUri['vless-ws-tls'], settings, opts) });
   }
 
   // Hosts file text and legacy customHosts fallback.
@@ -614,6 +711,36 @@ function buildHelperFixtures() {
   // DNS helpers
   for (const [i, s] of [null, {}, { queryStrategy: 'UseSystem' }, { queryStrategy: 'Bogus', preferIpv6: true }, { queryStrategy: 'UseIPv6', preferIpv6: false }].entries()) {
     add(`resolveDnsQueryStrategy/${i}`, 'resolveDnsQueryStrategy', [s], ctx.resolveDnsQueryStrategy(s));
+  }
+  const presetInputs = [
+    null, {}, { dnsPreset: 'chinese' }, { dnsPreset: 'global', directDns: 'x', directDnsDomains: 'y', foreignDns: 'z', dnsOutboundDomain: 'q' },
+    { dnsPreset: 'russian' }, { dnsPreset: 'custom', directDns: 'x', directDnsDomains: 'y', foreignDns: 'z', dnsOutboundDomain: 'q' },
+    { dnsPreset: 'unknown', directDns: 'x' }, { dnsPreset: 7, directDns: 'x' }, { localDns: true, extra: 1 },
+  ];
+  for (const [i, s] of presetInputs.entries()) {
+    add(`applyDnsPreset/${i}`, 'applyDnsPreset', [s], JSON.parse(JSON.stringify(ctx.applyDnsPreset(s === null ? null : s))));
+  }
+  for (const [i, args] of [
+    ['low-ttl', '7'], ['low-ttl', '0'], ['low-ttl', '256'], ['low-ttl', '255'], ['decoy222', '12abc'], ['wrong-sequence', '7'],
+    ['decoy222', 3], ['low-ttl', null], ['low-ttl', ''], ['low-ttl', '  42  '], [null, '5'], [0, '5'], ['LOW-TTL', '5'],
+  ].entries()) {
+    add(`_spoofTtlValue/${i}`, '_spoofTtlValue', args, ctx._spoofTtlValue(...args));
+  }
+  const spoofFieldInputs = [
+    ['sp.example.com', 'low-ttl', '3', '7'],
+    ['sp.example.com', 'decoy222', '0', ''],
+    ['sp.example.com', null, null, null],
+    ['sp.example.com', '', '', '9'],
+    ['sp.example.com', 'wrong-sequence', '2', '9'],
+    ['sp.example.com', 'low-ttl', 'abc', '0'],
+    ['sp.example.com', 'low-ttl', 5, 12],
+    ['', 'low-ttl', '3', '7'],
+    [null, 'low-ttl', '3', '7'],
+    ['sp.example.com', 'low-ttl', '-2', 'abc'],
+    ['sp.example.com', 'low-ttl', '2', '256'],
+  ];
+  for (const [i, args] of spoofFieldInputs.entries()) {
+    add(`_spoofFields/${i}`, '_spoofFields', args, ctx._spoofFields(...args));
   }
   const engineOptsInputs = [null, {}, { dnsDisableCache: true, dnsServeStale: true, dnsServeExpiredTTL: '3600', dnsDisableFallback: true, dnsDisableFallbackIfMatch: true, dnsParallelQuery: true, dnsUseSystemHosts: true }, { dnsServeStale: true, dnsServeExpiredTTL: 'abc' }, { dnsServeStale: true, dnsServeExpiredTTL: -5 }, { dnsDisableCache: 'true', dnsParallelQuery: 0, dnsUseSystemHosts: 1 }];
   for (const [i, s] of engineOptsInputs.entries()) add(`buildDnsEngineOptions/${i}`, 'buildDnsEngineOptions', [s], ctx.buildDnsEngineOptions(s));
@@ -795,6 +922,14 @@ function buildReverseFixtures() {
     { protocol: 'masque', settings: { address: 'mq.com', port: 443 }, streamSettings: { tlsSettings: {}, masqueSettings: { warp: { address: '172.16.0.2/32' } } } },
     { protocol: 'masque', settings: { address: 'mq.com', port: 443, remoteDNS: '1.1.1.1' }, streamSettings: { tlsSettings: {}, masqueSettings: {} } },
     { protocol: 'vless', settings: { address: 'v.com', port: 443, id: VLESS_UUID }, streamSettings: { network: 'ws', security: 'tls', wsSettings: { path: '/ws', headers: { Host: 'cdn.com' } }, finalmask: { tcp: 'oops', udp: [{ type: 'x' }] } } },
+    { protocol: 'vless', settings: { address: 'v.com', port: 443, id: VLESS_UUID }, streamSettings: { network: 'tcp', security: 'tls', tlsSettings: { serverName: 's.com', spoof: 'sp.com', spoofMethod: 'low-ttl', spoofCount: 3, spoofTTL: 7 } } },
+    { protocol: 'vless', settings: { address: 'v.com', port: 443, id: VLESS_UUID }, streamSettings: { network: 'tcp', security: 'tls', tlsSettings: { serverName: 's.com', spoof: 'sp.com', spoofMethod: 'wrong-sequence', spoofCount: '0', spoofTTL: 9 } } },
+    { protocol: 'vless', settings: { address: 'v.com', port: 443, id: VLESS_UUID }, streamSettings: { network: 'tcp', security: 'tls', tlsSettings: { spoof: 'sp.com', spoofMethod: 'decoy222', spoofCount: 2, spoofTTL: '12abc' } } },
+    { protocol: 'vless', settings: { address: 'v.com', port: 443, id: VLESS_UUID }, streamSettings: { network: 'tcp', security: 'tls', tlsSettings: { spoof: 123, spoofMethod: 0, spoofCount: 0, spoofTTL: 5 } } },
+    { protocol: 'vless', settings: { address: 'v.com', port: 443, id: VLESS_UUID }, streamSettings: { network: 'tcp', security: 'reality', realitySettings: { serverName: 'r.com', fingerprint: 'chrome', publicKey: 'pk', shortId: 's', spiderX: '/', mldsa65Verify: 'v', spoof: 'sp.com', spoofMethod: 'low-ttl', spoofCount: 2, spoofTTL: 6 } } },
+    { protocol: 'vmess', settings: { address: 'v.com', port: 443, id: VLESS_UUID }, streamSettings: { network: 'ws', security: 'tls', tlsSettings: { serverName: 's.com', spoof: 'sp.com', spoofMethod: 'low-ttl', spoofCount: 2, spoofTTL: 6 }, wsSettings: { path: '/p', host: 'h' } } },
+    { protocol: 'shadowsocks', settings: { servers: [{ address: 'ss.com', port: 8388, method: 'aes-256-gcm', password: 'pw' }] }, streamSettings: { network: 'tcp', security: 'tls', tlsSettings: { serverName: 's.com', spoof: 'sp.com', spoofMethod: 'decoy222', spoofCount: 3, spoofTTL: 8 } } },
+    { protocol: 'shadowsocks', settings: { servers: [{ address: 'ss.com', port: 8388, method: 'aes-256-gcm', password: 'pw' }] }, streamSettings: { network: 'tcp', security: 'reality', realitySettings: { serverName: 'r.com', fingerprint: 'chrome', publicKey: 'pk', shortId: 's', spiderX: '/', spoof: 'sp.com', spoofMethod: 'low-ttl', spoofTTL: 9 } } },
   ];
   for (const [i, ob] of synth.entries()) {
     let expected; try { expected = ctx.convert_outbound_to_uri(ob); } catch (e) { expected = 'THROW:' + e.message; }

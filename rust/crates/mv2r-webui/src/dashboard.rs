@@ -300,6 +300,20 @@ pub fn render_profiles_js() {
     web::render_profiles_impl();
 }
 
+#[wasm_bindgen(js_name = dropNode)]
+pub fn drop_node_js(category: JsValue, nodes: JsValue, from: JsValue, to: JsValue) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let cat = crate::dom::js_to_string(&category);
+        let check = crate::from_js(nodes).unwrap_or(Value::Null);
+        let f = crate::dom::to_number_js(&from) as i64;
+        let t = crate::dom::to_number_js(&to) as i64;
+        web::drop_node_with_indices(&cat, Some(&check), f, t);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (category, nodes, from, to);
+}
+
 #[wasm_bindgen(js_name = _mkDirectNodeItem)]
 pub fn mk_direct_node_item_js() -> JsValue {
     #[cfg(target_arch = "wasm32")]
@@ -905,6 +919,306 @@ pub(crate) mod web {
         }
     }
 
+    // ---- long-press drag sorting of node rows --------------------------------
+
+    const LONG_PRESS_MS: f64 = 400.0;
+    const LONG_PRESS_SLOP: f64 = 10.0;
+
+    thread_local! {
+        static LONG_PRESS_DRAGGING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        static LONG_PRESS_CLICK_BLOCK_UNTIL: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    }
+
+    struct LpState {
+        timer: i32,
+        move_fn: Option<JsValue>,
+        up_fn: Option<JsValue>,
+        cancel_fn: Option<JsValue>,
+        done: bool,
+    }
+
+    fn lp_abort(state: &std::rc::Rc<std::cell::RefCell<LpState>>) {
+        let mut s = state.borrow_mut();
+        if s.done {
+            return;
+        }
+        s.done = true;
+        if s.timer != 0 {
+            let _ = dom::call_global("clearTimeout", &[JsValue::from_f64(s.timer as f64)]);
+            s.timer = 0;
+        }
+        if let Some(doc) = dom::document() {
+            let target: &web_sys::EventTarget = doc.unchecked_ref();
+            if let Some(f) = &s.move_fn {
+                if let Ok(func) = f.clone().dyn_into::<js_sys::Function>() {
+                    let _ = target.remove_event_listener_with_callback_and_bool(
+                        "pointermove",
+                        &func,
+                        true,
+                    );
+                }
+            }
+            if let Some(f) = &s.up_fn {
+                if let Ok(func) = f.clone().dyn_into::<js_sys::Function>() {
+                    let _ = target.remove_event_listener_with_callback_and_bool(
+                        "pointerup",
+                        &func,
+                        true,
+                    );
+                }
+            }
+            if let Some(f) = &s.cancel_fn {
+                if let Ok(func) = f.clone().dyn_into::<js_sys::Function>() {
+                    let _ = target.remove_event_listener_with_callback_and_bool(
+                        "pointercancel",
+                        &func,
+                        true,
+                    );
+                }
+            }
+        }
+        s.move_fn = None;
+        s.up_fn = None;
+        s.cancel_fn = None;
+    }
+
+    fn closure_fn_js<T: ?Sized>(closure: &Closure<T>) -> (js_sys::Function, JsValue) {
+        let f: &js_sys::Function = closure.as_ref().unchecked_ref();
+        (f.clone(), f.clone().into())
+    }
+
+    pub fn init_long_press_sort(container: &Element) {
+        if dom::get_prop(container, "_longPressSortReady").is_truthy() {
+            return;
+        }
+        dom::set_prop(container, "_longPressSortReady", JsValue::TRUE);
+        // Once a drag has started the finger moves the row, not the page.
+        let touch = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+            if LONG_PRESS_DRAGGING.with(|c| c.get()) {
+                e.prevent_default();
+            }
+        });
+        let (_, touch_js) = closure_fn_js(&touch);
+        let opts = js_sys::Object::new();
+        dom::set_prop(&opts, "passive", JsValue::FALSE);
+        let _ = dom::call_method(
+            container.as_ref(),
+            "addEventListener",
+            &[JsValue::from_str("touchmove"), touch_js, opts.into()],
+        );
+        touch.forget();
+        let ctx_menu = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+            let ev = event_js(&e);
+            let target = dom::get_prop(&ev, "target");
+            if dom::call_method(
+                &target,
+                "closest",
+                &[JsValue::from_str(".nodes-list .config-item")],
+            )
+            .map(|v| v.is_truthy())
+            .unwrap_or(false)
+            {
+                e.prevent_default();
+            }
+        });
+        let (_, cm_js) = closure_fn_js(&ctx_menu);
+        let _ = dom::call_method(
+            container.as_ref(),
+            "addEventListener",
+            &[JsValue::from_str("contextmenu"), cm_js],
+        );
+        ctx_menu.forget();
+        let click = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+            if js_sys::Date::now() < LONG_PRESS_CLICK_BLOCK_UNTIL.with(|c| c.get()) {
+                e.prevent_default();
+                e.stop_propagation();
+            }
+        });
+        let (_, click_js) = closure_fn_js(&click);
+        let _ = dom::call_method(
+            container.as_ref(),
+            "addEventListener",
+            &[JsValue::from_str("click"), click_js, JsValue::TRUE],
+        );
+        click.forget();
+    }
+
+    pub fn attach_long_press_sort(list: &Element, item: &Element, category: &str) {
+        let list_c = list.clone();
+        let item_c = item.clone();
+        let cat = category.to_string();
+        dom::on_event(item, "pointerdown", move |e: web_sys::Event| {
+            if LONG_PRESS_DRAGGING.with(|c| c.get()) {
+                return;
+            }
+            let ev = event_js(&e);
+            if !dom::get_prop(&ev, "isPrimary").is_truthy() {
+                return;
+            }
+            let pointer_type = dom::string_prop(&ev, "pointerType");
+            let button = dom::to_number_js(&dom::get_prop(&ev, "button"));
+            if pointer_type == "mouse" && button != 0.0 {
+                return;
+            }
+            let target = dom::get_prop(&ev, "target");
+            if dom::call_method(
+                &target,
+                "closest",
+                &[JsValue::from_str(".node-menu-container")],
+            )
+            .map(|v| v.is_truthy())
+            .unwrap_or(false)
+            {
+                return;
+            }
+            LONG_PRESS_CLICK_BLOCK_UNTIL.with(|c| c.set(0.0));
+            let pointer_id = dom::get_prop(&ev, "pointerId").as_f64().unwrap_or(0.0);
+            let client_x = dom::get_prop(&ev, "clientX").as_f64().unwrap_or(0.0);
+            let client_y = dom::get_prop(&ev, "clientY").as_f64().unwrap_or(0.0);
+            let state = std::rc::Rc::new(std::cell::RefCell::new(LpState {
+                timer: 0,
+                move_fn: None,
+                up_fn: None,
+                cancel_fn: None,
+                done: false,
+            }));
+
+            let st_move = state.clone();
+            let on_move = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+                let ev = event_js(&e);
+                if dom::get_prop(&ev, "pointerId").as_f64().unwrap_or(0.0) != pointer_id {
+                    return;
+                }
+                let x = dom::get_prop(&ev, "clientX").as_f64().unwrap_or(0.0);
+                let y = dom::get_prop(&ev, "clientY").as_f64().unwrap_or(0.0);
+                if ((x - client_x).powi(2) + (y - client_y).powi(2)).sqrt() > LONG_PRESS_SLOP {
+                    lp_abort(&st_move);
+                }
+            });
+            let (mv_func, mv_js) = closure_fn_js(&on_move);
+            on_move.forget();
+            state.borrow_mut().move_fn = Some(mv_js);
+
+            let st_up = state.clone();
+            let on_up = Closure::<dyn FnMut(web_sys::Event)>::new(move |_e: web_sys::Event| {
+                lp_abort(&st_up);
+            });
+            let (up_func, up_js) = closure_fn_js(&on_up);
+            on_up.forget();
+            state.borrow_mut().up_fn = Some(up_js);
+
+            let st_cancel = state.clone();
+            let on_cancel = Closure::<dyn FnMut(web_sys::Event)>::new(move |_e: web_sys::Event| {
+                lp_abort(&st_cancel);
+            });
+            let (cancel_func, cancel_js) = closure_fn_js(&on_cancel);
+            on_cancel.forget();
+            state.borrow_mut().cancel_fn = Some(cancel_js);
+
+            let st_timer = state.clone();
+            let item_t = item_c.clone();
+            let list_t = list_c.clone();
+            let cat_t = cat.clone();
+            let ptype_t = pointer_type.clone();
+            let timer = Closure::once_into_js(move || {
+                lp_abort(&st_timer);
+                if !dom::get_prop(item_t.as_ref(), "isConnected").is_truthy()
+                    || LONG_PRESS_DRAGGING.with(|c| c.get())
+                {
+                    return;
+                }
+                LONG_PRESS_CLICK_BLOCK_UNTIL.with(|c| c.set(f64::INFINITY));
+                let synth = js_sys::Object::new();
+                dom::set_prop(&synth, "currentTarget", item_t.clone().into());
+                dom::set_prop(&synth, "pointerId", JsValue::from_f64(pointer_id));
+                dom::set_prop(&synth, "clientY", JsValue::from_f64(client_y));
+                dom::set_prop(&synth, "pointerType", JsValue::from_str(&ptype_t));
+                dom::set_prop(&synth, "button", JsValue::from_f64(0.0));
+                let opts = js_sys::Object::new();
+                let cat_drop = cat_t.clone();
+                let on_drop = Closure::once_into_js(move |from: JsValue, to: JsValue| {
+                    let f = dom::to_number_js(&from) as i64;
+                    let t = dom::to_number_js(&to) as i64;
+                    drop_node_with_indices(&cat_drop, None, f, t);
+                });
+                dom::set_prop(&opts, "onDrop", on_drop);
+                let on_cancel_drag = Closure::once_into_js(|| {
+                    render_profiles_impl();
+                });
+                dom::set_prop(&opts, "onCancel", on_cancel_drag);
+                let on_end = Closure::once_into_js(|| {
+                    LONG_PRESS_DRAGGING.with(|c| c.set(false));
+                    LONG_PRESS_CLICK_BLOCK_UNTIL.with(|c| c.set(js_sys::Date::now() + 350.0));
+                });
+                dom::set_prop(&opts, "onEnd", on_end);
+                crate::routing_tab::start_drag_sort_js(
+                    synth.into(),
+                    list_t.clone().into(),
+                    item_t.clone().into(),
+                    JsValue::from_str(".config-item"),
+                    opts.into(),
+                );
+                let dragging = dom::has_class(&item_t, "drag-sorting");
+                LONG_PRESS_DRAGGING.with(|c| c.set(dragging));
+            });
+            let id = dom::call_global("setTimeout", &[timer, JsValue::from_f64(LONG_PRESS_MS)])
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0) as i32;
+            state.borrow_mut().timer = id;
+            if let Some(doc) = dom::document() {
+                let target: &web_sys::EventTarget = doc.unchecked_ref();
+                let _ =
+                    target.add_event_listener_with_callback_and_bool("pointermove", &mv_func, true);
+                let _ =
+                    target.add_event_listener_with_callback_and_bool("pointerup", &up_func, true);
+                let _ = target.add_event_listener_with_callback_and_bool(
+                    "pointercancel",
+                    &cancel_func,
+                    true,
+                );
+            }
+        });
+    }
+
+    pub fn drop_node_with_indices(category: &str, nodes_check: Option<&Value>, from: i64, to: i64) {
+        let mut profiles = st::profiles();
+        let current_nodes = profiles
+            .get(category)
+            .filter(|v| truthy(Some(v)))
+            .and_then(|c| c.get("nodes"))
+            .and_then(Value::as_array)
+            .cloned();
+        let Some(mut nodes) = current_nodes else {
+            render_profiles_impl();
+            return;
+        };
+        if let Some(check) = nodes_check {
+            if *check != Value::Array(nodes.clone()) {
+                render_profiles_impl();
+                return;
+            }
+        }
+        if from < 0 || from as usize >= nodes.len() || !truthy(nodes.get(from as usize)) {
+            render_profiles_impl();
+            return;
+        }
+        let moved = nodes.remove(from as usize);
+        let len = nodes.len() as i64;
+        let insert_at = if to < 0 {
+            (len + to).max(0) as usize
+        } else {
+            to.min(len) as usize
+        };
+        nodes.insert(insert_at, moved);
+        if let Some(cat_obj) = profiles.get_mut(category).and_then(Value::as_object_mut) {
+            cat_obj.insert("nodes".into(), Value::Array(nodes));
+            cat_obj.insert("customOrder".into(), Value::Bool(true));
+        }
+        st::set_profiles(&profiles);
+        crate::state_flow::web::save_profiles();
+        render_profiles_impl();
+    }
+
     pub fn render_profiles_impl() {
         // _migrateLegacyPolicyGroups()
         let mut adv = st::adv();
@@ -919,6 +1233,7 @@ pub(crate) mod web {
         let Some(container) = dom::el("profiles-container") else {
             return;
         };
+        init_long_press_sort(&container);
         dom::set_inner_html(&container, "");
 
         let active = st::active_config();
@@ -1097,6 +1412,7 @@ pub(crate) mod web {
                     )) else {
                         continue;
                     };
+                    attach_long_press_sort(&list_node, &item, &category);
                     if !is_group {
                         let loc_node = crate::state_flow::find_node(&profiles, &category, &id)
                             .cloned()

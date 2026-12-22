@@ -332,19 +332,74 @@ fn batch5_routing_view_and_outbound_select_match_js() {
     }
 
     for c in arr(&f["outboundSelect"]) {
-        let view = routing_tab::rule_outbound_select_model(
-            s(&c["selected"]),
-            &c["profiles"],
-            s(&c["lang"]),
-        );
-        assert!(
-            js_eq(&view, &c["expected"]),
-            "outboundSelect selected={:?} lang={}\ngot={}\nexp={}",
-            c["selected"],
-            s(&c["lang"]),
-            to_js_json(&view),
-            to_js_json(&c["expected"])
-        );
+        let model =
+            routing_tab::rule_outbound_picker_model(&c["rule"], &c["profiles"], s(&c["lang"]));
+        let exp = &c["expected"];
+        let what = format!("outboundSelect {}", s(&c["id"]));
+        assert_eq!(model["summary"], exp["summary"], "{what} summary");
+        assert_eq!(model["selected"], exp["selected"], "{what} selected");
+        assert_eq!(exp["open"], json!(false), "{what} open");
+        assert_eq!(exp["ontoggle"], json!(true), "{what} ontoggle");
+        let got_children = arr(&model["children"]);
+        let exp_children = arr(&exp["children"]);
+        assert_eq!(got_children.len(), exp_children.len(), "{what} child count");
+        let mut got_flat: Vec<Value> = Vec::new();
+        let mut exp_flat: Vec<Value> = Vec::new();
+        for (gi, g) in got_children.iter().enumerate() {
+            let e = &exp_children[gi];
+            assert_eq!(g["tag"], e["tag"], "{what} child {gi} tag");
+            if s(&e["tag"]) == "button" {
+                assert_eq!(g["class"], e["class"], "{what} child {gi} class");
+                assert_eq!(g["text"], e["text"], "{what} child {gi} text");
+                assert_eq!(g["pressed"], e["pressed"], "{what} child {gi} pressed");
+                assert_eq!(e["type"], json!("button"), "{what} child {gi} type");
+                got_flat.push(g.clone());
+                exp_flat.push(e.clone());
+            } else {
+                assert_eq!(g["tag"], json!("details"));
+                assert_eq!(g["label"], e["label"], "{what} section {gi} label");
+                assert_eq!(g["open"], e["open"], "{what} section {gi} open");
+                let g_opts = arr(&g["options"]);
+                let e_opts = arr(&e["options"]);
+                assert_eq!(
+                    g_opts.len(),
+                    e_opts.len(),
+                    "{what} section {gi} option count"
+                );
+                let initial = e["initial_children"].as_u64().unwrap();
+                let expected_initial = if e["open"].as_bool().unwrap() {
+                    1 + e_opts.len() as u64
+                } else {
+                    1
+                };
+                assert_eq!(initial, expected_initial, "{what} section {gi} lazy fill");
+                for (oi, (go, eo)) in g_opts.iter().zip(e_opts.iter()).enumerate() {
+                    assert_eq!(go["class"], eo["class"], "{what} option {gi}.{oi} class");
+                    assert_eq!(go["text"], eo["text"], "{what} option {gi}.{oi} text");
+                    assert_eq!(
+                        go["pressed"], eo["pressed"],
+                        "{what} option {gi}.{oi} pressed"
+                    );
+                    assert_eq!(eo["type"], json!("button"));
+                    got_flat.push(go.clone());
+                    exp_flat.push(eo.clone());
+                }
+            }
+        }
+        let clicks = arr(&exp["clicks"]);
+        assert_eq!(clicks.len(), exp_flat.len(), "{what} click count");
+        for (i, (go, click)) in got_flat.iter().zip(clicks.iter()).enumerate() {
+            assert_eq!(go["text"], exp_flat[i]["text"]);
+            assert_eq!(go["value"], click["value"], "{what} option {i} value");
+            let label = format!(
+                "{}{}",
+                go["prefix"].as_str().unwrap_or(""),
+                go["text"].as_str().unwrap_or("")
+            );
+            assert_eq!(label, s(&click["summary"]), "{what} option {i} summary");
+            assert_eq!(click["pressed"], json!(true), "{what} click {i} pressed");
+            assert_eq!(click["open"], json!(false), "{what} click {i} open");
+        }
     }
 }
 
@@ -461,7 +516,7 @@ fn batch5_routing_import_export_and_save_match_js() {
                     &process,
                     &protocol,
                     &sf("rule-network"),
-                    &sf("rule-outbound"),
+                    &c["outbound"],
                     enabled,
                 );
                 match editing {

@@ -40,7 +40,7 @@ pub const POLICY_MIN_MEMBERS: usize = 2;
 pub const POLICY_MAX_MEMBERS: usize = 256;
 pub const MAX_POLICY_URI: usize = 1024 * 1024;
 /// Xray balancer strategies, the same four as a saved policy group.
-pub const POLICY_TYPES: [&str; 4] = ["random", "roundRobin", "leastPing", "leastLoad"];
+pub const POLICY_TYPES: [&str; 5] = ["random", "roundRobin", "leastPing", "leastLoad", "failover"];
 pub const CHAIN_MIN_HOPS: usize = 2;
 pub const CHAIN_MAX_HOPS: usize = 16;
 pub const MAX_URI: usize = 8192;

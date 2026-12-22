@@ -659,13 +659,48 @@ pub(crate) fn build_rule(tx: &IptTx, spec: &IptSpec) -> Result<XRule, i32> {
         add_match(&mut b, "mark", 1, &d);
     }
 
-    if spec.owner {
+    if spec.owner || spec.gid_owner {
         let mut d = [0u8; 20];
-        wire::wr32(&mut d, 0, spec.uid_lo);
-        wire::wr32(&mut d, 4, spec.uid_hi);
-        d[16] = 1; // XT_OWNER_UID
-        d[17] = u8::from(spec.owner_inv);
+        if spec.owner {
+            wire::wr32(&mut d, 0, spec.uid_lo);
+            wire::wr32(&mut d, 4, spec.uid_hi);
+            d[16] |= 1; // XT_OWNER_UID
+            if spec.owner_inv {
+                d[17] |= 1;
+            }
+        }
+        if spec.gid_owner {
+            wire::wr32(&mut d, 8, spec.gid_lo);
+            wire::wr32(&mut d, 12, spec.gid_hi);
+            d[16] |= 2; // XT_OWNER_GID
+            if spec.gid_inv {
+                d[17] |= 2;
+            }
+        }
         add_match(&mut b, "owner", 1, &d);
+    }
+
+    if spec.sock_match {
+        let mut d = [0u8; 8];
+        if spec.sock_transparent {
+            d[0] |= 1 << 0; // MV_XT_SOCKET_TRANSPARENT
+        }
+        if spec.sock_nowildcard {
+            d[0] |= 1 << 1; // MV_XT_SOCKET_NOWILDCARD
+        }
+        let rev = if family == Family::V4 && d[0] == 0 {
+            tx.socket_rev_plain
+        } else {
+            tx.socket_rev_flags
+        };
+        if rev < 0 {
+            return Err(rev);
+        }
+        if rev == 0 {
+            add_match(&mut b, "socket", 0, &[]);
+        } else {
+            add_match(&mut b, "socket", rev as u8, &d);
+        }
     }
 
     if let Some(mac) = &spec.mac {
@@ -769,6 +804,58 @@ pub(crate) fn build_rule(tx: &IptTx, spec: &IptSpec) -> Result<XRule, i32> {
             let mut d = [0u8; 24];
             wire::wr32(&mut d, 0, 1);
             add_target(&mut b, "REDIRECT", 0, &d);
+        }
+        Target::Tproxy => {
+            if (spec.proto != proto::TCP && spec.proto != proto::UDP) || spec.tproxy_port == 0 {
+                return Err(-EINVAL);
+            }
+            let mask = if spec.set_mask != 0 {
+                spec.set_mask
+            } else if spec.set_mark != 0 {
+                0xffff_ffff
+            } else {
+                0
+            };
+            let val = spec.set_mark & mask;
+            let mut rev = 1;
+            if family == Family::V4 {
+                rev = tx.tproxy_rev;
+                if rev < 0 {
+                    return Err(rev);
+                }
+            }
+            if rev == 0 {
+                let mut d = [0u8; 16]; // mv_xt_tproxy_info_v0
+                wire::wr32(&mut d, 0, mask);
+                wire::wr32(&mut d, 4, val);
+                if let Some(ip) = spec.tproxy_ip.as_deref().filter(|s| !s.is_empty()) {
+                    let Some(parsed) = addr::parse_ipv4(ip) else {
+                        return Err(-EINVAL);
+                    };
+                    d[8..12].copy_from_slice(&parsed);
+                }
+                d[12..14].copy_from_slice(&spec.tproxy_port.to_be_bytes());
+                add_target(&mut b, "TPROXY", 0, &d);
+            } else {
+                let mut d = [0u8; 28]; // mv_xt_tproxy_info_v1
+                wire::wr32(&mut d, 0, mask);
+                wire::wr32(&mut d, 4, val);
+                if let Some(ip) = spec.tproxy_ip.as_deref().filter(|s| !s.is_empty()) {
+                    if family == Family::V4 {
+                        let Some(parsed) = addr::parse_ipv4(ip) else {
+                            return Err(-EINVAL);
+                        };
+                        d[8..12].copy_from_slice(&parsed);
+                    } else {
+                        let Some(parsed) = addr::parse_ipv6(ip) else {
+                            return Err(-EINVAL);
+                        };
+                        d[8..24].copy_from_slice(&parsed);
+                    }
+                }
+                d[24..26].copy_from_slice(&spec.tproxy_port.to_be_bytes());
+                add_target(&mut b, "TPROXY", (rev as u8).max(1), &d);
+            }
         }
         Target::Unset => return Err(-EINVAL),
     }

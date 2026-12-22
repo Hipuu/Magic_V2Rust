@@ -4,6 +4,8 @@ The fork must keep **every feature of the original Magic V2Ray v7.1.6** while th
 implementation moves to Rust. This file is the feature-level view; `MAP.md` is the
 unit-level plan. A feature is only `[x]` when its Rust code is merged and covered by
 tests (host parity tests where the feature is platform-independent).
+Sections 1-7 track the original v7.1.6 rewrite; **section 8 tracks the upstream `alpha`
+sync to `5ce42ed` (`v7.1.6-alpha`, versionCode 252)**.
 
 Legend: `[ ]` open · `[~]` in progress · `[x]` done (Rust, tested) · `[!]` needs a
 decision because the original relies on a non-Rust third-party binary.
@@ -474,4 +476,68 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       Android UID / `/proc/net` supplier in `RouteContext`, ECH (`echConfigList`) rejected,
       Mux restricted to VLESS/Trojan/SS/VMess, some fork/malformed config combinations
       still rejected (see fixture sweep above).
+
+## 8. Upstream alpha sync (`5ce42ed`, `v7.1.6-alpha`, 2026-12-23)
+
+Baseline pinned in `rust/upstream.lock`: upstream `alpha` @ `5ce42ed99d5e6ef0a8bf94cccc2bb91e72c50be9`
+(27 commits after `4c566da`), module `v7.1.6-alpha` / `versionCode 252`, Go engine reference
+`vincentng295/Xray-core` @ `238bdaf4982bcd97e969b449cf40980ef09a9dc2`, engine fork
+`Hipuu/xray-rust` branch `huskydg/xhuskydg`. Sync tooling: `rust/UPSTREAM.md`,
+`rust/upstream-map.json`, `cargo run -p xtask -- upstream status|refs|pin|check`.
+
+- [x] **WebUI/core JS port:** DNS presets (`global`/`chinese`/`russian`/`custom`, inference,
+      save/migrate), spoof SNI node fields + `updateSpoofUi`, auto-spoof-SNI setting, fragment
+      `maxsplit` + `1-3` target, TCP Fast Open, policy group `failover` (balancers, loopback,
+      observatory/burst), freedom `firewall` block outbound, bound-node routing picker
+      (`<details id="rule-outbound">`, route sync/resolution), stable subscription IDs/manual
+      order/URL dedupe/confirm refresh, node drag reorder (`400 ms`/`10 px`), probe DNS pinning
+      (`/api/resolve`, per-domain deadline), override DNS presets, alpha `customConfigTemplate`.
+      Node oracles regenerated and all core/webui oracle tests pass (`helper-oracle` 1224 convert,
+      53 chain, 305 helpers, 93 profiles, 187 reverse; `main-logic-oracle`; `webui-oracle`;
+      i18n 5 x 979 keys).
+- [x] **WebUI static:** `favicon.png`, `favicon.svg`, new `apple-touch-icon.png`, `style.css`
+      alpha delta, `index.html` DOM (auto spoof, fragment packets `1-3`, max split, TFO, DNS preset
+      select + `btn-dns-configure`, TPROXY root-engine option, spoof fields, outbound picker,
+      failover option) while keeping the WASM `loader.js`/`pkg/` shell; `login.html` touch icon.
+- [x] **Android app:** new `sub_updater` (pure `SubUpdater.java` port: dirty cache/pending,
+      lenient base64 node extraction, MD5 keys) + `SubUpdateJobService` generated shim + platform
+      op `subupdate.sync_job` (job id `0x4d57`, 1 h, persisted, network any, non-root only) called
+      from `activity_on_create` and `vpn_set_service_state("running")`; JNI
+      `subUpdateJobOnStart/Run/OnStop` (direct HTTP then loopback SOCKS when running; stop flag
+      lock-free); `ExternalNodes.POLICY_TYPES` adds `failover`; `ExternalSession` traffic keys add
+      `fragment_maxsplit`, `auto_spoof_sni`, `tcpFastOpen`; `NonRootEnv.hotspot_config` block
+      outbound is `freedom` + `firewall` reply; `RemoteWebServer` ANON adds `apple-touch-icon.png`;
+      app manifest + generated shim manifest service; launcher drawables
+      `drawable-nodpi/ic_launcher_foreground.webp` + `logo_badge.png` (XML versions removed);
+      desktop `app.ico` updated.
+- [x] **Helper C port:** full `tproxy.c` (`tproxy` inbound/engine, TPROXY xtables target and
+      probes, routing/rule split, upstream bypass, fake ICMP, `root_direct_window`/hold traffic,
+      BPF cap), netlink/iface/exclude/xray/runtime/module applet alpha changes (prefs
+      990/995/5031, tables 100/105/106, TPROXY teardown in uninstall), tests ported
+      (`xtables_engine` tproxy v4/v6 + probe, `xtables_wire` target payloads).
+- [x] **Engine (fork):** TLS `tlsSettings.spoof/spoofMethod/spoofCount/spoofTTL` config validation
+      and surface docs; raw-socket fake-ClientHello spoofing for `wrong-sequence`,
+      `wrong-checksum`, `wrong-ack`, `wrong-md5`, `wrong-timestamp`, `low-ttl` on
+      Linux/Android (TCP_REPAIR, confirm dup-ACK, rearm, time budget); freedom `firewall` list
+      (deprecated `finalRules` warning, `firewall` wins) and `reply` (`none`/`http` 403/custom
+      base64) writing reply bytes before block delay; tun `settings.mtu` accepted with warning;
+      config contract/fixtures updated; policy-group `failover` already supported by xray-rs.
+- [ ] **Engine alpha gaps (explicit, not silently dropped):**
+      - `spoofMethod: decoy222` is accepted by config validation but not implemented: the
+        connection fails with `tls_spoof: decoy222 is not supported yet by this engine; use
+        low-ttl or a wrong-* method`. (The WebUI "Auto Spoof SNI" option emits `decoy222` for
+        TLS nodes whose dial domain differs from their SNI; those connections will fail until
+        decoy222 is ported — Go fork needs `decoy` hello plans + socket TTL/hop search.)
+      - `low-ttl` with empty `spoofTTL` uses constant TTL 3 instead of Go's automatic hop-count
+        measurement (`AutoLowTTL`).
+      - Raw SNI spoofing is implemented for Linux/Android only; Windows/macOS return
+        `tls_spoof is not supported on this platform` (Go fork has `raw_darwin.go`,
+        `raw_windows.go`, WinDivert).
+- [x] **Version/build:** module scripts/prop regenerated to `v7.1.6-alpha` / 252; shim regenerated
+      (36 classes); WASM bundle rebuilt and staged; xray + helper prebuilts rebuilt for arm64-v8a
+      and x86_64; APKs rebuilt with module zip.
+- [ ] **Carried-over gaps from sections 1-7** (unchanged): release signing, 32-bit ABIs,
+      NSIS installer + `wintun.dll`, Shizuku/tethering live device test, ADB wireless pairing,
+      bpf2socks device validation, BusyBox applet gaps, ECH / Mux restrictions /
+      `MV_DNS_SYSTEM_FD` / `routing.process` supplier in the engine.
 

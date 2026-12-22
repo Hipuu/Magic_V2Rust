@@ -768,6 +768,8 @@ pub fn uninstall(opts: &UninstallOpts, runner: &mut dyn Runner, out: &mut Output
         "HOTSPOT_PREROUTING",
         "MV2R_GATEWAY",
         "MV2R_DNS",
+        "XRAY_TP_OUT",
+        "XRAY_TP_PRE",
     ] {
         drop_chain(runner, ipt, "mangle", "OUTPUT", chain);
         drop_chain(runner, ipt, "mangle", "PREROUTING", chain);
@@ -776,6 +778,15 @@ pub fn uninstall(opts: &UninstallOpts, runner: &mut dyn Runner, out: &mut Output
         drop_chain(runner, ip6, "mangle", "OUTPUT", chain);
         drop_chain(runner, ip6, "mangle", "PREROUTING", chain);
         drop_chain(runner, ip6, "filter", "FORWARD", chain);
+    }
+    for bin in [ipt, ip6] {
+        drop_chain(runner, bin, "filter", "INPUT", "XRAY_TP_IN");
+        drop_chain(runner, bin, "filter", "OUTPUT", "XRAY_TP_V6BLK");
+        drop_chain(runner, bin, "filter", "FORWARD", "XRAY_TP_FWD");
+        for sub in ["XRAY_TP_HS", "XRAY_TP_NET", "XRAY_TP_LOCAL"] {
+            let _ = runner.run(bin, &["-t", "mangle", "-F", sub]);
+            let _ = runner.run(bin, &["-t", "mangle", "-X", sub]);
+        }
     }
     drop_chain(runner, ipt, "mangle", "FORWARD", "MV2R_MSS");
     drop_chain(runner, ip6, "mangle", "FORWARD", "HOTSPOT_FORWARD");
@@ -1007,8 +1018,8 @@ pub fn uninstall(opts: &UninstallOpts, runner: &mut dyn Runner, out: &mut Output
 
     // --- 3. Policy routing rules ------------------------------------------
     for pref in [
-        "1000", "1010", "5000", "5010", "5020", "5025", "5026", "5027", "5030", "5040", "5050",
-        "5060", "6000",
+        "990", "995", "1000", "1010", "5000", "5010", "5020", "5025", "5026", "5027", "5030",
+        "5031", "5040", "5050", "5060", "6000",
     ] {
         while runner.run(ip, &["rule", "del", "pref", pref]).success {}
         while runner.run(ip, &["-6", "rule", "del", "pref", pref]).success {}
@@ -1018,8 +1029,10 @@ pub fn uninstall(opts: &UninstallOpts, runner: &mut dyn Runner, out: &mut Output
         .run(ip, &["-6", "rule", "del", "fwmark", FWMARK])
         .success
     {}
-    let _ = runner.run(ip, &["route", "flush", "table", "100"]);
-    let _ = runner.run(ip, &["-6", "route", "flush", "table", "100"]);
+    for tbl in ["100", "105", "106"] {
+        let _ = runner.run(ip, &["route", "flush", "table", tbl]);
+        let _ = runner.run(ip, &["-6", "route", "flush", "table", tbl]);
+    }
     log_line(out, "removed policy routing rules");
 
     // --- 4. TUN device -----------------------------------------------------
@@ -1877,6 +1890,22 @@ mod tests {
         // nets
         assert!(runner.calls_contain("iptables -t mangle -D OUTPUT -j XRAY_MARK"));
         assert!(runner.calls_contain("ip6tables -t mangle -D PREROUTING -j MV2R_DNS"));
+        // tproxy chains + sub-chains
+        assert!(runner.calls_contain("iptables -t mangle -D OUTPUT -j XRAY_TP_OUT"));
+        assert!(runner.calls_contain("ip6tables -t mangle -D PREROUTING -j XRAY_TP_PRE"));
+        assert!(runner.calls_contain("iptables -t filter -D INPUT -j XRAY_TP_IN"));
+        assert!(runner.calls_contain("ip6tables -t filter -D OUTPUT -j XRAY_TP_V6BLK"));
+        assert!(runner.calls_contain("iptables -t filter -D FORWARD -j XRAY_TP_FWD"));
+        assert!(runner.calls_contain("ip6tables -t mangle -X XRAY_TP_HS"));
+        assert!(runner.calls_contain("iptables -t mangle -F XRAY_TP_NET"));
+        assert!(runner.calls_contain("ip6tables -t mangle -X XRAY_TP_LOCAL"));
+        // tproxy rules/tables cleanup
+        assert!(runner.calls_contain("ip rule del pref 990"));
+        assert!(runner.calls_contain("ip -6 rule del pref 995"));
+        assert!(runner.calls_contain("ip rule del pref 5031"));
+        assert!(runner.calls_contain("ip route flush table 100"));
+        assert!(runner.calls_contain("ip -6 route flush table 105"));
+        assert!(runner.calls_contain("ip route flush table 106"));
         assert!(
             runner.calls_contain("iptables -t mangle -D POSTROUTING -o xraytun0 -j MV2R_TRAFFIC")
         );

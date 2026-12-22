@@ -3471,6 +3471,7 @@ pub(crate) mod web {
             };
             let profiles = st::profiles();
             let mut updated: Vec<String> = Vec::new();
+            let mut routes_changed = false;
             for entry in parsed {
                 let has_cat = profiles
                     .get(&entry.category)
@@ -3479,18 +3480,40 @@ pub(crate) mod web {
                 if !has_cat {
                     continue;
                 }
-                if state_flow::web::parse_and_append_nodes_impl(
+                let previous = profiles
+                    .get(&entry.category)
+                    .and_then(|c| c.get("nodes"))
+                    .cloned()
+                    .unwrap_or_else(|| Value::Array(Vec::new()));
+                let ok = state_flow::web::parse_and_append_nodes_impl(
                     &entry.category,
                     &entry.uris,
                     None,
                     true,
                     true,
-                ) {
+                );
+                if ok {
+                    let now = st::profiles();
+                    if let Some(cat) = now.get(&entry.category) {
+                        let mut adv = st::adv();
+                        if mv2r_core::routing_ui::sync_route_nodes(&mut adv, cat, &previous).changed
+                        {
+                            st::set_adv(&adv);
+                            routes_changed = true;
+                        }
+                    }
+                }
+                if ok {
                     updated.push(entry.category);
                 }
             }
             if !updated.is_empty() {
                 state_flow::web::save_profiles();
+                if routes_changed {
+                    let adv = st::adv();
+                    let b64 = crate::utoa_js(&mv2r_core::util::to_js_json(&adv));
+                    state_flow::web::write_settings_b64(&b64);
+                }
                 crate::dashboard::web::render_profiles_impl();
                 state_flow::web::refresh_if_policy_groups_used();
                 let msg = t_params("toast_sublist_updated", &[("cats", &updated.join(", "))]);

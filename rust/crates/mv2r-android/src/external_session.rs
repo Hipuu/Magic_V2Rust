@@ -78,7 +78,7 @@ pub const MAX_FILES: usize = 32;
 pub const STAGE_TTL_MS: i64 = 10 * 60_000;
 
 /// `(key, type)` whitelist of `ExternalSession.TRAFFIC_KEYS`, in pick order.
-pub const TRAFFIC_KEYS: [(&str, &str); 26] = [
+pub const TRAFFIC_KEYS: [(&str, &str); 29] = [
     ("loglevel", "e:debug|info|warning|error|none"),
     ("sniffing", "b"),
     ("routeOnly", "b"),
@@ -91,6 +91,9 @@ pub const TRAFFIC_KEYS: [(&str, &str); 26] = [
     ("fragment_packets", "s:32"),
     ("fragment_length", "s:32"),
     ("fragment_interval", "s:32"),
+    ("fragment_maxsplit", "s:32"),
+    ("auto_spoof_sni", "b"),
+    ("tcpFastOpen", "b"),
     ("mtu", "i:1280:9000"),
     ("localDns", "b"),
     ("fakeDnsLocal", "b"),

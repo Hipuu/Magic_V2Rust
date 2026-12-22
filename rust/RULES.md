@@ -23,3 +23,14 @@ the moment a correction is made (`rust-anything rules <repo> --add "<rule>"`).
 9. **The fake DNS IPv6 pool must not be in `fc00::/7`** (Chromium treats ULA as local network).
 10. **Android framework entry points are the only allowed non-Rust code** (ADR-007) and must stay
     logic-free and generated.
+11. **Structure and code so the fork is easy to update from upstream.** Upstream
+    (`vincentng295/Magic_V2Ray`, branch `alpha`) is the source of truth; keep our rewrite isolated
+    under `rust/`, mirror upstream units in one place each, keep reference copies/oracles fed from
+    the pinned upstream tree, and follow the sync workflow in [`UPSTREAM.md`](UPSTREAM.md).
+12. **Do not fix bugs that come from the original repo.** Reproduce upstream alpha behavior,
+    quirks included; only the user may approve a deviation (record it here).
+13. **Do not miss any feature from the original repo.** Every upstream alpha feature and entry
+    point must exist in the Rust rewrite; gaps are tracked in [`PARITY.md`](PARITY.md) and reported.
+14. **Do not add extra features compared to the original repo.** No new user-visible behavior,
+    options, endpoints, or commands that upstream alpha does not have; internal Rust structure
+    (crates, modules, tests, tooling) is free.

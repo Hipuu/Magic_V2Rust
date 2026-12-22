@@ -1487,6 +1487,38 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_updateJobOnStop<
     guarded_string(&mut env, || with_engine(|e, ops| e.update_job_on_stop(ops)))
 }
 
+// ------------------------------------------------------------------ SubUpdateJobService
+
+/// `NativeBridge.subUpdateJobOnStart()`.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_subUpdateJobOnStart<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    guarded_string(&mut env, || {
+        with_engine(|e, ops| e.subupdate_job_on_start(ops))
+    })
+}
+
+/// `NativeBridge.subUpdateJobRun()`.
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_subUpdateJobRun<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    guarded_string(&mut env, || with_engine(|e, ops| e.subupdate_job_run(ops)))
+}
+
+/// `NativeBridge.subUpdateJobOnStop()` (sets the stop flag without taking
+/// the engine lock so a running download loop sees it).
+#[no_mangle]
+pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_subUpdateJobOnStop<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jstring {
+    guarded_string(&mut env, crate::android_jni::sub_update_job_on_stop)
+}
+
 /// `NativeBridge.apkInstallRun()`: worker of the in-app APK update
 /// (`ApkInstaller.start`): download, verify, `PackageInstaller` session.
 /// Progress events go to `NativeBridge.apkEventPost`.

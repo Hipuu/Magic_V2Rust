@@ -16,15 +16,16 @@ use crate::hosts::build_dns_hosts_json;
 use crate::routing::{build_custom_routing_rules, EXT_OUTBOUND_PREFIX, ROUTING_BUILTIN_TAGS};
 use crate::util::{
     arr, as_str, assign, get, get_path, hex_encode, is_false, is_true, js_to_string, js_trim,
-    normalize_uri_ipv6_host, number_value, obj, or_str, parse_int, parse_int_radix, remove, set,
-    sv, truthy,
+    normalize_uri_ipv6_host, number_value, obj, or_str, parse_int, parse_int_radix,
+    parse_int_str_radix, remove, set, sv, truthy,
 };
 use regex::Regex;
 use serde_json::{Map, Value};
 use std::sync::OnceLock;
 
 pub const NONROOT_PORT_OFFSET: i64 = 50_000;
-pub const POLICY_GROUP_TYPES: [&str; 4] = ["random", "roundRobin", "leastPing", "leastLoad"];
+pub const POLICY_GROUP_TYPES: [&str; 5] =
+    ["random", "roundRobin", "leastPing", "leastLoad", "failover"];
 pub const POLICY_PROBE_URL: &str = "https://www.google.com/generate_204";
 pub const ROUTING_DOMAIN_STRATEGIES: [&str; 3] = ["AsIs", "IPIfNonMatch", "IPOnDemand"];
 
@@ -54,6 +55,218 @@ fn to_pretty(v: &Value) -> String {
 
 /// The generator's built-in defaults when no settings object is passed
 /// (`optional_settings || { ... }` in `convert_uri_to_xray_json`).
+fn index_zero(v: &Value) -> Option<&Value> {
+    match v {
+        Value::Array(a) => a.first(),
+        Value::Object(o) => o.get("0"),
+        _ => None,
+    }
+}
+
+/// `_addAutoSpoof(outbound)`: when Auto Spoof SNI is on and the TLS node
+/// connects to a domain that differs from its SNI, that domain becomes the
+/// decoy222 spoof.
+fn add_auto_spoof(outbound: &mut Value) {
+    let ss = match get(outbound, "streamSettings") {
+        Some(s) if truthy(Some(s)) => s.clone(),
+        _ => return,
+    };
+    if get(&ss, "security").and_then(as_str) != Some("tls") {
+        return;
+    }
+    let tls = match get(&ss, "tlsSettings") {
+        Some(t) if truthy(Some(t)) => t,
+        _ => return,
+    };
+    if truthy(get(tls, "spoof")) {
+        return;
+    }
+    // decoy222 needs a plain TCP connection
+    let network = match get(&ss, "network") {
+        Some(v) if truthy(Some(v)) => js_to_string(v),
+        _ => String::new(),
+    };
+    static NON_TCP_NET_RE: OnceLock<Regex> = OnceLock::new();
+    let net_re = NON_TCP_NET_RE.get_or_init(|| Regex::new(r"^(kcp|mkcp|quic|hysteria)$").unwrap());
+    if net_re.is_match(&network) || get(outbound, "protocol").and_then(as_str) == Some("masque") {
+        return;
+    }
+    let alpn_joined = match get(tls, "alpn").filter(|v| truthy(Some(v))) {
+        None => String::new(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|x| {
+                if x.is_null() {
+                    String::new()
+                } else {
+                    js_to_string(x)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Some(v) => js_to_string(v),
+    };
+    if alpn_joined == "h3" {
+        return;
+    }
+    if let Some(fm) = get(&ss, "finalmask").filter(|v| truthy(Some(v))) {
+        if let Some(tcp) = get(fm, "tcp").filter(|v| truthy(Some(v))) {
+            let has_len = match tcp {
+                Value::Array(a) => !a.is_empty(),
+                Value::String(s) => !s.is_empty(),
+                Value::Object(o) => o.get("length").map(|l| truthy(Some(l))).unwrap_or(false),
+                _ => false,
+            };
+            if has_len {
+                return;
+            }
+        }
+    }
+    if let Some(so) = get(&ss, "sockopt").filter(|v| truthy(Some(v))) {
+        if let Some(dp) = get(so, "dialerProxy").filter(|v| truthy(Some(v))) {
+            if dp.as_str() != Some("direct") {
+                return;
+            }
+        }
+    }
+
+    let st = match get(outbound, "settings") {
+        Some(s) if truthy(Some(s)) => s.clone(),
+        _ => obj(vec![]),
+    };
+    let server = get(&st, "vnext")
+        .filter(|v| truthy(Some(v)))
+        .and_then(index_zero)
+        .filter(|v| truthy(Some(v)))
+        .or_else(|| {
+            get(&st, "servers")
+                .filter(|v| truthy(Some(v)))
+                .and_then(index_zero)
+                .filter(|v| truthy(Some(v)))
+        })
+        .cloned()
+        .unwrap_or_else(|| st.clone());
+    let addr_raw = match get(&server, "address") {
+        Some(v) if truthy(Some(v)) => js_to_string(v),
+        _ => String::new(),
+    };
+    let trimmed = js_trim(&addr_raw);
+    let no_dot = trimmed.strip_suffix('.').unwrap_or(trimmed);
+    let name = no_dot.to_lowercase();
+    // a domain, not an IP address
+    if !crate::convert::domain_re().is_match(&name) {
+        return;
+    }
+    let server_name = match get(tls, "serverName") {
+        Some(v) if truthy(Some(v)) => js_to_string(v).to_lowercase(),
+        _ => String::new(),
+    };
+    if server_name.is_empty() || name == server_name {
+        return;
+    }
+
+    if let Some(t) = outbound
+        .get_mut("streamSettings")
+        .and_then(|ss| ss.get_mut("tlsSettings"))
+        .and_then(|t| t.as_object_mut())
+    {
+        t.insert("spoof".into(), sv(name));
+        t.insert("spoofMethod".into(), sv("decoy222"));
+    }
+}
+
+fn fragment_range_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[0-9]+(-[0-9]+)?$").unwrap())
+}
+
+/// `_fragmentRanges(value, fallback)`.
+fn fragment_ranges(value: Option<&Value>, fallback: &str) -> Vec<String> {
+    let raw = match value {
+        Some(v) if truthy(Some(v)) => js_to_string(v),
+        _ => String::new(),
+    };
+    let list: Vec<String> = raw
+        .split(',')
+        .map(|v| js_trim(v).to_string())
+        .filter(|v| fragment_range_re().is_match(v))
+        .collect();
+    if list.is_empty() {
+        vec![fallback.to_string()]
+    } else {
+        list
+    }
+}
+
+/// `_addFragmentMask(streamSettings, settings)`: the global Fragment setting as
+/// a finalmask TCP layer (xray-core no longer reads `sockopt.fragment`).
+fn add_fragment_mask(stream_settings: &mut Value, settings: &Value) {
+    let tcp = get(stream_settings, "finalmask")
+        .filter(|v| truthy(Some(v)))
+        .and_then(|fm| get(fm, "tcp"))
+        .filter(|v| truthy(Some(v)));
+    if let Some(Value::Array(items)) = tcp {
+        // the node's own fragment mask wins
+        if items
+            .iter()
+            .any(|m| truthy(Some(m)) && get(m, "type").and_then(as_str) == Some("fragment"))
+        {
+            return;
+        }
+    }
+    // decoy222 writes on the bare TCP connection itself
+    let sec = match get(stream_settings, "tlsSettings").filter(|v| truthy(Some(v))) {
+        Some(v) => v.clone(),
+        None => match get(stream_settings, "realitySettings").filter(|v| truthy(Some(v))) {
+            Some(v) => v.clone(),
+            None => obj(vec![]),
+        },
+    };
+    if truthy(get(&sec, "spoof")) && get(&sec, "spoofMethod").and_then(as_str) == Some("decoy222") {
+        return;
+    }
+
+    let mut lengths = fragment_ranges(get(settings, "fragment_length"), "50-100");
+    // xray-core refuses to start when the last length can be 0
+    let last_zero = lengths
+        .last()
+        .map(|s| parse_int_str_radix(s, 10) == Some(0.0))
+        .unwrap_or(false);
+    if last_zero {
+        lengths.push("50-100".to_string());
+    }
+    let max_split = match get(settings, "fragment_maxsplit") {
+        Some(v) if truthy(Some(v)) => js_trim(&js_to_string(v)).to_string(),
+        _ => String::new(),
+    };
+    let packets = get(settings, "fragment_packets")
+        .filter(|v| truthy(Some(v)))
+        .cloned()
+        .unwrap_or_else(|| sv("tlshello"));
+    let delays = fragment_ranges(get(settings, "fragment_interval"), "10-20");
+    let mut fsettings = obj(vec![
+        ("packets", packets),
+        (
+            "lengths",
+            arr(lengths.into_iter().map(|s| sv(&s)).collect()),
+        ),
+        ("delays", arr(delays.into_iter().map(|s| sv(&s)).collect())),
+    ]);
+    if fragment_range_re().is_match(&max_split) {
+        set(&mut fsettings, "maxSplit", sv(max_split));
+    }
+    let mask = obj(vec![(
+        "tcp",
+        arr(vec![obj(vec![
+            ("type", sv("fragment")),
+            ("settings", fsettings),
+        ])]),
+    )]);
+    merge_final_mask(stream_settings, Some(&mask));
+}
+
+/// The generator's built-in defaults when no settings object is passed
+/// (`optional_settings || { ... }` in `convert_uri_to_xray_json`).
 pub fn default_settings() -> Value {
     obj(vec![
         ("loglevel", sv("none")),
@@ -66,6 +279,9 @@ pub fn default_settings() -> Value {
         ("fragment_packets", sv("tlshello")),
         ("fragment_length", sv("50-100")),
         ("fragment_interval", sv("10-20")),
+        ("fragment_maxsplit", sv("")),
+        ("auto_spoof_sni", Value::Bool(false)),
+        ("tcpFastOpen", Value::Bool(false)),
         ("mtu", num(1350)),
         ("dnsViaProxy", Value::Bool(true)),
         ("hijackDns", Value::Bool(true)),
@@ -525,6 +741,7 @@ struct PolicyGroupResult {
     outbounds: Vec<Value>,
     balancers: Vec<Value>,
     balancer_tag_by_id: Vec<(String, String)>,
+    rules: Vec<Value>,
     observatory: Option<Value>,
     burst_observatory: Option<Value>,
 }
@@ -535,6 +752,7 @@ fn build_policy_group_outbounds(settings: &Value, ctx: &ConvertContext) -> Polic
         outbounds: Vec::new(),
         balancers: Vec::new(),
         balancer_tag_by_id: Vec::new(),
+        rules: Vec::new(),
         observatory: None,
         burst_observatory: None,
     };
@@ -545,8 +763,10 @@ fn build_policy_group_outbounds(settings: &Value, ctx: &ConvertContext) -> Polic
         return result;
     }
     let inner = inner_settings(settings);
-    let mut ping_subjects: Vec<Value> = Vec::new();
-    let mut load_subjects: Vec<Value> = Vec::new();
+    // Xray has a single observer feature: every group shares one.
+    let mut subjects: Vec<Value> = Vec::new();
+    let mut has_load = false;
+    let mut has_failover = false;
     for g in groups {
         if !truthy(Some(g)) {
             continue;
@@ -566,6 +786,8 @@ fn build_policy_group_outbounds(settings: &Value, ctx: &ConvertContext) -> Polic
             continue;
         };
         let prefix = format!("pg-{}-", id);
+        let failover = matches!(get(g, "type"), Some(Value::String(s)) if s == "failover");
+        let mut member_tags: Vec<String> = Vec::new();
         let mut count = 0usize;
         for uri in uris {
             let raw_uri = if uri.is_null() {
@@ -573,10 +795,16 @@ fn build_policy_group_outbounds(settings: &Value, ctx: &ConvertContext) -> Polic
             } else {
                 js_to_string(uri)
             };
-            let tag = format!("{}{}", prefix, count);
+            // failover selects one member per balancer; the trailing dash stops "-1" matching "-10"
+            let tag = if failover {
+                format!("{}{}-", prefix, count)
+            } else {
+                format!("{}{}", prefix, count)
+            };
             let hop_tag = format!("pghop-{}-{}", id, count);
             if let Some(outs) = node_uri_to_tagged_outbounds(&raw_uri, &tag, &hop_tag, &inner, ctx)
             {
+                member_tags.push(tag);
                 result.outbounds.extend(outs);
                 count += 1;
             }
@@ -590,45 +818,91 @@ fn build_policy_group_outbounds(settings: &Value, ctx: &ConvertContext) -> Polic
             _ => "random",
         };
         let tag = format!("pgb-{}", id);
-        result.balancers.push(obj(vec![
-            ("tag", sv(tag.clone())),
-            ("selector", arr(vec![sv(prefix.clone())])),
-            ("fallbackTag", sv("proxy")),
-            ("strategy", obj(vec![("type", sv(gtype))])),
-        ]));
         // Assigning "__proto__" on the plain balancerTagById object does not
         // create an own key in JS, so it never resolves as a balancer id.
         if id != "__proto__" {
-            result.balancer_tag_by_id.push((id.clone(), tag));
+            result.balancer_tag_by_id.push((id.clone(), tag.clone()));
         }
-        if gtype == "leastPing" {
-            ping_subjects.push(sv(prefix.clone()));
-        }
+        subjects.push(sv(&prefix));
         if gtype == "leastLoad" {
-            load_subjects.push(sv(prefix));
+            has_load = true;
+        }
+        if !failover {
+            result.balancers.push(obj(vec![
+                ("tag", sv(tag)),
+                ("selector", arr(vec![sv(prefix)])),
+                ("fallbackTag", sv("proxy")),
+                ("strategy", obj(vec![("type", sv(gtype))])),
+            ]));
+            continue;
+        }
+        // failover: one balancer per member. A dead member falls back to a
+        // loopback outbound that re-enters routing and hits the next balancer.
+        has_failover = true;
+        let last_idx = member_tags.len().saturating_sub(1);
+        for (i, member_tag) in member_tags.iter().enumerate() {
+            let last = i == last_idx;
+            let hop = format!("pgl-{}-{}", id, i + 1);
+            let bal_tag = if i == 0 {
+                tag.clone()
+            } else {
+                format!("{}-f{}", tag, i)
+            };
+            result.balancers.push(obj(vec![
+                ("tag", sv(bal_tag.clone())),
+                ("selector", arr(vec![sv(member_tag.clone())])),
+                (
+                    "fallbackTag",
+                    sv(if last {
+                        "proxy".to_string()
+                    } else {
+                        hop.clone()
+                    }),
+                ),
+                ("strategy", obj(vec![("type", sv("random"))])),
+            ]));
+            if last {
+                continue;
+            }
+            result.outbounds.push(obj(vec![
+                ("protocol", sv("loopback")),
+                ("tag", sv(hop.clone())),
+                (
+                    "settings",
+                    obj(vec![("inboundTag", sv(format!("{}-in", hop)))]),
+                ),
+            ]));
+            result.rules.push(obj(vec![
+                ("type", sv("field")),
+                ("inboundTag", arr(vec![sv(format!("{}-in", hop))])),
+                ("balancerTag", sv(format!("{}-f{}", tag, i + 1))),
+            ]));
         }
     }
-    if !ping_subjects.is_empty() {
-        result.observatory = Some(obj(vec![
-            ("subjectSelector", arr(ping_subjects)),
-            ("probeUrl", sv(POLICY_PROBE_URL)),
-            ("probeInterval", sv("1m")),
-            ("enableConcurrency", Value::Bool(true)),
-        ]));
+    if subjects.is_empty() {
+        return result;
     }
-    if !load_subjects.is_empty() {
+    // random / roundRobin also need an observer because they have a fallbackTag.
+    if has_load {
         result.burst_observatory = Some(obj(vec![
-            ("subjectSelector", arr(load_subjects)),
+            ("subjectSelector", arr(subjects)),
             (
                 "pingConfig",
                 obj(vec![
                     ("destination", sv(POLICY_PROBE_URL)),
                     ("connectivity", sv("")),
-                    ("interval", sv("5m")),
-                    ("sampling", num(10)),
+                    ("interval", sv(if has_failover { "10s" } else { "5m" })),
+                    ("sampling", num(if has_failover { 3 } else { 10 })),
                     ("timeout", sv("5s")),
                 ]),
             ),
+        ]));
+    } else {
+        result.observatory = Some(obj(vec![
+            ("subjectSelector", arr(subjects)),
+            ("probeUrl", sv(POLICY_PROBE_URL)),
+            ("probeInterval", sv(if has_failover { "10s" } else { "1m" })),
+            ("enableConcurrency", Value::Bool(true)),
         ]));
     }
     result
@@ -731,27 +1005,42 @@ pub fn convert_uri_to_xray_json(
         );
     }
 
-    if truthy(get(settings, "fragment")) && !is_direct_only {
-        let fragment = obj(vec![
-            (
-                "packets",
-                sv(or_str(get(settings, "fragment_packets"), "tlshello")),
-            ),
-            (
-                "length",
-                sv(or_str(get(settings, "fragment_length"), "50-100")),
-            ),
-            (
-                "interval",
-                sv(or_str(get(settings, "fragment_interval"), "10-20")),
-            ),
-        ]);
+    // before Fragment and TCP Fast Open, which step aside for decoy222
+    if truthy(get(settings, "auto_spoof_sni")) && !is_direct_only {
+        add_auto_spoof(&mut outbound);
+    }
+
+    if truthy(get(settings, "fragment"))
+        && !is_direct_only
+        && outbound
+            .get("streamSettings")
+            .map(|v| truthy(Some(v)))
+            .unwrap_or(false)
+    {
+        let mut ss = outbound
+            .get("streamSettings")
+            .cloned()
+            .unwrap_or_else(|| obj(vec![]));
+        add_fragment_mask(&mut ss, settings);
+        set(&mut outbound, "streamSettings", ss);
+    }
+
+    // TCP Fast Open: streamSettings.sockopt.tcpFastOpen = true on every proxy
+    // outbound (not on `direct`)
+    let tls_opts = get_path(&outbound, &["streamSettings", "tlsSettings"])
+        .filter(|v| truthy(Some(v)))
+        .cloned()
+        .unwrap_or(Value::Null);
+    if truthy(get(settings, "tcpFastOpen"))
+        && !is_direct_only
+        && get(&tls_opts, "spoofMethod").and_then(as_str) != Some("decoy222")
+    {
         ensure_stream_sockopt(&mut outbound);
         if let Some(so) = outbound
             .get_mut("streamSettings")
             .and_then(|ss| ss.get_mut("sockopt"))
         {
-            set(so, "fragment", fragment);
+            set(so, "tcpFastOpen", Value::Bool(true));
         }
     }
 
@@ -802,22 +1091,12 @@ pub fn convert_uri_to_xray_json(
         let direct_dns_list = split_dns_list(get(settings, "directDns"));
         let direct_domains = split_dns_list(get(settings, "directDnsDomains"));
         if !direct_dns_list.is_empty() && !direct_domains.is_empty() {
-            let geo_only = direct_domains
+            let lookups: Vec<Option<Value>> = direct_domains
                 .iter()
-                .all(|d| d == "geosite:cn" || d == "geosite:private");
-            let expect_ips: Option<Vec<Value>> = if geo_only {
-                Some(
-                    direct_domains
-                        .iter()
-                        .map(|d| {
-                            sv(if d == "geosite:cn" {
-                                "geoip:cn"
-                            } else {
-                                "geoip:private"
-                            })
-                        })
-                        .collect(),
-                )
+                .map(|d| crate::dns::dns_domain_expect_ip(d))
+                .collect();
+            let expect_ips: Option<Vec<Value>> = if lookups.iter().all(|x| x.is_some()) {
+                Some(lookups.into_iter().flatten().collect())
             } else {
                 None
             };
@@ -886,6 +1165,7 @@ pub fn convert_uri_to_xray_json(
     let policy_groups = build_policy_group_outbounds(settings, ctx);
 
     let use_bpf = !is_nonroot && get(settings, "rootEngine").and_then(as_str) == Some("bpf2socks");
+    let use_tproxy = !is_nonroot && get(settings, "rootEngine").and_then(as_str) == Some("tproxy");
 
     // --- inbounds ---
     let sniff = sniffing_json(settings, sniff_dest);
@@ -939,6 +1219,24 @@ pub fn convert_uri_to_xray_json(
             ),
             ("sniffing", sniff.clone()),
         ])
+    } else if use_tproxy {
+        obj(vec![
+            ("tag", sv("tun-in")),
+            ("port", num(810)),
+            ("protocol", sv("dokodemo-door")),
+            (
+                "settings",
+                obj(vec![
+                    ("network", sv("tcp,udp")),
+                    ("followRedirect", Value::Bool(true)),
+                ]),
+            ),
+            ("sniffing", sniff.clone()),
+            (
+                "streamSettings",
+                obj(vec![("sockopt", obj(vec![("tproxy", sv("tproxy"))]))]),
+            ),
+        ])
     } else {
         // JS: const m = parseInt(settings.mtu, 10); return (m >= 1280 && m <= 9000) ? m : 1350;
         let mtu = match parse_int_radix(get(settings, "mtu"), 10) {
@@ -968,11 +1266,19 @@ pub fn convert_uri_to_xray_json(
             ("streamSettings", obj(vec![("sockopt", direct_sockopt())])),
         ]),
         obj(vec![
-            ("protocol", sv("blackhole")),
+            ("protocol", sv("freedom")),
             ("tag", sv("block")),
             (
                 "settings",
-                obj(vec![("response", obj(vec![("type", sv("http"))]))]),
+                obj(vec![(
+                    "firewall",
+                    arr(vec![obj(vec![
+                        ("action", sv("block")),
+                        ("delay", num(0)),
+                        ("logLevel", sv("none")),
+                        ("reply", obj(vec![("type", sv("http"))])),
+                    ])]),
+                )]),
             ),
         ]),
     ];
@@ -1037,6 +1343,15 @@ pub fn convert_uri_to_xray_json(
         ("network", sv("tcp,udp")),
         ("outboundTag", sv("proxy")),
     ]));
+
+    // Failover hops go first so that no other rule (e.g. port 53) catches the
+    // re-dispatched traffic.
+    if !policy_groups.rules.is_empty() {
+        let pg_rules = policy_groups.rules.clone();
+        let tail = std::mem::take(&mut rules);
+        rules = pg_rules;
+        rules.extend(tail);
+    }
 
     // Active policy group: every rule sending traffic to `proxy` uses the
     // balancer. The original reads `balancerTagById[activeGroupId]` without an
@@ -1104,6 +1419,18 @@ pub fn convert_uri_to_xray_json(
                 ("outboundTag", sv("block")),
             ]),
         );
+    } else if use_tproxy && !is_true(get(settings, "enableIPv6")) {
+        let blk6 = obj(vec![
+            ("type", sv("field")),
+            ("inboundTag", arr(vec![sv("tun-in")])),
+            ("ip", arr(vec![sv("::/0")])),
+            ("outboundTag", sv("block")),
+        ]);
+        if hijack_dns && !rules.is_empty() {
+            rules.insert(1, blk6);
+        } else {
+            rules.insert(0, blk6);
+        }
     }
 
     let mut routing_entries = vec![("domainStrategy", sv(routing_domain_strategy))];

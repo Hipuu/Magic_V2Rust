@@ -25,7 +25,8 @@ use wasm_bindgen::prelude::*;
 
 pub const ROUTING_BUILTIN_TAGS_UI: [&str; 3] = ["proxy", "direct", "block"];
 pub const POLICY_GROUP_PREFIX: &str = "group:";
-pub const POLICY_GROUP_TYPES: [&str; 4] = ["random", "roundRobin", "leastPing", "leastLoad"];
+pub const POLICY_GROUP_TYPES: [&str; 5] =
+    ["random", "roundRobin", "leastPing", "leastLoad", "failover"];
 pub const EXCLUDE_PAGE_SIZE: usize = 40;
 pub const RULE_PROCESS_UNKNOWN: &str = "__unknown_apps__";
 
@@ -35,6 +36,7 @@ pub fn policy_group_type_key(t: &str) -> Option<&'static str> {
         "roundRobin" => Some("pg_type_roundRobin"),
         "leastPing" => Some("pg_type_leastPing"),
         "leastLoad" => Some("pg_type_leastLoad"),
+        "failover" => Some("pg_type_failover"),
         _ => None,
     }
 }
@@ -54,78 +56,195 @@ fn rule_str_field(rule: &Value, key: &str) -> String {
 // pure routing rule / modal models
 // ---------------------------------------------------------------------------
 
-/// `_populateRuleOutboundSelect` option tree.
-pub fn rule_outbound_select_model(selected: &str, profiles: &Value, lang: &str) -> Value {
-    let mut children: Vec<Value> = Vec::new();
-    let opt = |value: &str, text: &str| json!({ "tag": "option", "value": value, "text": text });
-    children.push(opt("proxy", &tr_for(lang, "opt_outbound_proxy", &[])));
-    children.push(opt("direct", &tr_for(lang, "opt_outbound_direct", &[])));
-    children.push(opt("block", &tr_for(lang, "opt_outbound_block", &[])));
+fn js_member(obj: &Value, key: &str) -> Option<Value> {
+    // Distinguishes a missing/undefined property (JS object spread / JSON.stringify
+    // drops it) from an explicit null (kept).
+    obj.as_object()
+        .and_then(|m| m.get(key))
+        .filter(|v| !v.is_null())
+        .cloned()
+}
 
-    let mut seen: Vec<String> = ROUTING_BUILTIN_TAGS_UI
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+fn outbound_choice(tag: Value, subscription_id: Option<Value>, node_id: Option<Value>) -> Value {
+    let mut m = Map::new();
+    m.insert("outboundTag".into(), tag);
+    if let Some(sid) = subscription_id {
+        m.insert("subscriptionId".into(), sid);
+    }
+    if let Some(nid) = node_id {
+        m.insert("nodeId".into(), nid);
+    }
+    Value::Object(m)
+}
+
+fn picker_button(label: &str, value: Value, active: bool, prefix: &str) -> Value {
+    json!({
+        "tag": "button",
+        "class": "btn-menu-trigger",
+        "text": label,
+        "pressed": active,
+        "value": value,
+        "prefix": prefix,
+    })
+}
+
+/// Alpha `_populateRuleOutboundSelect(rule)`: the `<details id="rule-outbound">`
+/// outbound picker model (summary text + top-level buttons + collapsible
+/// category / policy-group sections, each option carrying its selection object).
+pub fn rule_outbound_picker_model(rule: &Value, profiles: &Value, lang: &str) -> Value {
+    let fields = routing_ui::rule_outbound_fields(rule);
+    let selected = fields
+        .get("outboundTag")
+        .cloned()
+        .unwrap_or_else(|| json!("proxy"));
+    let selected_str = js_to_string(&selected);
+    let kind = routing_ui::rule_outbound_type(&fields);
+    let groups = routing_ui::all_policy_groups(profiles);
+    let group = if kind == "group" {
+        groups.iter().find(|g| {
+            format!(
+                "{POLICY_GROUP_PREFIX}{}",
+                g.get("id").map(js_to_string).unwrap_or_default()
+            ) == selected_str
+        })
+    } else {
+        None
+    };
+    let target = if kind == "node" {
+        routing_ui::resolve_route_node(profiles, &fields)
+    } else {
+        None
+    };
+    let target_cat = target.as_ref().map(|(c, _)| c.clone());
+    let target_idx: Option<usize> = target.as_ref().and_then(|(cat, node)| {
+        profiles
+            .get(cat)
+            .and_then(|c| c.get("nodes"))
+            .and_then(Value::as_array)
+            .and_then(|nodes| nodes.iter().position(|n| n == node))
+    });
+
+    let mut summary = if kind == "group" {
+        tr_for(lang, "opt_outbound_group_missing", &[])
+    } else {
+        tr_for(
+            lang,
+            "opt_outbound_node_missing",
+            &[("name", &selected_str)],
+        )
+    };
+    let mut children: Vec<Value> = Vec::new();
+    let builtin = if kind == "builtin" {
+        Some(selected_str.clone())
+    } else {
+        None
+    };
+    let push_button = |children: &mut Vec<Value>,
+                       label: &str,
+                       value: Value,
+                       active: bool,
+                       prefix: &str,
+                       summary: &mut String| {
+        if active {
+            *summary = format!("{prefix}{label}");
+        }
+        children.push(picker_button(label, value, active, prefix));
+    };
+    push_button(
+        &mut children,
+        &tr_for(lang, "opt_outbound_proxy", &[]),
+        outbound_choice(json!("proxy"), None, None),
+        builtin.as_deref() == Some("proxy"),
+        "",
+        &mut summary,
+    );
+    push_button(
+        &mut children,
+        &tr_for(lang, "opt_outbound_direct", &[]),
+        outbound_choice(json!("direct"), None, None),
+        builtin.as_deref() == Some("direct"),
+        "",
+        &mut summary,
+    );
+    push_button(
+        &mut children,
+        &tr_for(lang, "opt_outbound_block", &[]),
+        outbound_choice(json!("block"), None, None),
+        builtin.as_deref() == Some("block"),
+        "",
+        &mut summary,
+    );
+
     if let Some(map) = profiles.as_object() {
         for category in js_ordered_keys(map) {
-            let Some(nodes) = map
-                .get(category)
-                .and_then(|c| c.get("nodes"))
-                .and_then(Value::as_array)
-            else {
+            let Some(cat) = map.get(category.as_str()) else {
                 continue;
             };
-            let mut opts: Vec<Value> = Vec::new();
-            for n in nodes {
-                let r = routing_ui::node_remark(n);
-                if r.is_empty() || seen.iter().any(|s| s == &r) {
-                    continue;
-                }
-                seen.push(r.clone());
-                opts.push(opt(&r, &r));
-            }
-            if opts.is_empty() {
+            let nodes = cat
+                .get("nodes")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let count = nodes
+                .iter()
+                .filter(|n| !core_profiles::is_group_node(n))
+                .count();
+            if count == 0 {
                 continue;
             }
-            children.push(json!({ "tag": "optgroup", "label": category, "options": opts }));
+            let expanded = target_cat.as_deref() == Some(category.as_str());
+            let mut options: Vec<Value> = Vec::new();
+            let labels = routing_ui::route_node_labels(profiles, category.as_str());
+            let cat_id = js_member(cat, "id");
+            for (idx, label_val) in labels {
+                let Some(node) = nodes.get(idx) else {
+                    continue;
+                };
+                let label = js_to_string(&label_val);
+                let active = expanded && target_idx == Some(idx);
+                let prefix = format!("[{category}] ");
+                if active {
+                    summary = format!("{prefix}{label}");
+                }
+                let value = outbound_choice(
+                    routing_ui::node_remark_value(node),
+                    cat_id.clone(),
+                    js_member(node, "id"),
+                );
+                options.push(picker_button(&label, value, active, &prefix));
+            }
+            children.push(json!({
+                "tag": "details",
+                "label": format!("{category} ({count})"),
+                "open": expanded,
+                "options": options,
+            }));
         }
     }
-    let groups = routing_ui::all_policy_groups(profiles);
     if !groups.is_empty() {
-        let mut opts: Vec<Value> = Vec::new();
+        let expanded = group.is_some();
+        let mut options: Vec<Value> = Vec::new();
         for g in &groups {
             let id = g.get("id").map(js_to_string).unwrap_or_default();
             let name = g.get("name").map(js_to_string).unwrap_or_default();
-            opts.push(opt(&format!("{POLICY_GROUP_PREFIX}{id}"), &name));
+            let active = group
+                .and_then(|cur| cur.get("id").map(js_to_string))
+                .as_deref()
+                == Some(id.as_str());
+            let value = outbound_choice(json!(format!("{POLICY_GROUP_PREFIX}{id}")), None, None);
+            if active {
+                summary = name.clone();
+            }
+            options.push(picker_button(&name, value, active, ""));
         }
         children.push(json!({
-            "tag": "optgroup",
+            "tag": "details",
             "label": tr_for(lang, "opt_outbound_group_label", &[]),
-            "options": opts
+            "open": expanded,
+            "options": options,
         }));
     }
-    if !selected.is_empty() {
-        if let Some(gid) = selected.strip_prefix(POLICY_GROUP_PREFIX) {
-            let exists = groups
-                .iter()
-                .any(|g| g.get("id").map(js_to_string).as_deref() == Some(gid));
-            if !exists {
-                children.push(opt(
-                    selected,
-                    &tr_for(lang, "opt_outbound_group_missing", &[]),
-                ));
-            }
-        } else if !seen.iter().any(|s| s == selected) {
-            let text = tr_for(lang, "opt_outbound_node_missing", &[("name", selected)]);
-            children.push(opt(selected, &text));
-        }
-    }
-    let value = if selected.is_empty() {
-        "proxy"
-    } else {
-        selected
-    };
-    json!({ "children": children, "value": value })
+    json!({ "summary": summary, "children": children, "selected": fields })
 }
 
 pub struct RuleBadge {
@@ -134,16 +253,48 @@ pub struct RuleBadge {
     pub title: Option<String>,
 }
 
-/// Badge of one routing rule's outbound tag.
-pub fn rule_outbound_badge(tag: &str, profiles: &Value, lang: &str) -> RuleBadge {
-    if ROUTING_BUILTIN_TAGS_UI.contains(&tag) {
+fn node_label_for_target(
+    profiles: &Value,
+    category: &str,
+    node: &Value,
+    cache: &mut std::collections::HashMap<String, Vec<(usize, Value)>>,
+) -> Option<String> {
+    if !cache.contains_key(category) {
+        let labels = routing_ui::route_node_labels(profiles, category);
+        cache.insert(category.to_string(), labels);
+    }
+    let nodes = profiles
+        .get(category)
+        .and_then(|c| c.get("nodes"))
+        .and_then(Value::as_array);
+    let idx = nodes.and_then(|ns| ns.iter().position(|n| n == node))?;
+    cache
+        .get(category)
+        .and_then(|l| l.iter().find(|(i, _)| *i == idx))
+        .map(|(_, v)| js_to_string(v))
+}
+
+/// Badge of one routing rule's outbound target (`renderRoutingRules`).
+pub fn rule_outbound_badge(
+    rule: &Value,
+    profiles: &Value,
+    lang: &str,
+    cache: &mut std::collections::HashMap<String, Vec<(usize, Value)>>,
+) -> RuleBadge {
+    let tag = match rule.get("outboundTag") {
+        Some(v) if truthy(Some(v)) => js_to_string(v),
+        _ => "proxy".to_string(),
+    };
+    let kind = routing_ui::rule_outbound_type(rule);
+    if kind == "builtin" {
         return RuleBadge {
             class: format!("routing-rule-outbound-badge tag-{tag}"),
-            text: tag.to_string(),
+            text: tag,
             title: None,
         };
     }
-    if let Some(gid) = tag.strip_prefix(POLICY_GROUP_PREFIX) {
+    if kind == "group" {
+        let gid = tag.strip_prefix(POLICY_GROUP_PREFIX).unwrap_or("");
         let g = routing_ui::find_policy_group(profiles, gid);
         let class = format!(
             "routing-rule-outbound-badge tag-group{}",
@@ -159,19 +310,32 @@ pub fn rule_outbound_badge(tag: &str, profiles: &Value, lang: &str) -> RuleBadge
             title: None,
         };
     }
-    let exists = routing_ui::find_node_by_remark(profiles, tag).is_some();
-    RuleBadge {
-        class: format!(
-            "routing-rule-outbound-badge tag-node{}",
-            if exists { "" } else { " tag-missing" }
-        ),
-        text: tag.to_string(),
-        title: if exists {
-            None
-        } else {
-            Some(tr_for(lang, "opt_outbound_node_missing", &[("name", tag)]))
-        },
+    let target = routing_ui::resolve_route_node(profiles, rule);
+    let class = format!(
+        "routing-rule-outbound-badge tag-node{}",
+        if target.is_some() { "" } else { " tag-missing" }
+    );
+    let mut text = tag.clone();
+    let mut title = None;
+    match &target {
+        None => {
+            title = Some(tr_for(lang, "opt_outbound_node_missing", &[("name", &tag)]));
+        }
+        Some((category, node)) => {
+            let sub_truthy = rule
+                .get("subscriptionId")
+                .map(|v| truthy(Some(v)))
+                .unwrap_or(false);
+            if sub_truthy {
+                if let Some(label) = node_label_for_target(profiles, category, node, cache) {
+                    text = format!("[{category}] {label}");
+                } else {
+                    text = format!("[{category}] {}", routing_ui::node_remark(node));
+                }
+            }
+        }
     }
+    RuleBadge { class, text, title }
 }
 
 /// View model behind `renderRoutingRules`.
@@ -184,6 +348,7 @@ pub fn routing_rules_view(
 ) -> Value {
     let empty = !rules.as_array().map(|a| !a.is_empty()).unwrap_or(false);
     let mut rows = Vec::new();
+    let mut label_cache = std::collections::HashMap::new();
     if let Some(arr) = rules.as_array() {
         for (index, rule) in arr.iter().enumerate() {
             let remarks = rule_str_field(rule, "remarks");
@@ -196,11 +361,7 @@ pub fn routing_rules_view(
             let meta =
                 webui_misc::summarize_routing_rule(rule, &tr_for(lang, "rule_no_conditions", &[]));
             let warn = crate::main_logic::rule_may_not_work(Some(rule), sdk, route_only);
-            let tag = match rule.get("outboundTag") {
-                Some(v) if truthy(Some(v)) => js_to_string(v),
-                _ => "proxy".to_string(),
-            };
-            let badge = rule_outbound_badge(&tag, profiles, lang);
+            let badge = rule_outbound_badge(rule, profiles, lang, &mut label_cache);
             let enabled = rule.get("enabled") != Some(&Value::Bool(false));
             rows.push(json!({
                 "index": index,
@@ -236,7 +397,7 @@ pub fn routing_rule_from_fields(
     process: &str,
     protocol: &str,
     network: &str,
-    outbound_tag: &str,
+    outbound_fields: &Value,
     enabled: bool,
 ) -> Value {
     let mut m = Map::new();
@@ -250,10 +411,12 @@ pub fn routing_rule_from_fields(
     m.insert("process".into(), Value::String(process.to_string()));
     m.insert("protocol".into(), Value::String(protocol.to_string()));
     m.insert("network".into(), Value::String(network.to_string()));
-    m.insert(
-        "outboundTag".into(),
-        Value::String(outbound_tag.to_string()),
-    );
+    // `..._ruleOutbound` spread (outboundTag, subscriptionId?, nodeId?).
+    if let Some(obj) = outbound_fields.as_object() {
+        for (k, v) in obj {
+            m.insert(k.clone(), v.clone());
+        }
+    }
     m.insert("enabled".into(), Value::Bool(enabled));
     Value::Object(m)
 }
@@ -310,10 +473,7 @@ pub fn imported_rule_from_raw(raw: &Value) -> Value {
         Some(v) if truthy(Some(v)) => v.clone(),
         _ => Value::String(String::new()),
     };
-    let outbound = match raw.get("outboundTag") {
-        Some(v) if truthy(Some(v)) => js_to_string(v),
-        _ => "proxy".to_string(),
-    };
+    let outbound_fields = routing_ui::rule_outbound_fields(raw);
     let enabled = raw.get("enabled") != Some(&Value::Bool(false));
     let mut m = Map::new();
     m.insert("remarks".into(), remarks);
@@ -326,7 +486,11 @@ pub fn imported_rule_from_raw(raw: &Value) -> Value {
     m.insert("process".into(), Value::String(tokens.join(",")));
     m.insert("protocol".into(), Value::String(protocol));
     m.insert("network".into(), network);
-    m.insert("outboundTag".into(), Value::String(outbound));
+    if let Some(obj) = outbound_fields.as_object() {
+        for (k, v) in obj {
+            m.insert(k.clone(), v.clone());
+        }
+    }
     m.insert("enabled".into(), Value::Bool(enabled));
     Value::Object(m)
 }
@@ -422,11 +586,12 @@ pub fn export_routing_rules_model(rules: &Value) -> Value {
                 Value::String(js_trim(&network).to_string()),
             );
         }
-        let outbound = match rule.get("outboundTag") {
-            Some(v) if truthy(Some(v)) => js_to_string(v),
-            _ => "proxy".to_string(),
-        };
-        obj.insert("outboundTag".into(), Value::String(outbound));
+        let outbound_fields = routing_ui::rule_outbound_fields(rule);
+        if let Some(fields) = outbound_fields.as_object() {
+            for (k, v) in fields {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
         out.push(Value::Object(obj));
     }
     Value::Array(out)
@@ -672,18 +837,17 @@ pub fn move_routing_rule_js(index: JsValue, delta: JsValue) {
 }
 
 #[wasm_bindgen(js_name = _populateRuleOutboundSelect)]
-pub fn populate_rule_outbound_select_js(selected: JsValue) {
+pub fn populate_rule_outbound_select_js(rule: JsValue) {
     #[cfg(target_arch = "wasm32")]
     {
-        let s = match crate::from_js(selected.clone()) {
-            Some(Value::String(s)) => s,
-            Some(v) if truthy(Some(&v)) => js_to_string(&v),
-            _ => String::new(),
+        let r = match crate::from_js(rule.clone()) {
+            Some(v) if truthy(Some(&v)) && v.is_object() => v,
+            _ => json!({}),
         };
-        web::populate_rule_outbound_select(&s);
+        web::populate_rule_outbound_select(&r);
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = selected;
+    let _ = rule;
 }
 
 #[wasm_bindgen(js_name = openAddRoutingRuleModal)]
@@ -1032,6 +1196,8 @@ pub(crate) mod web {
         static CURRENT_EDITING_GROUP: RefCell<Option<String>> = RefCell::new(None);
         static MOVING_NODE: RefCell<Option<(String, String)>> = RefCell::new(None);
         static PROC_PICK: RefCell<ProcPick> = RefCell::new(ProcPick::new());
+        static CURRENT_RULE_OUTBOUND: RefCell<Value> =
+            RefCell::new(json!({ "outboundTag": "proxy" }));
     }
 
     fn t(key: &str) -> String {
@@ -1283,61 +1449,140 @@ pub(crate) mod web {
         crate::main_shell::web::schedule_routing_persist(800);
     }
 
-    pub fn populate_rule_outbound_select(selected: &str) {
-        let Some(sel) = dom::el("rule-outbound") else {
+    fn append_picker_buttons(
+        parent: &Element,
+        list: &Element,
+        summary: &Element,
+        picker: &Element,
+        options: &[Value],
+    ) {
+        for opt in options {
+            let Some(btn) = dom::create("button") else {
+                continue;
+            };
+            dom::set_class(&btn, "btn-menu-trigger");
+            dom::set_text(&btn, opt["text"].as_str().unwrap_or(""));
+            dom::set_prop(&btn, "type", JsValue::from_str("button"));
+            dom::set_attr(
+                &btn,
+                "aria-pressed",
+                if opt["pressed"].as_bool().unwrap_or(false) {
+                    "true"
+                } else {
+                    "false"
+                },
+            );
+            let value = opt["value"].clone();
+            let full_label = format!(
+                "{}{}",
+                opt["prefix"].as_str().unwrap_or(""),
+                opt["text"].as_str().unwrap_or("")
+            );
+            let btn_c = btn.clone();
+            let summary_c = summary.clone();
+            let list_c = list.clone();
+            let picker_c = picker.clone();
+            dom::on_event(&btn, "click", move |_e: web_sys::Event| {
+                CURRENT_RULE_OUTBOUND.with(|c| *c.borrow_mut() = value.clone());
+                dom::set_text(&summary_c, &full_label);
+                if let Some(prev) = dom::query_one(&list_c, "[aria-pressed=\"true\"]") {
+                    dom::set_attr(&prev, "aria-pressed", "false");
+                }
+                dom::set_attr(&btn_c, "aria-pressed", "true");
+                dom::set_prop(picker_c.as_ref(), "open", JsValue::FALSE);
+                dom::focus(&summary_c);
+            });
+            dom::append(parent, &btn);
+        }
+    }
+
+    fn build_picker_section(
+        list: &Element,
+        summary: &Element,
+        picker: &Element,
+        section_def: &Value,
+    ) {
+        let Some(section) = dom::create("details") else {
             return;
         };
-        dom::set_inner_html(&sel, "");
+        let Some(header) = dom::create("summary") else {
+            return;
+        };
+        dom::set_text(&header, section_def["label"].as_str().unwrap_or(""));
+        dom::append(&section, &header);
+        let expanded = section_def["open"].as_bool().unwrap_or(false);
+        let options = section_def["options"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        // Lazy fill on first open (same as alpha addGroup's section.ontoggle).
+        {
+            let section_c = section.clone();
+            let list_c = list.clone();
+            let summary_c = summary.clone();
+            let picker_c = picker.clone();
+            let opts = options.clone();
+            let closure = Closure::<dyn FnMut()>::new(move || {
+                let open = dom::get_prop(section_c.as_ref(), "open").is_truthy();
+                let count = dom::get_prop(section_c.as_ref(), "childElementCount")
+                    .as_f64()
+                    .unwrap_or(0.0);
+                if open && (count - 1.0).abs() < f64::EPSILON {
+                    append_picker_buttons(&section_c, &list_c, &summary_c, &picker_c, &opts);
+                }
+            });
+            dom::set_prop(section.as_ref(), "ontoggle", closure.into_js_value());
+        }
+        if expanded {
+            dom::set_prop(section.as_ref(), "open", JsValue::TRUE);
+            append_picker_buttons(&section, list, summary, picker, &options);
+        }
+        dom::append(list, &section);
+    }
+
+    pub fn populate_rule_outbound_select(rule: &Value) {
+        let fields = routing_ui::rule_outbound_fields(rule);
+        CURRENT_RULE_OUTBOUND.with(|c| *c.borrow_mut() = fields.clone());
+        let Some(picker) = dom::el("rule-outbound") else {
+            return;
+        };
+        let Some(summary) = dom::query_one(&picker, "summary") else {
+            return;
+        };
+        let Some(list) = dom::query_one(&picker, ".outbound-options") else {
+            return;
+        };
+        dom::set_prop(picker.as_ref(), "open", JsValue::FALSE);
+        let _ = dom::call_method(list.as_ref(), "replaceChildren", &[]);
         let profiles = st::profiles();
         let lang = crate::i18n::effective_lang();
-        let model = rule_outbound_select_model(selected, &profiles, &lang);
-        let add_opt = |parent: &Element, value: &str, text: &str| {
-            if let Some(o) = dom::create("option") {
-                dom::set_value(&o, value);
-                dom::set_text(&o, text);
-                dom::append(parent, &o);
-            }
-        };
-        if let Some(children) = model.get("children").and_then(Value::as_array) {
-            for child in children {
-                match child.get("tag").and_then(Value::as_str) {
-                    Some("optgroup") => {
-                        let Some(og) = dom::create("optgroup") else {
-                            continue;
-                        };
-                        dom::set_prop(
-                            &og,
-                            "label",
-                            JsValue::from_str(
-                                child.get("label").and_then(Value::as_str).unwrap_or(""),
-                            ),
-                        );
-                        if let Some(opts) = child.get("options").and_then(Value::as_array) {
-                            for o in opts {
-                                add_opt(
-                                    &og,
-                                    o.get("value").and_then(Value::as_str).unwrap_or(""),
-                                    o.get("text").and_then(Value::as_str).unwrap_or(""),
-                                );
-                            }
-                        }
-                        dom::append(&sel, &og);
-                    }
-                    _ => add_opt(
-                        &sel,
-                        child.get("value").and_then(Value::as_str).unwrap_or(""),
-                        child.get("text").and_then(Value::as_str).unwrap_or(""),
-                    ),
-                }
+        let model = rule_outbound_picker_model(&fields, &profiles, &lang);
+        dom::set_text(&summary, model["summary"].as_str().unwrap_or(""));
+        for child in model["children"].as_array().cloned().unwrap_or_default() {
+            if child["tag"].as_str() == Some("details") {
+                build_picker_section(&list, &summary, &picker, &child);
+            } else {
+                append_picker_buttons(&list, &list, &summary, &picker, &[child]);
             }
         }
-        dom::set_value(
-            &sel,
-            model
-                .get("value")
-                .and_then(Value::as_str)
-                .unwrap_or("proxy"),
-        );
+        {
+            let picker_c = picker.clone();
+            let list_c = list.clone();
+            let closure = Closure::<dyn FnMut()>::new(move || {
+                if !dom::get_prop(picker_c.as_ref(), "open").is_truthy() {
+                    return;
+                }
+                let opts = js_sys::Object::new();
+                dom::set_prop(&opts, "block", JsValue::from_str("nearest"));
+                let _ = dom::call_method(picker_c.as_ref(), "scrollIntoView", &[opts.into()]);
+                if let Some(pressed) = dom::query_one(&list_c, "[aria-pressed=\"true\"]") {
+                    let opts2 = js_sys::Object::new();
+                    dom::set_prop(&opts2, "block", JsValue::from_str("nearest"));
+                    let _ = dom::call_method(pressed.as_ref(), "scrollIntoView", &[opts2.into()]);
+                }
+            });
+            dom::set_prop(picker.as_ref(), "ontoggle", closure.into_js_value());
+        }
     }
 
     fn set_field(id: &str, value: &str) {
@@ -1362,7 +1607,7 @@ pub(crate) mod web {
         set_field("rule-process", "");
         set_field("rule-protocol", "");
         set_field("rule-network", "");
-        populate_rule_outbound_select("proxy");
+        populate_rule_outbound_select(&json!({}));
         wc::set_display("routing-rule-modal", "block");
     }
 
@@ -1397,12 +1642,7 @@ pub(crate) mod web {
         set_field("rule-process", &rule_input_str(rule, "process"));
         set_field("rule-protocol", &rule_input_str(rule, "protocol"));
         set_field("rule-network", &rule_input_str(rule, "network"));
-        let tag = rule
-            .get("outboundTag")
-            .filter(|v| truthy(Some(v)))
-            .map(js_to_string)
-            .unwrap_or_else(|| "proxy".to_string());
-        populate_rule_outbound_select(&tag);
+        populate_rule_outbound_select(rule);
         wc::set_display("routing-rule-modal", "block");
     }
 
@@ -1446,6 +1686,7 @@ pub(crate) mod web {
                 .unwrap_or(true),
             None => true,
         };
+        let outbound_fields = CURRENT_RULE_OUTBOUND.with(|c| c.borrow().clone());
         let rule = routing_rule_from_fields(
             js_trim(&wc::input_value("rule-remarks")),
             wc::checked("rule-locked"),
@@ -1457,7 +1698,7 @@ pub(crate) mod web {
             &process,
             &protocol,
             &wc::input_value("rule-network"),
-            &wc::input_value("rule-outbound"),
+            &outbound_fields,
             enabled,
         );
         if !adv
@@ -2187,6 +2428,10 @@ pub(crate) mod web {
             .map(|i| i as i64)
             .unwrap_or(-1);
         call_opts(shared, commit, to_index);
+        let on_end = dom::get_prop(&shared.opts, "onEnd");
+        if let Ok(f) = on_end.dyn_into::<js_sys::Function>() {
+            let _ = dom::call_function(&f, &JsValue::UNDEFINED, &[]);
+        }
         let taken = fns_cell.borrow_mut().take();
         if let Some(fns) = taken {
             let cleanup = Closure::once_into_js(move || {
@@ -2315,6 +2560,11 @@ pub(crate) mod web {
         let f_tick = fns_cell.clone();
         let tick_cb = Closure::<dyn FnMut()>::new(move || {
             if s_tick.finished.get() {
+                return;
+            }
+            // The list was rebuilt underneath the drag (e.g. a background subscription update).
+            if !dom::get_prop(s_tick.item.as_ref(), "isConnected").is_truthy() {
+                drag_finish(&s_tick, &f_tick, false);
                 return;
             }
             let window_height = dom::window()
@@ -2801,31 +3051,56 @@ mod tests {
     }
 
     #[test]
-    fn outbound_select_model_groups_and_missing() {
+    fn outbound_picker_model_sections_and_values() {
         let profiles = json!({
-            "2": { "nodes": [ { "id": "b", "name": "B" } ] },
-            "Manual": { "nodes": [
+            "2": { "id": "s_2", "nodes": [ { "id": "b", "name": "B" } ] },
+            "Manual": { "id": "s_manual", "nodes": [
                 { "id": "n1", "name": "A" }, { "id": "n2", "name": "A" },
                 { "id": "n3", "name": "proxy" },
                 { "id": "g", "name": "Group", "rawUri": "pgroup://g", "pg": { "type": "random" } }
             ] }
         });
-        let m = rule_outbound_select_model("group:missing", &profiles, "en");
+        let m =
+            rule_outbound_picker_model(&json!({"outboundTag": "group:missing"}), &profiles, "en");
+        assert_eq!(m["summary"], json!("(deleted policy group)"));
         let children = m["children"].as_array().unwrap();
-        assert_eq!(children[0]["value"], json!("proxy"));
+        assert_eq!(children[0]["tag"], json!("button"));
+        assert_eq!(children[0]["pressed"], json!(false));
+        assert_eq!(children[0]["value"], json!({"outboundTag": "proxy"}));
         // Object integer-like key order: "2" before "Manual"
-        assert_eq!(children[3]["label"], json!("2"));
-        assert_eq!(children[4]["label"], json!("Manual"));
-        assert_eq!(children[4]["options"].as_array().unwrap().len(), 2);
-        assert_eq!(children[4]["options"][0]["value"], json!("A"));
-        assert_eq!(children[4]["options"][1]["value"], json!("Group"));
-        assert_eq!(children[5]["tag"], json!("optgroup"));
-        assert_eq!(children[5]["options"][0]["value"], json!("group:g"));
-        assert_eq!(children[6]["value"], json!("group:missing"));
-        assert_eq!(children[6]["text"], json!("(deleted policy group)"));
-        assert_eq!(m["value"], json!("group:missing"));
-        let m2 = rule_outbound_select_model("", &profiles, "en");
-        assert_eq!(m2["value"], json!("proxy"));
+        assert_eq!(children[3]["label"], json!("2 (1)"));
+        assert_eq!(children[3]["open"], json!(false));
+        assert_eq!(children[4]["label"], json!("Manual (3)"));
+        let opts = children[4]["options"].as_array().unwrap();
+        assert_eq!(opts.len(), 3);
+        assert_eq!(opts[0]["text"], json!("A (1)"));
+        assert_eq!(opts[1]["text"], json!("A (2)"));
+        assert_eq!(
+            opts[1]["value"],
+            json!({"outboundTag": "A", "subscriptionId": "s_manual", "nodeId": "n2"})
+        );
+        assert_eq!(opts[2]["value"]["outboundTag"], json!("proxy"));
+        assert_eq!(opts[2]["prefix"], json!("[Manual] "));
+        assert_eq!(children[5]["label"], json!("Policy groups"));
+        assert_eq!(
+            children[5]["options"][0]["value"],
+            json!({"outboundTag": "group:g"})
+        );
+        assert_eq!(children[5]["options"][0]["pressed"], json!(false));
+
+        let bound = rule_outbound_picker_model(
+            &json!({"outboundTag": "A", "subscriptionId": "s_manual", "nodeId": "n2"}),
+            &profiles,
+            "en",
+        );
+        assert_eq!(bound["summary"], json!("[Manual] A (2)"));
+        let bchildren = bound["children"].as_array().unwrap();
+        assert_eq!(bchildren[4]["open"], json!(true));
+        assert_eq!(bchildren[4]["options"][1]["pressed"], json!(true));
+
+        let m2 = rule_outbound_picker_model(&json!({}), &profiles, "en");
+        assert_eq!(m2["summary"], json!("proxy"));
+        assert_eq!(m2["selected"], json!({"outboundTag": "proxy"}));
     }
 
     #[test]
