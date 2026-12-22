@@ -123,6 +123,35 @@ pub fn d8_invocation(
     Invocation::new(d8, args)
 }
 
+/// Rewrites a `d8.bat`/`d8.cmd` invocation into a direct `java -cp lib/d8.jar
+/// com.android.tools.r8.D8 ...` command. Windows batch wrappers run through
+/// cmd.exe, whose 8191-character command line is exceeded once the shim has
+/// ~80 class files; starting java.exe directly has a much larger limit.
+/// Returns `None` for non-batch tools or when the jar/java are absent.
+pub fn d8_java_invocation(java: &Path, d8: &Invocation) -> Option<Invocation> {
+    let ext = d8
+        .program
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    if !matches!(ext.as_deref(), Some("bat") | Some("cmd")) {
+        return None;
+    }
+    let jar = d8.program.parent()?.join("lib").join("d8.jar");
+    if !jar.is_file() || !java.is_file() {
+        return None;
+    }
+    let mut args = vec![
+        "-Xmx1024M".to_string(),
+        "-Xss1m".to_string(),
+        "-cp".to_string(),
+        s(&jar),
+        "com.android.tools.r8.D8".to_string(),
+    ];
+    args.extend(d8.args.iter().cloned());
+    Some(Invocation::new(java, args))
+}
+
 /// `aapt2 compile --dir <res_dir> -o <out_zip>`
 pub fn aapt2_compile_invocation(aapt2: &Path, res_dir: &Path, out_zip: &Path) -> Invocation {
     Invocation::new(
@@ -518,6 +547,31 @@ mod tests {
             false,
         );
         assert_eq!(debug.args[0], "--debug");
+
+        // A batch wrapper is rewritten to a direct JVM invocation when the
+        // jar and java.exe exist; non-batch tools stay untouched.
+        let tmp = tempfile::tempdir().unwrap();
+        let bt = tmp.path().join("build-tools");
+        fs::create_dir_all(bt.join("lib")).unwrap();
+        fs::write(bt.join("lib").join("d8.jar"), b"jar").unwrap();
+        let java = tmp.path().join("java.exe");
+        fs::write(&java, b"exe").unwrap();
+        let bat = d8_invocation(
+            &bt.join("d8.bat"),
+            &win_or_unix("/sdk/platforms/android-37.0/android.jar"),
+            26,
+            &win_or_unix("/stage/dex"),
+            &classes,
+            true,
+        );
+        let jvm = d8_java_invocation(&java, &bat).expect("batch wrapper rewritten");
+        assert_eq!(jvm.program, java);
+        assert_eq!(jvm.args[0], "-Xmx1024M");
+        assert_eq!(jvm.args[2], "-cp");
+        assert_eq!(jvm.args[3], s(&bt.join("lib").join("d8.jar")));
+        assert_eq!(jvm.args[4], "com.android.tools.r8.D8");
+        assert_eq!(&jvm.args[5..], &bat.args[..]);
+        assert!(d8_java_invocation(&java, &debug).is_none());
     }
 
     #[test]

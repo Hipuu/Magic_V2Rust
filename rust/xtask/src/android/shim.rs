@@ -67,6 +67,7 @@ pub fn shim_classes() -> Vec<(&'static str, String)> {
         ("HotspotBinderReceiver.java", hotspot_binder_receiver()),
         ("RemoteWebService.java", remote_web_service()),
         ("RemoteWebMain.java", remote_web_main()),
+        ("GetRealInterface.java", get_real_interface()),
         ("UpdateJobService.java", update_job_service()),
         (
             "StopProxyReceiver.java",
@@ -2919,6 +2920,12 @@ public final class AdbPairReplyReceiver extends BroadcastReceiver {
 }
 "##,
     )
+}
+
+fn get_real_interface() -> String {
+    java_file(include_str!(
+        "../../../android/shim/templates/java/com/huskydg/magicv2ray/GetRealInterface.java"
+    ))
 }
 
 fn hotspot_service() -> String {
@@ -6769,7 +6776,7 @@ mod tests {
         let first = shim_sources();
         let second = shim_sources();
         assert_eq!(first, second, "generator must be deterministic");
-        assert_eq!(first.len(), 30);
+        assert_eq!(first.len(), 31);
         let mut paths: Vec<&str> = first.iter().map(|(p, _)| p.as_str()).collect();
         paths.sort();
         paths.dedup();
@@ -6977,6 +6984,10 @@ mod tests {
         assert!(classes["TrafficMeter.java"].contains("ProxyNotifier.repost"));
         assert!(classes["MainActivity.java"].contains("NativeBridge.logsBuildZip"));
         assert!(classes["RemoteWebMain.java"].contains("ActivityThread"));
+        let gri = &classes["GetRealInterface.java"];
+        assert!(gri.contains("ConnectivityManager"));
+        assert!(gri.contains("public static void main"));
+        assert!(gri.contains("systemContext"));
 
         let tile = &classes["CoreTileService.java"];
         assert!(tile.contains("NativeBridge.tileRefresh"));
@@ -7005,6 +7016,7 @@ mod tests {
                     | "ShizukuProviderBridge.java"
                     | "BinderContainer.java"
                     | "HotspotBridge.java"
+                    | "GetRealInterface.java"
             ) {
                 continue;
             }
@@ -7101,6 +7113,7 @@ mod tests {
                     | "TrafficMeter"
                     | "UidLookupServer"
                     | "SystemDnsServer"
+                    | "GetRealInterface"
             ) {
                 continue;
             }

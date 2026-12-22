@@ -184,7 +184,9 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       PREROUTING/NAT DNS/MSS clamp, filter-table inbound protection, HOLD/RELEASE rules, IPv6
       handling, ULA decoy, IP hunter, DNS NAT chain, `root_direct_window`, fake-ICMP rules.
 - [x] Interface selection: `GetRealInterface` bridge, caching, fallback upstream, upstream
-      pinning (auto / named), netinfo formatting, interface monitor.
+      pinning (auto / named), netinfo formatting, interface monitor. The Java side
+      (`GetRealInterface.java`, `ConnectivityManager` scoring + `app_process` entry) now
+      ships in the generated shim template set (verified on the emulator 2026-12-22).
 - [x] Exclude Apps chain + inotify apps monitor, app UID records, `proxy_allow_self`.
 - [x] Traffic Monitor: MV2R_HS_UP/DN chains, neighbour clients, counters + sysfs, atomic
       `run/traffic` report (`T/O/E/R/D/H/M/B/L/Q`), readonly poll, reset, on/off persistence,
@@ -266,7 +268,7 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       `ui.palette` dynamic colors; root `app_process` apps/icon via system Context; root
       shell pooling (3 persistent `su` shells); `hotspot.info`/Shizuku reflective state with
       honest failures. 353 mv2r-android + 53 xtask tests, clippy + Linux-Android checks
-      clean. Batch 5: 30-class generated shim with manual Shizuku binder client
+      clean. Batch 5: 31-class generated shim with manual Shizuku binder client
       (`ShizukuProviderBridge`/`ShizukuBridge`, manifest permission/provider), full reference
       `HotspotService` + `HotspotMain` + `HotspotBinderProvider/Receiver` + `HotspotBridge`,
       hotspot bridge startup/poller/teardown in Rust+shim (354 mv2r-android + 60 xtask
@@ -334,6 +336,18 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       `RemotePackages` list/icon rules ported with tests; `DnsRefreshMain`,
       `UpdateJobService`, `ApkInstallReceiver`, `BatteryOpt`, `SystemUi`, `HiddenApi`,
       `SystemDnsMain`, `GeoAssets` I/O and `LogExporter` logcat/ZIP glue open.
+      **2026-12-22:** `GetRealInterface` is now in the generated shim as a framework
+      adapter template (`rust/android/shim/templates/java/.../GetRealInterface.java`,
+      `ConnectivityManager` scoring, `app_process` entry; shim is 31 classes). Verified on
+      the emulator: helper `initial active interface: eth0, upstream: eth0`, `applied uid
+      9999 -> table 1015 (eth0)`, and the repeated `ClassNotFoundException` crash spam in
+      logcat stopped. Still missing from the shim/APK and invoked via `app_process` by the
+      helper: `DnsRefreshMain` (config DNS pin refresh before start — currently logs
+      `no output`/fails and crashes each `app_process` attempt) and `SystemDnsMain`
+      (persistent `localdns` line-protocol helper). `UsersMain` (other-users app list for
+      the Exclude apps tab) also still falls back to `pm`. Not blocking root mode: the
+      engine works without both, but they should be ported next (JNI glue to the existing
+      Rust `dns_refresh`/`system_dns`/`users_main` modules or shim adapters).
 - [x] APK packaging pipeline in Rust (`cargo run -p xtask -- android`): NDK r27d
       discovery, Rust-generated 20-class logic-free Java shim + manifest from the reference
       resources/AIDL, Rust cdylib `libmv2r_android.so` for arm64-v8a/x86_64, wasm bundle
@@ -346,7 +360,9 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       for arm64-v8a + x86_64 with NDK clang (API 26, 16 KB page-aligned, stripped) into
       `rust/prebuilt/<abi>/` (executable name + `lib<name>.so` alias; gitignored). 8 xtask
       tests; artifacts verified with `llvm-readelf` (ELF64, `0x4000` LOAD alignment, only
-      libc/libdl/libm).
+      libc/libdl/libm). `xtask android` runs d8 on Windows through `java.exe -cp
+      lib/d8.jar com.android.tools.r8.D8` (`d8_java_invocation`), because the `d8.bat`
+      wrapper hits cmd.exe's 8191-character limit at 81 class files.
 - [x] Payload staging in `xtask android` (`payload.rs`): prebuilt `libxray.so`,
       `libxhuskydg_helper.so`, `libbpf2socks.so`, `libbusybox.so` copied into APK
       `lib/<abi>/` and (with `--module-zip`) `bin/<abi>/{xray,xhuskydg_helper,bpf2socks,

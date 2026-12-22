@@ -22,8 +22,8 @@ pub mod toolchain;
 use apk::{
     aapt2_badging_invocation, aapt2_compile_invocation, aapt2_link_invocation, aidl_invocation,
     apksigner_sign_invocation, apksigner_verify_invocation, assemble_apk, collect_class_files,
-    copy_dir_recursive, d8_invocation, javac_invocation, keytool_invocation, zipalign_invocation,
-    AddedFile, EntryCompression, Invocation,
+    copy_dir_recursive, d8_invocation, d8_java_invocation, javac_invocation, keytool_invocation,
+    zipalign_invocation, AddedFile, EntryCompression, Invocation,
 };
 use std::env;
 use std::ffi::OsString;
@@ -364,17 +364,25 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
     let dex_dir = stage.join("dex");
     fs::create_dir_all(&dex_dir)
         .map_err(|e| format!("cannot create {}: {e}", dex_dir.display()))?;
-    run_invocation(
-        &d8_invocation(
-            &sdk.d8,
-            &sdk.android_jar,
-            MIN_SDK,
-            &dex_dir,
-            &class_files,
-            !opts.debug,
-        ),
-        "d8",
-    )?;
+    let d8_inv = d8_invocation(
+        &sdk.d8,
+        &sdk.android_jar,
+        MIN_SDK,
+        &dex_dir,
+        &class_files,
+        !opts.debug,
+    );
+    // On Windows msvc d8 is a .bat; run the JVM directly so the class list is
+    // not capped by cmd.exe's 8191-character command line.
+    let d8_java = sdk
+        .javac
+        .parent()
+        .map(|dir| dir.join(if cfg!(windows) { "java.exe" } else { "java" }));
+    let d8_inv = d8_java
+        .as_deref()
+        .and_then(|java| d8_java_invocation(java, &d8_inv))
+        .unwrap_or(d8_inv);
+    run_invocation(&d8_inv, "d8")?;
     let classes_dex = dex_dir.join("classes.dex");
     if !classes_dex.is_file() {
         return Err(format!("d8 did not produce {}", classes_dex.display()));

@@ -356,7 +356,28 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   was not attached to adb for the final arm64 re-test (new helper+xray and module payload
   are ready in `rust/prebuilt/arm64-v8a/` and the rebuilt APK; install APK rebuild or push
   `rust/prebuilt/arm64-v8a/{xray-rust→bin/xray,xhuskydg_helper}` and restart helper).
-- Next: re-verify on the physical phone once reconnected (root-mode VINA start + UI toggle),
+- **Root-mode interface selection fixed 2026-12-22 21:45.** Launching the rebuilt x86_64
+  APK on the emulator exposed a missing app_process entry class: `GetRealInterface`
+  (the original Java helper helper calls for upstream "Auto") was not in the generated shim,
+  so every 5 s refresh crashed with `ClassNotFoundException` and the daemon fell back to
+  netd's tables. Added it as a framework adapter template
+  (`rust/android/shim/templates/java/com/huskydg/magicv2ray/GetRealInterface.java`,
+  `include_str!`-ed by `shim.rs` like the Hotspot* templates; shim is now 31 classes). While
+  rebuilding, `d8.bat` hit cmd.exe's 8191-character command line at 81 class files; xtask
+  now runs d8 as `java.exe -Xmx1024M -Xss1m -cp build-tools/lib/d8.jar
+  com.android.tools.r8.D8 ...` on Windows (`d8_java_invocation`, tested). Emulator re-test:
+  logcat shows `Calling main entry com.huskydg.magicv2ray.GetRealInterface`, service log
+  `initial active interface: eth0, upstream: eth0` + `applied uid 9999 -> table 1015
+  (eth0)`, engine running, traffic still proxied. Still missing from the shim (helper
+  invokes them through app_process; each attempt therefore crashes with
+  ClassNotFoundException in logcat, harmlessly for routing): `DnsRefreshMain` (DNS pin
+  refresh before start; currently logs `no output`) and `SystemDnsMain` (persistent
+  `localdns` helper; `MV_DNS_SYSTEM_FD` already approximated by platform resolver), plus
+  `UsersMain` (other-users app list for Exclude apps; falls back to `pm`). These are the
+  next parity items on the app_process side.
+- Next: re-verify on the physical phone once reconnected (root-mode VINA start + UI toggle;
+  rebuild/reinstall module payload from the new APK), port the remaining app_process
+  helpers (`DnsRefreshMain`, `SystemDnsMain`, `UsersMain`) onto the existing Rust logic,
   release signing (keystore option), NSIS/desktop release package, 32-bit prebuilts,
   engine follow-ups (`MV_DNS_SYSTEM_FD`, `routing.process` supplier, ECH, Mux restrictions),
   ADB pairing protocol, live Shizuku/tethering device test.
