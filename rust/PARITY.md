@@ -541,11 +541,11 @@ Baseline pinned in `rust/upstream.lock`: upstream `alpha` @ `5ce42ed99d5e6ef0a8b
       - Verification: Windows host `cargo test -p xray-transport --lib -- tls_spoof:: decoy::
         windivert::` = 48 passed, 3 ignored; ignored live tests passed against `1.1.1.1:443`
         for `wrong-sequence`, `wrong-checksum`, `wrong-ack`, `wrong-md5`, `wrong-timestamp`,
-        `decoy222` (WinDivert) and the WinDivert driver test; local Android release xray
-        prebuilts rebuilt with the NDK (`arm64-v8a` `b6fd2d4c...`, `x86_64` `c6e3c41a...`) and
-        cross clippy clean. Linux/Android decoy and raw-spoof runtime paths are compiled and
-        cross-checked only (device retest pending); macOS/FreeBSD `bsd.rs` is typechecked for
-        both targets only (host cannot run them).
+        `decoy222` (WinDivert) and the WinDivert driver test; Android release xray prebuilts
+        rebuilt with the NDK locally and by CI (`arm64-v8a` `d4961e11...`, `x86_64`
+        `95e656dc...`) and cross clippy clean. Linux/Android decoy and raw-spoof runtime paths
+        are compiled and cross-checked only (device retest pending); macOS/FreeBSD `bsd.rs` is
+        typechecked for both targets only (host cannot run them).
 - [x] **CI build workflow:** `.github/workflows/build.yml` runs on pushes to `alpha`, `v*`
       tags and manual dispatch. The `android` job (Ubuntu, JDK 17, pinned SDK platform 37.0 /
       build-tools 37.0.0 / NDK 27.3.13750724, stable + engine 1.96.0 toolchains, wasm-bindgen
@@ -555,7 +555,10 @@ Baseline pinned in `rust/upstream.lock`: upstream `alpha` @ `5ce42ed99d5e6ef0a8b
       `magic-v2rust-desktop`; the `release` job attaches both APKs and the desktop zip to the
       GitHub Release on `v*` tags. Android signing restores the optional
       `MV2R_DEBUG_KEYSTORE_BASE64` repository secret (the local debug key); without it xtask
-      generates a throwaway key and the workflow logs a warning.
+      generates a throwaway key and the workflow logs a warning. First run on `4c064fc`
+      (run 51293261673) passed both jobs (Android 13m01s, Windows desktop 10m20s); the
+      downloaded APK signer SHA-256 `a7d89e...` matches the local debug keystore and the
+      helper binaries embed the CI-built xray SHA-256.
 - [x] **Version/build:** module scripts/prop regenerated to `v7.1.6-alpha` / 252; shim regenerated
       (36 classes); WASM bundle rebuilt and staged; xray + helper prebuilts rebuilt for arm64-v8a
       and x86_64; APKs rebuilt with module zip.

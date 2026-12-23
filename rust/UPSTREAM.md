@@ -98,7 +98,8 @@ APKs (`arm64-v8a`, `x86_64`) and the Windows desktop zip on every push to `alpha
 and desktop zip to the GitHub Release for `v*` tag pushes. The Android job restores the optional
 `MV2R_DEBUG_KEYSTORE_BASE64` secret (base64 of `rust/android/keystore/debug.keystore`) so CI APKs
 keep the same debug signature as local builds; when it is absent xtask generates a throwaway key
-and the workflow logs a warning.
+and the workflow logs a warning. The first run (`51293261673` on commit `4c064fc`) passed both
+the Android and Windows desktop jobs.
 
 ## Webroot references ↔ Rust targets ↔ tests
 

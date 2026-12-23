@@ -428,14 +428,19 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   APKs and the desktop zip to the GitHub Release on `v*` tags. Secret
   `MV2R_DEBUG_KEYSTORE_BASE64` is set to the base64 of the local
   `rust/android/keystore/debug.keystore` so CI APKs keep the same debug signature (remove it
-  to fall back to a throwaway key with a workflow warning). Local `rust/prebuilt` and
-  `rust/dist` are stale until replaced from a green CI run.
-- Next: check the `Build` workflow on GitHub (`gh run list`) and replace local stale
-  prebuilts/APKs from its artifacts; re-verify on the physical phone once reconnected
-  (root-mode VINA start + UI toggle; rebuild/reinstall module payload from the new APK),
-  release signing (keystore option), NSIS/desktop release package, 32-bit prebuilts, engine
-  follow-ups (`MV_DNS_SYSTEM_FD` fd protocol, `routing.process` supplier, ECH, Mux
-  restrictions), ADB pairing protocol, live Shizuku/tethering device test.
+  to fall back to a throwaway key with a workflow warning). First run (`51293261673`, commit
+  `4c064fc`) passed: Android 13m01s, Windows desktop 10m20s; caches saved (~724 MB / ~549 MB).
+  Local `rust/prebuilt` and `rust/dist` were replaced from its artifacts: xray prebuilts
+  arm64-v8a `d4961e11...` / x86_64 `95e656dc...`, helper binaries embed that xray SHA-256,
+  both APKs verify with signer SHA-256 `a7d89e...` (same as the local debug keystore), and
+  the 268-entry desktop zip contains `magicv2ray-pc.exe`, `xray-rust.exe`/`xray-rs.exe` and
+  the WASM pkg.
+- Next: (optional) push a `v*` tag to exercise the `release` job and publish APKs + desktop
+  zip; re-verify on the physical phone once reconnected (root-mode VINA start + UI toggle;
+  rebuild/reinstall module payload from the new APK), release signing (keystore option),
+  NSIS/desktop release package, 32-bit prebuilts, engine follow-ups (`MV_DNS_SYSTEM_FD` fd
+  protocol, `routing.process` supplier, ECH, Mux restrictions), ADB pairing protocol, live
+  Shizuku/tethering device test.
 
 ## Tools available on this machine
 
