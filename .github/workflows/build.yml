@@ -1,0 +1,282 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - alpha
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+
+jobs:
+  android:
+    name: Android APKs and prebuilts
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      BPF2SOCKS_DIR: ${{ github.workspace }}/bpf2socks
+    steps:
+      - name: Check out Magic V2Rust
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Check out bpf2socks
+        uses: actions/checkout@v7
+        with:
+          repository: Hipuu/bpf2socks
+          ref: 8d2ac42b36993d3beffa7471688febf0f6c37dd7
+          path: bpf2socks
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK packages
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: "14742923"
+          packages: "platforms;android-37.0 build-tools;37.0.0 ndk;27.3.13750724"
+
+      - name: Pin Android SDK to platform 37.0 and build-tools 37.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_src="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          ndk_src="$sdk_src/ndk/27.3.13750724"
+          for required in \
+            "$sdk_src/platforms/android-37.0/android.jar" \
+            "$sdk_src/build-tools/37.0.0/aapt2" \
+            "$ndk_src/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"; do
+            if [ ! -f "$required" ]; then
+              echo "::error::missing Android SDK file: $required"
+              exit 1
+            fi
+          done
+          sdk_min="$RUNNER_TEMP/android-sdk"
+          rm -rf "$sdk_min"
+          mkdir -p "$sdk_min/platforms" "$sdk_min/build-tools"
+          ln -s "$sdk_src/platforms/android-37.0" "$sdk_min/platforms/android-37.0"
+          ln -s "$sdk_src/build-tools/37.0.0" "$sdk_min/build-tools/37.0.0"
+          {
+            echo "ANDROID_HOME=$sdk_min"
+            echo "ANDROID_SDK_ROOT=$sdk_min"
+            echo "ANDROID_NDK_HOME=$ndk_src"
+            echo "ANDROID_NDK_ROOT=$ndk_src"
+          } >> "$GITHUB_ENV"
+
+      - name: Set up Rust (stable, Android and WebUI targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,aarch64-linux-android,x86_64-linux-android
+
+      - name: Install Rust 1.96.0 for the engine
+        shell: bash
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal \
+            --component clippy,rustfmt \
+            --target aarch64-linux-android,x86_64-linux-android \
+            --no-self-update
+
+      - name: Install wasm-bindgen 0.2.130
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="0.2.130"
+          archive="wasm-bindgen-${version}-x86_64-unknown-linux-musl.tar.gz"
+          dir="$RUNNER_TEMP/wasm-bindgen"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${version}/${archive}" -o "$dir/$archive"
+          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  $dir/$archive" | sha256sum -c -
+          tar -xzf "$dir/$archive" -C "$dir"
+          echo "WASM_BINDGEN=$dir/wasm-bindgen-${version}-x86_64-unknown-linux-musl/wasm-bindgen" >> "$GITHUB_ENV"
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: false
+          workspaces: |
+            rust -> target
+            core/xray-rs -> target
+            bpf2socks -> target
+
+      - name: Restore Android debug keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.MV2R_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::MV2R_DEBUG_KEYSTORE_BASE64 is not set; APKs will be signed with a throwaway key whose signature changes on every run."
+            exit 0
+          fi
+          mkdir -p rust/android/keystore
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > rust/android/keystore/debug.keystore
+          test -s rust/android/keystore/debug.keystore
+
+      - name: Build WebUI, Android payloads and APKs
+        working-directory: rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo run -p xtask -- webui
+          cargo run -p xtask -- native --abi all --release
+          cargo run -p xtask -- android --abi all --module-zip
+
+      - name: Verify APKs and prebuilt payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          for abi in arm64-v8a x86_64; do
+            for file in xray-rust libxray.so xhuskydg_helper libxhuskydg_helper.so bpf2socks libbpf2socks.so busybox libbusybox.so; do
+              test -s "rust/prebuilt/$abi/$file"
+            done
+            test -s "rust/dist/magic_v2rust-$abi.apk"
+          done
+          ls -lh rust/dist/*.apk rust/prebuilt/*/*
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: magic-v2rust-apks
+          path: |
+            rust/dist/magic_v2rust-arm64-v8a.apk
+            rust/dist/magic_v2rust-x86_64.apk
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload Android prebuilt payloads
+        uses: actions/upload-artifact@v7
+        with:
+          name: magic-v2rust-android-prebuilt
+          path: rust/prebuilt/
+          if-no-files-found: error
+
+  desktop:
+    name: Windows desktop package
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out Magic V2Rust
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up Rust (stable, WebUI target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install Rust 1.96.0 for the engine
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal --component clippy,rustfmt --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install wasm-bindgen 0.2.130
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "0.2.130"
+          $archiveName = "wasm-bindgen-$version-x86_64-pc-windows-msvc.tar.gz"
+          $dir = Join-Path $env:RUNNER_TEMP "wasm-bindgen"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $archive = Join-Path $dir $archiveName
+          Invoke-WebRequest -Uri "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$version/$archiveName" -OutFile $archive
+          $hash = (Get-FileHash -Path $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne "844d23f1b56097549b936dd2e0d561fadebc1e8c9e985d5068b6b919654104ad") {
+            throw "wasm-bindgen archive SHA-256 mismatch: $hash"
+          }
+          tar -xzf $archive -C $dir
+          if ($LASTEXITCODE -ne 0) { throw "tar failed to extract wasm-bindgen" }
+          $exe = Join-Path $dir "wasm-bindgen-$version-x86_64-pc-windows-msvc\wasm-bindgen.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "wasm-bindgen.exe missing after extraction" }
+          "WASM_BINDGEN=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: false
+          workspaces: |
+            rust -> target
+            core/xray-rs -> target
+
+      - name: Build desktop package
+        working-directory: rust
+        shell: pwsh
+        run: |
+          cargo run -p xtask -- desktop --zip --rebuild-engine
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify desktop package contents
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = Get-ChildItem -Path "rust/dist" -Filter "magic_v2rust-pc-*.zip" | Select-Object -First 1
+          if (-not $zip) { throw "desktop zip was not produced" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+          try {
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName })
+          } finally {
+            $archive.Dispose()
+          }
+          $required = @(
+            "magicv2ray-pc.exe",
+            "xray-rust.exe",
+            "xray-rs.exe",
+            "geoip.dat",
+            "geosite.dat",
+            "webroot/pkg/mv2r-webui.js",
+            "webroot/pkg/mv2r-webui_bg.wasm"
+          )
+          foreach ($name in $required) {
+            if (-not ($entries | Where-Object { $_ -like "*/$name" })) {
+              throw "desktop zip is missing $name"
+            }
+          }
+          Write-Host "desktop zip: $($zip.Name) ($($entries.Count) entries)"
+
+      - name: Upload desktop package
+        uses: actions/upload-artifact@v7
+        with:
+          name: magic-v2rust-desktop
+          path: rust/dist/magic_v2rust-pc-*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    name: Attach release assets
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APKs
+        uses: actions/download-artifact@v8
+        with:
+          name: magic-v2rust-apks
+          path: release-assets
+
+      - name: Download desktop package
+        uses: actions/download-artifact@v8
+        with:
+          name: magic-v2rust-desktop
+          path: release-assets
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true

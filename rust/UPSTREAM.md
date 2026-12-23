@@ -17,7 +17,7 @@ reads it. Current baseline:
 | pinned commit | `5ce42ed99d5e6ef0a8bf94cccc2bb91e72c50be9` ("rounded corners", 2026-12-22) |
 | module version | `v7.1.6-alpha` / `versionCode 252` |
 | Go engine reference | `vincentng295/Xray-core` branch `huskydg/xhuskydg` @ `238bdaf4982bcd97e969b449cf40980ef09a9dc2` |
-| our engine fork | `Hipuu/xray-rust` branch `huskydg/xhuskydg` (submodule `core/xray-rs`; alpha port commit `49632b06`) |
+| our engine fork | `Hipuu/xray-rust` branch `huskydg/xhuskydg` (submodule `core/xray-rs`; current commit `c1b4e464`, includes alpha port `49632b06` and spoof/decoy `8ffc9c20`) |
 | WebUI JS reference | `rust/references/webroot/` (exported from the pinned commit) |
 
 The `upstream` git remote is expected to exist:
@@ -90,6 +90,16 @@ git add -A && git commit -m "upstream: sync alpha to <short-sha> — <summary>"
 `cargo run -p xtask -- upstream check` fails when `upstream/alpha` moved past the lock (useful for
 a scheduled job or before starting work).
 
+## CI builds
+
+`.github/workflows/build.yml` builds the WebUI bundle, Android payload prebuilts, both module-zip
+APKs (`arm64-v8a`, `x86_64`) and the Windows desktop zip on every push to `alpha` and on
+`workflow_dispatch` (plus `v*` tags), uploads them as workflow artifacts, and attaches the APKs
+and desktop zip to the GitHub Release for `v*` tag pushes. The Android job restores the optional
+`MV2R_DEBUG_KEYSTORE_BASE64` secret (base64 of `rust/android/keystore/debug.keystore`) so CI APKs
+keep the same debug signature as local builds; when it is absent xtask generates a throwaway key
+and the workflow logs a warning.
+
 ## Webroot references ↔ Rust targets ↔ tests
 
 | upstream reference (in `rust/references/webroot/`) | Rust target | oracle / test |
@@ -109,7 +119,7 @@ Other oracles kept outside the WebUI: Go desktop tests (`desktop/*_test.go`) are
 | date | from → to | notes |
 |---|---|---|
 | 2026-12-20 | base `4c566da` (v7.1.6 main) | initial Rust rewrite (U1–U17), oracle-driven |
-| 2026-12-22 -> 2026-12-23 | `4c566da` -> `5ce42ed` (alpha, 27 commits) | **completed 2026-12-23**: baseline moved to alpha; ported WebUI/core JS, static webroot/HTML/CSS/icons, Java SubUpdater/SubUpdateJobService + alpha app deltas, helper C TPROXY/routing/iface/exclude/xray changes, engine TLS SNI spoof + freedom firewall/reply, module/desktop icons, version `v7.1.6-alpha` / 252. Engine gaps tracked in `PARITY.md` section 8 (`decoy222` errors, low-ttl auto TTL fixed 3, raw spoof Linux/Android only). |
+| 2026-12-22 -> 2026-12-23 | `4c566da` -> `5ce42ed` (alpha, 27 commits) | **completed 2026-12-23**: baseline moved to alpha; ported WebUI/core JS, static webroot/HTML/CSS/icons, Java SubUpdater/SubUpdateJobService + alpha app deltas, helper C TPROXY/routing/iface/exclude/xray changes, engine TLS SNI spoof + freedom firewall/reply, module/desktop icons, version `v7.1.6-alpha` / 252. The engine gaps first tracked in `PARITY.md` section 8 were closed in fork commits `8ffc9c20` (decoy222 + desktop spoof, AutoLowTTL for Linux/Android) and `c1b4e464` (Android raw `memfd_create` syscall); verification limits are recorded there. |
 
 ## Alpha delta checklist (4c566da → 5ce42ed)
 

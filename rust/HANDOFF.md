@@ -10,8 +10,9 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
 - Fork: `Hipuu/Magic_V2Rust` (fork of `vincentng295/Magic_V2Ray`, branch `alpha`, base `4c566da`
   v7.1.6). Local clone: `C:\Magic_V2Rust`. Pushed commits: `b1e13ae` (mv2r-core first pass) and
   later checkpoints.
-- Engine: git submodule `core/xray-rs` → `vincentng295/xray-rust` @ `cc0eb98` (branch
-  `huskydg/xhuskydg`); engine binary is `xray-rust` (package `xray-cli`). ADR-002.
+- Engine: git submodule `core/xray-rs` → `Hipuu/xray-rust` @ `c1b4e464` (fork of
+  `vincentng295/xray-rust`, branch `huskydg/xhuskydg`); engine binary is `xray-rust`
+  (package `xray-cli`). ADR-002.
 - Feature parity checklist: `rust/PARITY.md` — the user explicitly asked that the fork keep **all
   features of the original**; update it whenever a unit lands.
 - **U1 config-core: done.** `mv2r-core` passes 1 126 Node-oracle fixtures generated from
@@ -409,18 +410,32 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `SubUpdateJobService` shim/JNI/platform job (`mv2r-android::sub_updater`), helper C TPROXY
   engine + routing/iface/exclude/xray deltas (subagent B), and engine fork TLS SNI spoof
   (`xray-transport::tls_spoof`) + freedom `firewall`/`reply` + `mtu` warning (subagent work
-  + main). Engine track gaps (not silently dropped): `decoy222` accepted by validation but
-  errors at dial (`not supported yet`), `low-ttl` auto TTL falls back to 3, raw spoof only
-  on Linux/Android. Module/APK versions bumped; shim regenerated (36 classes); prebuilts/APKs
-  rebuilt. Engine fork commit `49632b06` is pushed to `fork` (`Hipuu/xray-rust`
-  `huskydg/xhuskydg`). Physical phone root-mode retest of the alpha-generated config
-  (spoof low-ttl + firewall block + tun mtu 1350) is the next verification step (the phone
-  was not attached to ADB after the 2026-12-23 02:15 server restart).
-- Next: re-verify on the physical phone once reconnected (root-mode VINA start + UI toggle;
-  rebuild/reinstall module payload from the new APK), release signing (keystore option),
-  NSIS/desktop release package, 32-bit prebuilts, engine follow-ups (decoy222, auto low-ttl,
-  `MV_DNS_SYSTEM_FD` fd protocol, `routing.process` supplier, ECH, Mux restrictions), ADB
-  pairing protocol, live Shizuku/tethering device test.
+  + main). Module/APK versions bumped; shim regenerated (36 classes); prebuilts/APKs
+  rebuilt. Engine fork commits `8ffc9c20` (decoy222 + desktop TLS spoofing: Linux/Android
+  decoy stream, WinDivert/TransmitFile, Windows raw spoof, macOS/FreeBSD raw spoof,
+  automatic low-ttl hop measurement) and `c1b4e464` (Android raw `memfd_create` syscall) are
+  pushed to `fork` (`Hipuu/xray-rust` `huskydg/xhuskydg`), closing the engine gaps tracked in
+  `PARITY.md` section 8. Windows host tests (48 unit tests + live raw-spoof/decoy222 tests)
+  and Android NDK release rebuilds passed; Linux/Android device runtime and macOS/FreeBSD
+  runtime remain unverified here. Physical phone root-mode retest of the alpha-generated
+  config (spoof low-ttl/decoy222 + firewall block + tun mtu 1350) is still pending (the
+  phone was not attached to ADB after the 2026-12-23 02:15 server restart).
+- **CI build workflow added 2026-12-23 (`.github/workflows/build.yml`).** Pushes to `alpha`,
+  `v*` tags and manual dispatch run two jobs: `android` (Ubuntu: `xtask webui`, `xtask
+  native --abi all --release`, `xtask android --abi all --module-zip`; artifacts
+  `magic-v2rust-apks`, `magic-v2rust-android-prebuilt`) and `desktop` (Windows: `xtask
+  desktop --zip --rebuild-engine`; artifact `magic-v2rust-desktop`); `release` attaches both
+  APKs and the desktop zip to the GitHub Release on `v*` tags. Secret
+  `MV2R_DEBUG_KEYSTORE_BASE64` is set to the base64 of the local
+  `rust/android/keystore/debug.keystore` so CI APKs keep the same debug signature (remove it
+  to fall back to a throwaway key with a workflow warning). Local `rust/prebuilt` and
+  `rust/dist` are stale until replaced from a green CI run.
+- Next: check the `Build` workflow on GitHub (`gh run list`) and replace local stale
+  prebuilts/APKs from its artifacts; re-verify on the physical phone once reconnected
+  (root-mode VINA start + UI toggle; rebuild/reinstall module payload from the new APK),
+  release signing (keystore option), NSIS/desktop release package, 32-bit prebuilts, engine
+  follow-ups (`MV_DNS_SYSTEM_FD` fd protocol, `routing.process` supplier, ECH, Mux
+  restrictions), ADB pairing protocol, live Shizuku/tethering device test.
 
 ## Tools available on this machine
 

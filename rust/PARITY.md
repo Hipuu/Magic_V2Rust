@@ -522,17 +522,40 @@ Baseline pinned in `rust/upstream.lock`: upstream `alpha` @ `5ce42ed99d5e6ef0a8b
       (deprecated `finalRules` warning, `firewall` wins) and `reply` (`none`/`http` 403/custom
       base64) writing reply bytes before block delay; tun `settings.mtu` accepted with warning;
       config contract/fixtures updated; policy-group `failover` already supported by xray-rs.
-- [ ] **Engine alpha gaps (explicit, not silently dropped):**
-      - `spoofMethod: decoy222` is accepted by config validation but not implemented: the
-        connection fails with `tls_spoof: decoy222 is not supported yet by this engine; use
-        low-ttl or a wrong-* method`. (The WebUI "Auto Spoof SNI" option emits `decoy222` for
-        TLS nodes whose dial domain differs from their SNI; those connections will fail until
-        decoy222 is ported — Go fork needs `decoy` hello plans + socket TTL/hop search.)
-      - `low-ttl` with empty `spoofTTL` uses constant TTL 3 instead of Go's automatic hop-count
-        measurement (`AutoLowTTL`).
-      - Raw SNI spoofing is implemented for Linux/Android only; Windows/macOS return
-        `tls_spoof is not supported on this platform` (Go fork has `raw_darwin.go`,
-        `raw_windows.go`, WinDivert).
+- [x] **Engine alpha gaps closed in fork (`8ffc9c20`, `c1b4e464`):**
+      - `spoofMethod: decoy222`: shared decoy hello plans, hop search/cache and platform rules
+        (Go's `Decoy222 works only on Linux, Android and Windows`, `Decoy222 needs the TCP
+        connection itself`, `Decoy222 can't be combined with tcpFastOpen`/`tcpMptcp`, rejects
+        `embed` and bad spoof names); Linux/Android decoy stream via `memfd`/`sendfile` or
+        anonymous `mmap` + `pipe2`/`vmsplice`/`splice`; Windows `TransmitFile` decoys over
+        WinDivert. `c1b4e464` calls `memfd_create` through the raw kernel syscall on Android so
+        API 26 links without a libc wrapper.
+      - `low-ttl` with empty `spoofTTL`: Go's `AutoLowTTL` hop measurement ported for
+        Linux/Android (`decoy::auto_low_ttl`); every other platform returns `(0, None)` and
+        uses `DefaultLowTTL` = 3, matching Go `lowttl_other.go`. Windows rejects `low-ttl` with
+        `tls_spoof: low-ttl is not supported on Windows`.
+      - Raw SNI spoofing on every Go-supported platform: Linux/Android (`TCP_REPAIR`), Windows
+        amd64/x86 via WinDivert (`tls_spoof/windows.rs`), macOS/FreeBSD raw sockets with kernel
+        TCP state (`tls_spoof/bsd.rs`, rejects `wrong-timestamp`), and Go's
+        `tls_spoof: unsupported platform` elsewhere.
+      - Verification: Windows host `cargo test -p xray-transport --lib -- tls_spoof:: decoy::
+        windivert::` = 48 passed, 3 ignored; ignored live tests passed against `1.1.1.1:443`
+        for `wrong-sequence`, `wrong-checksum`, `wrong-ack`, `wrong-md5`, `wrong-timestamp`,
+        `decoy222` (WinDivert) and the WinDivert driver test; local Android release xray
+        prebuilts rebuilt with the NDK (`arm64-v8a` `b6fd2d4c...`, `x86_64` `c6e3c41a...`) and
+        cross clippy clean. Linux/Android decoy and raw-spoof runtime paths are compiled and
+        cross-checked only (device retest pending); macOS/FreeBSD `bsd.rs` is typechecked for
+        both targets only (host cannot run them).
+- [x] **CI build workflow:** `.github/workflows/build.yml` runs on pushes to `alpha`, `v*`
+      tags and manual dispatch. The `android` job (Ubuntu, JDK 17, pinned SDK platform 37.0 /
+      build-tools 37.0.0 / NDK 27.3.13750724, stable + engine 1.96.0 toolchains, wasm-bindgen
+      0.2.130) runs `xtask webui`, `xtask native --abi all --release`, `xtask android --abi all
+      --module-zip` and uploads `magic-v2rust-apks` and `magic-v2rust-android-prebuilt`; the
+      `desktop` job (Windows) runs `xtask desktop --zip --rebuild-engine` and uploads
+      `magic-v2rust-desktop`; the `release` job attaches both APKs and the desktop zip to the
+      GitHub Release on `v*` tags. Android signing restores the optional
+      `MV2R_DEBUG_KEYSTORE_BASE64` repository secret (the local debug key); without it xtask
+      generates a throwaway key and the workflow logs a warning.
 - [x] **Version/build:** module scripts/prop regenerated to `v7.1.6-alpha` / 252; shim regenerated
       (36 classes); WASM bundle rebuilt and staged; xray + helper prebuilts rebuilt for arm64-v8a
       and x86_64; APKs rebuilt with module zip.

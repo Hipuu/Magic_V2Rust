@@ -152,8 +152,28 @@ moves. `rust/UPSTREAM.md` documents the workflow and sync log; `rust/PARITY.md` 
 alpha delta including explicit engine gaps. The engine fork (`Hipuu/xray-rust`, branch
 `huskydg/xhuskydg`) follows the Go fork's pinned commit and is updated by porting its config
 fields/runtime behavior, never by helper-side workarounds.
-Consequences: the alpha sync to `5ce42ed` is complete except tracked engine gaps (`decoy222`
-rejected with a clear runtime error, low-ttl automatic TTL measurement missing, raw SNI spoof
-only on Linux/Android). Upstream bugs are copied rather than fixed, and no user-visible
+Consequences: the alpha sync to `5ce42ed` is complete; the engine gaps originally tracked
+(`decoy222`, low-ttl automatic TTL measurement, Windows/macOS/FreeBSD raw SNI spoof) were
+closed in fork commits `8ffc9c20` and `c1b4e464` and tracked in `PARITY.md` section 8 with
+their verification limits. Upstream bugs are copied rather than fixed, and no user-visible
 features are added beyond upstream.
+
+## ADR-012: GitHub Actions builds and release assets
+Status: accepted (2026-12-23)
+Context: the Android prebuilts/APKs (`xtask webui`/`native`/`android`) and the Windows desktop
+zip (`xtask desktop`) previously had to be built on the developer's Windows machine; keeping
+toolchains, NDK, bpf2socks checkout and the debug signing key consistent by hand is fragile.
+Decision: one workflow `.github/workflows/build.yml` runs on pushes to `alpha`, `v*` tags and
+`workflow_dispatch`: an Ubuntu job builds the WebUI, Android payloads and both APKs (`--abi all
+--module-zip`) with pinned JDK 17, SDK platform 37.0, build-tools 37.0.0, NDK 27.3.13750724,
+stable Rust targets plus engine Rust 1.96.0, and wasm-bindgen 0.2.130; a Windows job builds
+the desktop zip via `xtask desktop --zip --rebuild-engine`; both upload artifacts (APKs,
+prebuilt payloads, desktop zip) and a third job attaches the APKs and desktop zip to the
+GitHub Release for `v*` tags. The bpf2socks fork is checked out at its pinned commit; the
+debug keystore is restored from the optional `MV2R_DEBUG_KEYSTORE_BASE64` secret (base64 of
+`rust/android/keystore/debug.keystore`); without it xtask generates a throwaway key and the
+workflow warns.
+Consequences: CI artifacts match local debug-signed APKs and the xtask flows remain the single
+build recipe; no product features are added. Workflow-only changes stay in `.github/`, which
+upstream does not own.
 
