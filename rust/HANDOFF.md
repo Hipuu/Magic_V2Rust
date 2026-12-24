@@ -416,10 +416,24 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   automatic low-ttl hop measurement) and `c1b4e464` (Android raw `memfd_create` syscall) are
   pushed to `fork` (`Hipuu/xray-rust` `huskydg/xhuskydg`), closing the engine gaps tracked in
   `PARITY.md` section 8. Windows host tests (48 unit tests + live raw-spoof/decoy222 tests)
-  and Android NDK release rebuilds passed; Linux/Android device runtime and macOS/FreeBSD
-  runtime remain unverified here. Physical phone root-mode retest of the alpha-generated
-  config (spoof low-ttl/decoy222 + firewall block + tun mtu 1350) is still pending (the
-  phone was not attached to ADB after the 2026-12-23 02:15 server restart).
+  and Android NDK release rebuilds passed. **Android runtime verified on the physical OnePlus
+  PJZ110 (Android 17, SDK 37, KernelSU root) on 2026-12-24** with the CI-built arm64
+  `xray-rust` (`d4961e11...`) and the phone's VINA node config (`spoof=www.speedtest.net`,
+  serverName `test.automationgame.fun`, xhttp+TLS+fragment, tun mtu 1350, firewall block):
+  standalone SOCKS tests passed for `low-ttl` (TTL 5 and auto `spoofTTL`), `decoy222` (TTL 5
+  and auto) and `wrong-md5` (gstatic 204, speedtest 200; proxy egress `116.107.109.133` vs
+  the phone's direct IPv6). The upstream root helper was stopped for the test and restarted
+  afterwards (status `running`, `xraytun0` mtu 1350, proxy traffic restored). macOS/FreeBSD
+  runtime remains unverified here (typecheck only).
+- **Physical phone app/root-mode state (2026-12-24):** the phone currently has the upstream
+  `x-alpha-build-6f1efdb9` app/module installed with its root proxy running (VINA/Viettel
+  low-ttl node). Our arm64 APK (`v7.1.6-alpha`) was installed, launched and switched to root
+  mode on 2026-12-23, but the next time the phone connected (2026-12-24) it was back on the
+  upstream build (app/module timestamps 2026-12-23 22:34), so the module-payload update and
+  full Rust-app root-mode UI retest were not completed on the phone. Backups of the earlier
+  upstream app data, module dirs and `/data/adb/magic_v2ray` are in
+  `C:\Users\Administrator\AppData\Local\Temp\opencode\phone-backup-20261223\`; the phone's
+  active data was left intact.
 - **CI build workflow added 2026-12-23 (`.github/workflows/build.yml`).** Pushes to `alpha`,
   `v*` tags and manual dispatch run two jobs: `android` (Ubuntu: `xtask webui`, `xtask
   native --abi all --release`, `xtask android --abi all --module-zip`; artifacts
@@ -436,11 +450,12 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   the 268-entry desktop zip contains `magicv2ray-pc.exe`, `xray-rust.exe`/`xray-rs.exe` and
   the WASM pkg.
 - Next: (optional) push a `v*` tag to exercise the `release` job and publish APKs + desktop
-  zip; re-verify on the physical phone once reconnected (root-mode VINA start + UI toggle;
-  rebuild/reinstall module payload from the new APK), release signing (keystore option),
-  NSIS/desktop release package, 32-bit prebuilts, engine follow-ups (`MV_DNS_SYSTEM_FD` fd
-  protocol, `routing.process` supplier, ECH, Mux restrictions), ADB pairing protocol, live
-  Shizuku/tethering device test.
+  zip; when the phone is free again, finish the full Rust-app root-mode retest (install
+  `rust/dist/magic_v2rust-arm64-v8a.apk`, update/flash the module payload, start a chosen
+  node in the UI and verify the UI toggle; the Android engine/spoof paths themselves are
+  verified), release signing (keystore option), NSIS/desktop release package, 32-bit
+  prebuilts, engine follow-ups (`MV_DNS_SYSTEM_FD` fd protocol, `routing.process` supplier,
+  ECH, Mux restrictions), ADB pairing protocol, live Shizuku/tethering device test.
 
 ## Tools available on this machine
 

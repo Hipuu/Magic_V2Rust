@@ -543,9 +543,16 @@ Baseline pinned in `rust/upstream.lock`: upstream `alpha` @ `5ce42ed99d5e6ef0a8b
         for `wrong-sequence`, `wrong-checksum`, `wrong-ack`, `wrong-md5`, `wrong-timestamp`,
         `decoy222` (WinDivert) and the WinDivert driver test; Android release xray prebuilts
         rebuilt with the NDK locally and by CI (`arm64-v8a` `d4961e11...`, `x86_64`
-        `95e656dc...`) and cross clippy clean. Linux/Android decoy and raw-spoof runtime paths
-        are compiled and cross-checked only (device retest pending); macOS/FreeBSD `bsd.rs` is
-        typechecked for both targets only (host cannot run them).
+        `95e656dc...`) and cross clippy clean. Android runtime verified on the physical OnePlus
+        PJZ110 (Android 17, SDK 37, KernelSU root) on 2026-12-24 with the CI-built arm64
+        `xray-rust` (`d4961e11...`) and the phone's VINA node config (`spoof=www.speedtest.net`,
+        `serverName=test.automationgame.fun`, xhttp+TLS+fragment, tun mtu 1350, firewall
+        block): `low-ttl` with `spoofTTL=5`, `low-ttl` auto (`spoofTTL` omitted / `AutoLowTTL`),
+        `decoy222` with `spoofTTL=5`, `decoy222` auto and `wrong-md5` each carried real traffic
+        (gstatic 204, speedtest 200; Cloudflare trace egress `116.107.109.133` via the proxy vs
+        the phone's direct IPv6). Full Rust-app root-mode UI flow on the physical phone is
+        still pending (verified on the emulator earlier); macOS/FreeBSD `bsd.rs` is typechecked
+        for both targets only (host cannot run them).
 - [x] **CI build workflow:** `.github/workflows/build.yml` runs on pushes to `alpha`, `v*`
       tags and manual dispatch. The `android` job (Ubuntu, JDK 17, pinned SDK platform 37.0 /
       build-tools 37.0.0 / NDK 27.3.13750724, stable + engine 1.96.0 toolchains, wasm-bindgen
