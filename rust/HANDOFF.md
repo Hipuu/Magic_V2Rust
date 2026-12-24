@@ -462,8 +462,14 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `MV2R_RELEASE_KEY_ALIAS` and `MV2R_RELEASE_KEY_PASSWORD` were pushed; the workflow's
   `android` job exports them to the build and verifies the APK signer digest, failing if it
   does not match. A local `xtask android --skip-native` dry run produced release-signed APKs
-  (`signed, release-signed`, signer `7645b9e7...`); the CI-built debug APKs in `rust/dist`
-  were restored afterwards and a push run is used to confirm the CI path.
+  (`signed, release-signed`, signer `7645b9e7...`). CI run `51522700983` on commit `ab1e40f`
+  passed both jobs (release job skipped, no tag); its log shows `signing with release key
+  .../target/android-build/release.keystore` and both APKs `release-signed`, and the
+  `Verify APK signing certificate` step printed signer SHA-256 `7645b9e7...` for `arm64-v8a`
+  and `x86_64`. The downloaded CI artifacts were verified locally (signer
+  `CN=Magic V2Rust, OU=Android, O=Hipuu, C=VN`, SHA-256 `7645b9e7...`; arm64 32,190,686 B
+  sha256 `7dfead6b...`, x86_64 33,996,995 B sha256 `bc5e21be...`) and installed over
+  `rust/dist/magic_v2rust-*.apk`.
 - Next: confirm the release-signing CI run (`android` signer `7645b9e7...`); when the phone
   is free again, finish the full Rust-app root-mode retest (install
   `rust/dist/magic_v2rust-arm64-v8a.apk`, update/flash the module payload, start a chosen

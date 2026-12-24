@@ -572,7 +572,10 @@ Baseline pinned in `rust/upstream.lock`: upstream `alpha` @ `5ce42ed99d5e6ef0a8b
       `MV2R_RELEASE_KEYSTORE_BASE64`/`_PASSWORD`/`MV2R_RELEASE_KEY_ALIAS`/`MV2R_RELEASE_KEY_PASSWORD`
       secrets and verifies the APK signer SHA-256 is `7645b9e7...` (RSA 4096 key
       `rust/android/keystore/release.keystore`, alias `magicv2rust`, kept locally via
-      gitignored `MV2R_KEYSTORE.env`).
+      gitignored `MV2R_KEYSTORE.env`). Run `51522700983` on commit `ab1e40f` passed both jobs
+      with both APKs release-signed (log `Verify APK signing certificate`: `arm64-v8a` and
+      `x86_64` signer SHA-256 `7645b9e7...`; downloaded artifacts verified locally and
+      installed over `rust/dist`).
 - [x] **Version/build:** module scripts/prop regenerated to `v7.1.6-alpha` / 252; shim regenerated
       (36 classes); WASM bundle rebuilt and staged; xray + helper prebuilts rebuilt for arm64-v8a
       and x86_64; APKs rebuilt with module zip.
