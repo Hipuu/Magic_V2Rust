@@ -158,7 +158,9 @@ fn main_activity() -> String {
         r##"package com.huskydg.magicv2ray;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ContentValues;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -170,12 +172,17 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -206,6 +213,7 @@ public class MainActivity extends Activity {
     static final String START_URL = "https://" + HOST + "/webroot/index.html";
     static volatile MainActivity current;
     static volatile boolean resumed;
+    private static final int REQ_FILE = 1;
     private static final int REQ_VPN = 2;
     private static final int REQ_SAVE = 3;
     private static final int REQ_SAVE_ZIP = 4;
@@ -214,6 +222,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout rootLayout;
     private View welcomeView;
+    private ValueCallback<Uri[]> filePathCallback;
     private String pendingSaveText;
     private String pendingSaveCb;
     private String pendingGeoTarget;
@@ -258,7 +267,23 @@ public class MainActivity extends Activity {
                 }
                 return super.shouldInterceptRequest(view, request);
             }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri u = request == null ? null : request.getUrl();
+                if (u == null) return false;
+                if ("https".equals(u.getScheme()) && HOST.equals(u.getHost())) return false;
+                if ("http".equals(u.getScheme()) || "https".equals(u.getScheme())) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, u));
+                    } catch (Throwable ignored) {
+                    }
+                    return true;
+                }
+                return false;
+            }
         });
+        web.setWebChromeClient(new HostChromeClient());
         web.addJavascriptInterface(new NativeBridge.KsuJs(this, web), "ksu");
         rootLayout.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -342,6 +367,97 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    /** JS dialogs (alert / confirm / prompt) and file chooser, matching upstream MainActivity. */
+    private final class HostChromeClient extends WebChromeClient {
+        @Override
+        public boolean onJsAlert(WebView view, String url, String message, final JsResult result) {
+            new AlertDialog.Builder(MainActivity.this)
+                    .setMessage(message)
+                    .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int w) {
+                            result.confirm();
+                        }
+                    })
+                    .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                        @Override
+                        public void onCancel(DialogInterface d) {
+                            result.cancel();
+                        }
+                    })
+                    .show();
+            return true;
+        }
+
+        @Override
+        public boolean onJsConfirm(WebView view, String url, String message, final JsResult result) {
+            new AlertDialog.Builder(MainActivity.this)
+                    .setMessage(message)
+                    .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int w) {
+                            result.confirm();
+                        }
+                    })
+                    .setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int w) {
+                            result.cancel();
+                        }
+                    })
+                    .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                        @Override
+                        public void onCancel(DialogInterface d) {
+                            result.cancel();
+                        }
+                    })
+                    .show();
+            return true;
+        }
+
+        @Override
+        public boolean onJsPrompt(WebView view, String url, String message, String def, final JsPromptResult result) {
+            final EditText input = new EditText(MainActivity.this);
+            if (def != null) input.setText(def);
+            new AlertDialog.Builder(MainActivity.this)
+                    .setMessage(message)
+                    .setView(input)
+                    .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int w) {
+                            result.confirm(input.getText().toString());
+                        }
+                    })
+                    .setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int w) {
+                            result.cancel();
+                        }
+                    })
+                    .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                        @Override
+                        public void onCancel(DialogInterface d) {
+                            result.cancel();
+                        }
+                    })
+                    .show();
+            return true;
+        }
+
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+            filePathCallback = callback;
+            try {
+                startActivityForResult(params.createIntent(), REQ_FILE);
+            } catch (Throwable e) {
+                filePathCallback = null;
+                return false;
+            }
+            return true;
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -369,6 +485,10 @@ public class MainActivity extends Activity {
         if (current == this) current = null;
         resumed = false;
         NativeBridge.executePlan(this, web, NativeBridge.activityOnDestroy());
+        if (filePathCallback != null) {
+            filePathCallback.onReceiveValue(null);
+            filePathCallback = null;
+        }
         if (pendingZip != null) {
             //noinspection ResultOfMethodCallIgnored
             pendingZip.delete();
@@ -396,6 +516,9 @@ public class MainActivity extends Activity {
             finishSaveZip(resultCode == RESULT_OK && data != null ? data.getData() : null);
         } else if (requestCode == REQ_GEO) {
             finishGeoImport(resultCode == RESULT_OK && data != null ? data.getData() : null);
+        } else if (requestCode == REQ_FILE && filePathCallback != null) {
+            filePathCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            filePathCallback = null;
         }
         super.onActivityResult(requestCode, resultCode, data);
     }
@@ -7394,6 +7517,10 @@ mod tests {
         assert!(activity.contains("NativeBridge.activityOnCreate"));
         assert!(activity.contains("NativeBridge.activityOnNewIntent"));
         assert!(activity.contains("NativeBridge.executePlan"));
+        assert!(activity.contains("setWebChromeClient(new HostChromeClient())"));
+        assert!(activity.contains("onJsConfirm"));
+        assert!(activity.contains("onJsPrompt"));
+        assert!(activity.contains("onShowFileChooser"));
 
         let vpn = &classes["MagicVpnService.java"];
         assert!(vpn.contains("extends VpnService"));
