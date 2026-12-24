@@ -173,7 +173,27 @@ GitHub Release for `v*` tags. The bpf2socks fork is checked out at its pinned co
 debug keystore is restored from the optional `MV2R_DEBUG_KEYSTORE_BASE64` secret (base64 of
 `rust/android/keystore/debug.keystore`); without it xtask generates a throwaway key and the
 workflow warns.
-Consequences: CI artifacts match local debug-signed APKs and the xtask flows remain the single
-build recipe; no product features are added. Workflow-only changes stay in `.github/`, which
-upstream does not own.
+## ADR-013: Release signing key for APKs
+Status: accepted (2026-12-24)
+Context: ADR-012 signed CI APKs with the debug key, so builds could not be distributed as
+release updates and the key was not usable for Play-style signing continuity. Upstream's
+`build.sh`/Gradle already define a release-signing contract: `MV_KEYSTORE`,
+`MV_KEYSTORE_PASSWORD`, `MV_KEY_ALIAS`, `MV_KEY_PASSWORD` (or `MV2R_KEYSTORE.env`, with
+`MV_KEYSTORE_BASE64` as an alternative to a path).
+Decision: a dedicated RSA 4096 PKCS#12 release key was generated at
+`rust/android/keystore/release.keystore` (alias `magicv2rust`, owner
+`CN=Magic V2Rust, OU=Android, O=Hipuu, C=VN`, SHA-256
+`76:45:B9:E7:EA:C4:C0:0C:5E:FD:12:A0:61:8F:8E:8F:39:D3:E0:96:90:60:1A:31:8E:0A:EF:EB:61:4E:ED:AE`).
+The keystore and `MV2R_KEYSTORE.env` are gitignored. `xtask android` now follows the upstream
+contract: it reads the four `MV_*` variables (environment wins over `MV2R_KEYSTORE.env` or
+`MV2R_KEYSTORE_ENV_FILE`), decodes `MV_KEYSTORE_BASE64` when no path is given, and otherwise
+falls back to the debug keystore. `apksigner`/`keytool` command logging redacts passwords.
+GitHub Actions secrets `MV2R_RELEASE_KEYSTORE_BASE64`, `MV2R_RELEASE_KEYSTORE_PASSWORD`,
+`MV2R_RELEASE_KEY_ALIAS` and `MV2R_RELEASE_KEY_PASSWORD` hold the key for the `android` job;
+the debug secret remains only as a fallback. The `android` job fails if the release key
+secret is present and either APK's signer SHA-256 does not match the fingerprint above.
+Consequences: CI artifacts and local builds with `MV2R_KEYSTORE.env` carry the same release
+signature; builds are no longer debug-signed by default when the secrets are available.
+Keep the key and passwords backed up outside the repository (losing them prevents updating
+installed APKs).
 

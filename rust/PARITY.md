@@ -413,7 +413,8 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       (401-byte SOCKS reply + HTTP 301) and **domain resolution** (`one.one.one.one`)
       all work; stop broadcast removes xray, tun0 and the notification. (Real remote-node
       proxy traffic through a real server was not exercised.)
-- [ ] Functional APK still needs: release signing, root-mode pass on the physical OnePlus 13
+- [ ] Functional APK still needs: root-mode pass on the physical OnePlus 13 (release signing
+      landed in ADR-013, section 8),
       (emulator root-mode pass + real VINA proxy traffic completed 2026-12-22, section 4),
       Shizuku/tethering live device test; ADB wireless-debugging pairing intentionally not
       bundled (requires Shizuku/root for hotspot).
@@ -565,11 +566,17 @@ Baseline pinned in `rust/upstream.lock`: upstream `alpha` @ `5ce42ed99d5e6ef0a8b
       generates a throwaway key and the workflow logs a warning. First run on `4c064fc`
       (run 51293261673) passed both jobs (Android 13m01s, Windows desktop 10m20s); the
       downloaded APK signer SHA-256 `a7d89e...` matches the local debug keystore and the
-      helper binaries embed the CI-built xray SHA-256.
+      helper binaries embed the CI-built xray SHA-256. **Release signing (ADR-013):**
+      `xtask android` honors the upstream `MV_KEYSTORE*`/`MV2R_KEYSTORE.env` contract and
+      falls back to the debug key when unset; the Android job signs with the
+      `MV2R_RELEASE_KEYSTORE_BASE64`/`_PASSWORD`/`MV2R_RELEASE_KEY_ALIAS`/`MV2R_RELEASE_KEY_PASSWORD`
+      secrets and verifies the APK signer SHA-256 is `7645b9e7...` (RSA 4096 key
+      `rust/android/keystore/release.keystore`, alias `magicv2rust`, kept locally via
+      gitignored `MV2R_KEYSTORE.env`).
 - [x] **Version/build:** module scripts/prop regenerated to `v7.1.6-alpha` / 252; shim regenerated
       (36 classes); WASM bundle rebuilt and staged; xray + helper prebuilts rebuilt for arm64-v8a
       and x86_64; APKs rebuilt with module zip.
-- [ ] **Carried-over gaps from sections 1-7** (unchanged): release signing, 32-bit ABIs,
+- [ ] **Carried-over gaps from sections 1-7** (unchanged): 32-bit ABIs,
       NSIS installer + `wintun.dll`, Shizuku/tethering live device test, ADB wireless pairing,
       bpf2socks device validation, BusyBox applet gaps, ECH / Mux restrictions /
       `MV_DNS_SYSTEM_FD` / `routing.process` supplier in the engine.

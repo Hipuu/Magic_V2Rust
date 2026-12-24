@@ -43,7 +43,8 @@ Builds a Rust-driven Magic V2Rust APK into rust/dist/magic_v2rust-<abi>.apk:
   - compiles it with aidl/javac + d8, compiles resources with aapt2
   - builds the mv2r-android cdylib per ABI with the Android NDK clang linker
   - adds classes.dex + lib/<abi>/libmv2r_android.so, zipaligns and signs
-    (debug keystore, generated on first use via keytool)
+    (release keystore when MV_KEYSTORE* is set / MV2R_KEYSTORE.env exists,
+    otherwise the debug keystore, generated on first use via keytool)
   - bundles the prebuilt payload binaries from rust/prebuilt/<abi>/
     (libxray.so, libxhuskydg_helper.so, libbpf2socks.so, libbusybox.so, built by
     `cargo xtask native`) into lib/<abi>/ and, with --module-zip, also into
@@ -70,6 +71,13 @@ environment:
   ANDROID_NDK_HOME / ANDROID_NDK_ROOT / ANDROID_NDK_LATEST_HOME
                                     NDK (fallback: newest <sdk>/ndk/*)
   JAVA_HOME                         JDK 17+ (javac, keytool); otherwise PATH
+  MV_KEYSTORE, MV_KEYSTORE_PASSWORD, MV_KEY_ALIAS, MV_KEY_PASSWORD
+                                    release signing key (same contract as upstream build.sh);
+                                    MV_KEYSTORE_BASE64 may be used instead of a path.
+                                    Without them rust/../MV2R_KEYSTORE.env is read (or the
+                                    file named by MV2R_KEYSTORE_ENV_FILE); environment
+                                    variables win over the file. Without any key the debug
+                                    keystore is used (generated on first use).
   WASM pkg                          crates/mv2r-webui/pkg is copied to assets/webroot/pkg
                                     when present (`cargo xtask webui` builds it)
 ";
@@ -562,6 +570,36 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
         .join("android")
         .join("keystore")
         .join("debug.keystore");
+    // Release signing uses the same MV_KEYSTORE* / MV2R_KEYSTORE.env contract
+    // as upstream's build.sh; without it the debug keystore is used.
+    let env_file_override = env::var("MV2R_KEYSTORE_ENV_FILE")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let keystore_env_file = env_file_override
+        .as_deref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo.join("MV2R_KEYSTORE.env"));
+    let signing_env = apk::SigningEnv {
+        keystore: env::var("MV_KEYSTORE").ok(),
+        keystore_base64: env::var("MV_KEYSTORE_BASE64").ok(),
+        store_password: env::var("MV_KEYSTORE_PASSWORD").ok(),
+        key_alias: env::var("MV_KEY_ALIAS").ok(),
+        key_password: env::var("MV_KEY_PASSWORD").ok(),
+    };
+    let release_signing =
+        apk::resolve_release_signing(signing_env, Some(&keystore_env_file), &stage, &repo)?;
+    let signing = if opts.no_sign {
+        None
+    } else if let Some(config) = release_signing {
+        println!(
+            "==> signing with release key {} (alias {})",
+            config.keystore.display(),
+            config.key_alias
+        );
+        Some(config)
+    } else {
+        Some(apk::SigningConfig::debug(&keystore))
+    };
     let mut reports = Vec::new();
     let mut keystore_ready = keystore.is_file();
     for (abi, so_path, staged) in &native_paths {
@@ -634,7 +672,10 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
                 )
             })?;
         } else {
-            if !keystore_ready {
+            let signing = signing
+                .as_ref()
+                .ok_or_else(|| "internal error: signing config missing".to_string())?;
+            if signing.debug && !keystore_ready {
                 if let Some(parent) = keystore.parent() {
                     fs::create_dir_all(parent)
                         .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
@@ -648,7 +689,7 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
                 keystore_ready = true;
             }
             run_invocation(
-                &apksigner_sign_invocation(&sdk.apksigner, &keystore, &aligned, &final_apk),
+                &apksigner_sign_invocation(&sdk.apksigner, signing, &aligned, &final_apk),
                 &format!("apksigner sign ({})", abi.android_name()),
             )?;
             let verify_out = capture_invocation(
@@ -726,7 +767,11 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
             report.path.display(),
             report.size as f64 / (1024.0 * 1024.0),
             if report.signed {
-                "debug-signed"
+                if signing.as_ref().is_some_and(|s| !s.debug) {
+                    "release-signed"
+                } else {
+                    "debug-signed"
+                }
             } else {
                 "UNSIGNED (--no-sign)"
             }
@@ -739,6 +784,12 @@ fn run_android(opts: &AndroidOptions) -> Result<(), String> {
             );
             for line in verify.lines().filter(|l| l.starts_with("Verified using")) {
                 println!("  {}", line.trim());
+            }
+            if let Some(cert) = verify
+                .lines()
+                .find(|l| l.contains("certificate SHA-256 digest:"))
+            {
+                println!("  {}", cert.trim());
             }
         }
         if let Some(badging) = &report.badging {

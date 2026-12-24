@@ -449,11 +449,26 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   both APKs verify with signer SHA-256 `a7d89e...` (same as the local debug keystore), and
   the 268-entry desktop zip contains `magicv2ray-pc.exe`, `xray-rust.exe`/`xray-rs.exe` and
   the WASM pkg.
-- Next: (optional) push a `v*` tag to exercise the `release` job and publish APKs + desktop
-  zip; when the phone is free again, finish the full Rust-app root-mode retest (install
+- **Release signing added 2026-12-24 (ADR-013).** `xtask android` now honors the upstream
+  signing contract (`MV_KEYSTORE`, `MV_KEYSTORE_PASSWORD`, `MV_KEY_ALIAS`, `MV_KEY_PASSWORD`,
+  `MV_KEYSTORE_BASE64`, or `MV2R_KEYSTORE.env` / `MV2R_KEYSTORE_ENV_FILE`; environment wins
+  over the file) and falls back to the debug keystore when unset; command logging redacts
+  password arguments and `apksigner verify` prints the signer certificate SHA-256. A
+  dedicated RSA 4096 PKCS#12 release key was generated at
+  `rust/android/keystore/release.keystore` (alias `magicv2rust`, CN `Magic V2Rust`, valid
+  until 2054, SHA-256 `7645b9e7eac4c00c5efd12a0618f8e8f39d3e09690601a318e0aefeb614eedae`);
+  `MV2R_KEYSTORE.env` holds it locally and both files are gitignored. GitHub repository
+  secrets `MV2R_RELEASE_KEYSTORE_BASE64`, `MV2R_RELEASE_KEYSTORE_PASSWORD`,
+  `MV2R_RELEASE_KEY_ALIAS` and `MV2R_RELEASE_KEY_PASSWORD` were pushed; the workflow's
+  `android` job exports them to the build and verifies the APK signer digest, failing if it
+  does not match. A local `xtask android --skip-native` dry run produced release-signed APKs
+  (`signed, release-signed`, signer `7645b9e7...`); the CI-built debug APKs in `rust/dist`
+  were restored afterwards and a push run is used to confirm the CI path.
+- Next: confirm the release-signing CI run (`android` signer `7645b9e7...`); when the phone
+  is free again, finish the full Rust-app root-mode retest (install
   `rust/dist/magic_v2rust-arm64-v8a.apk`, update/flash the module payload, start a chosen
   node in the UI and verify the UI toggle; the Android engine/spoof paths themselves are
-  verified), release signing (keystore option), NSIS/desktop release package, 32-bit
+  verified), NSIS/desktop release package, 32-bit
   prebuilts, engine follow-ups (`MV_DNS_SYSTEM_FD` fd protocol, `routing.process` supplier,
   ECH, Mux restrictions), ADB pairing protocol, live Shizuku/tethering device test.
 

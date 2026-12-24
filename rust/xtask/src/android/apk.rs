@@ -42,14 +42,26 @@ impl Invocation {
         } else {
             out.push_str(&self.program.to_string_lossy());
         }
+        let mut redact_next = false;
         for arg in &self.args {
             out.push(' ');
+            if redact_next {
+                out.push_str("\"***\"");
+                redact_next = false;
+                continue;
+            }
             if arg.is_empty() || arg.contains(' ') || arg.contains('"') {
                 out.push('"');
                 out.push_str(&arg.replace('"', "\\\""));
                 out.push('"');
             } else {
                 out.push_str(arg);
+            }
+            if matches!(
+                arg.as_str(),
+                "--ks-pass" | "--key-pass" | "-storepass" | "-keypass"
+            ) {
+                redact_next = true;
             }
         }
         out
@@ -223,6 +235,188 @@ pub fn zipalign_invocation(zipalign: &Path, in_apk: &Path, out_apk: &Path) -> In
 pub const DEBUG_KEYSTORE_PASSWORD: &str = "android";
 pub const DEBUG_KEY_ALIAS: &str = "androiddebugkey";
 
+/// Signing parameters for `apksigner sign`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SigningConfig {
+    pub keystore: PathBuf,
+    pub store_type: String,
+    pub store_password: String,
+    pub key_alias: String,
+    pub key_password: String,
+    /// True when this is the generated debug key rather than a release key.
+    pub debug: bool,
+}
+
+impl SigningConfig {
+    /// Debug key defaults (`alias androiddebugkey`, password `android`).
+    pub fn debug(keystore: &Path) -> Self {
+        Self {
+            keystore: keystore.to_path_buf(),
+            store_type: "PKCS12".to_string(),
+            store_password: DEBUG_KEYSTORE_PASSWORD.to_string(),
+            key_alias: DEBUG_KEY_ALIAS.to_string(),
+            key_password: DEBUG_KEYSTORE_PASSWORD.to_string(),
+            debug: true,
+        }
+    }
+}
+
+/// Release signing environment variables shared with upstream's `build.sh` /
+/// Gradle signing config (`MV2R_KEYSTORE.env`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SigningEnv {
+    pub keystore: Option<String>,
+    pub keystore_base64: Option<String>,
+    pub store_password: Option<String>,
+    pub key_alias: Option<String>,
+    pub key_password: Option<String>,
+}
+
+impl SigningEnv {
+    /// Applies the `MV_*` entries of a `MV2R_KEYSTORE.env` file when the
+    /// corresponding variable is not already set in the environment (env wins
+    /// over the file, matching upstream `build.sh`). Only the four documented
+    /// keys are read; the file is parsed, never sourced.
+    pub fn apply_file_text(&mut self, text: &str) {
+        for (key, val) in parse_keystore_env_file(text) {
+            let slot = match key.as_str() {
+                "MV_KEYSTORE_BASE64" => &mut self.keystore_base64,
+                "MV_KEYSTORE_PASSWORD" => &mut self.store_password,
+                "MV_KEY_ALIAS" => &mut self.key_alias,
+                "MV_KEY_PASSWORD" => &mut self.key_password,
+                _ => continue,
+            };
+            if slot.as_deref().is_none_or(str::is_empty) {
+                *slot = Some(val);
+            }
+        }
+    }
+
+    /// True when any release-signing variable is configured.
+    pub fn is_configured(&self) -> bool {
+        self.keystore.as_deref().is_some_and(|v| !v.is_empty())
+            || self
+                .keystore_base64
+                .as_deref()
+                .is_some_and(|v| !v.is_empty())
+    }
+}
+
+/// Parses a `MV2R_KEYSTORE.env` file into the four supported signing keys.
+/// Blank lines, `#` comments, a leading `export ` and matching surrounding
+/// quotes are accepted, mirroring upstream `build.sh`'s `load_keystore_env`.
+pub fn parse_keystore_env_file(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for raw in text.lines() {
+        let line = raw.strip_suffix('\r').unwrap_or(raw);
+        if line.is_empty() || line.starts_with('#') || !line.contains('=') {
+            continue;
+        }
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let Some((key, val)) = line.split_once('=') else {
+            continue;
+        };
+        let mut val = val.to_string();
+        if val.len() >= 2
+            && ((val.starts_with('"') && val.ends_with('"'))
+                || (val.starts_with('\'') && val.ends_with('\'')))
+        {
+            val = val[1..val.len() - 1].to_string();
+        }
+        if !val.is_empty()
+            && matches!(
+                key,
+                "MV_KEYSTORE_BASE64" | "MV_KEYSTORE_PASSWORD" | "MV_KEY_ALIAS" | "MV_KEY_PASSWORD"
+            )
+        {
+            out.push((key.to_string(), val));
+        }
+    }
+    out
+}
+
+/// Resolves the release [`SigningConfig`] from the signing environment,
+/// decoding `MV_KEYSTORE_BASE64` into `stage` when no keystore path is given.
+/// Returns `Ok(None)` when no release signing variables are configured.
+pub fn resolve_release_signing(
+    mut signing: SigningEnv,
+    env_file: Option<&Path>,
+    stage: &Path,
+    repo_root: &Path,
+) -> Result<Option<SigningConfig>, String> {
+    if let Some(path) = env_file {
+        if path.is_file() {
+            let text = fs::read_to_string(path)
+                .map_err(|e| format!("cannot read signing config {}: {e}", path.display()))?;
+            signing.apply_file_text(&text);
+        }
+    }
+    if !signing.is_configured() {
+        return Ok(None);
+    }
+    let non_empty = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
+    let store_password = non_empty(signing.store_password)
+        .ok_or_else(|| "MV_KEYSTORE is set but MV_KEYSTORE_PASSWORD is missing".to_string())?;
+    let key_alias = non_empty(signing.key_alias)
+        .ok_or_else(|| "MV_KEYSTORE is set but MV_KEY_ALIAS is missing".to_string())?;
+    let key_password = non_empty(signing.key_password).unwrap_or_else(|| store_password.clone());
+    let (keystore, store_type) = if let Some(raw) = non_empty(signing.keystore) {
+        let raw_path = PathBuf::from(&raw);
+        let path = if raw_path.is_absolute() {
+            raw_path
+        } else {
+            let candidates = [
+                raw_path.clone(),
+                repo_root.join(&raw_path),
+                env_file
+                    .and_then(|p| p.parent())
+                    .map(|d| d.join(&raw_path))
+                    .unwrap_or_else(|| raw_path.clone()),
+            ];
+            candidates
+                .into_iter()
+                .find(|p| p.is_file())
+                .unwrap_or(raw_path)
+        };
+        if !path.is_file() {
+            return Err(format!("keystore file not found: {}", path.display()));
+        }
+        let store_type = match path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("jks") => "JKS",
+            _ => "PKCS12",
+        };
+        (path, store_type.to_string())
+    } else {
+        let encoded = non_empty(signing.keystore_base64)
+            .ok_or_else(|| "MV_KEYSTORE_BASE64 is empty".to_string())?;
+        let cleaned: String = encoded.chars().filter(|c| !c.is_whitespace()).collect();
+        use base64::Engine as _;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(cleaned.as_bytes())
+            .map_err(|e| format!("MV_KEYSTORE_BASE64 is not valid base64: {e}"))?;
+        if bytes.is_empty() {
+            return Err("MV_KEYSTORE_BASE64 decoded to an empty keystore".to_string());
+        }
+        fs::create_dir_all(stage).map_err(|e| format!("cannot create {}: {e}", stage.display()))?;
+        let path = stage.join("release.keystore");
+        fs::write(&path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        (path, "PKCS12".to_string())
+    };
+    Ok(Some(SigningConfig {
+        keystore,
+        store_type,
+        store_password,
+        key_alias,
+        key_password,
+        debug: false,
+    }))
+}
+
 /// `keytool -genkeypair ... -keystore <keystore>` for the debug key.
 pub fn keytool_invocation(keytool: &Path, keystore: &Path) -> Invocation {
     Invocation::new(
@@ -251,10 +445,10 @@ pub fn keytool_invocation(keytool: &Path, keystore: &Path) -> Invocation {
     )
 }
 
-/// `apksigner sign --ks <keystore> --ks-pass pass:android ... --out <out> <in>`
+/// `apksigner sign --ks <keystore> --ks-type <type> --ks-pass pass:<...> ... --out <out> <in>`
 pub fn apksigner_sign_invocation(
     apksigner: &Path,
-    keystore: &Path,
+    signing: &SigningConfig,
     in_apk: &Path,
     out_apk: &Path,
 ) -> Invocation {
@@ -263,15 +457,15 @@ pub fn apksigner_sign_invocation(
         vec![
             "sign".to_string(),
             "--ks".to_string(),
-            s(keystore),
+            s(&signing.keystore),
             "--ks-type".to_string(),
-            "PKCS12".to_string(),
+            signing.store_type.clone(),
             "--ks-pass".to_string(),
-            format!("pass:{DEBUG_KEYSTORE_PASSWORD}"),
+            format!("pass:{}", signing.store_password),
             "--ks-key-alias".to_string(),
-            DEBUG_KEY_ALIAS.to_string(),
+            signing.key_alias.clone(),
             "--key-pass".to_string(),
-            format!("pass:{DEBUG_KEYSTORE_PASSWORD}"),
+            format!("pass:{}", signing.key_password),
             "--out".to_string(),
             s(out_apk),
             s(in_apk),
@@ -663,7 +857,7 @@ mod tests {
 
         let sign = apksigner_sign_invocation(
             &win_or_unix("/sdk/apksigner.bat"),
-            &win_or_unix("/repo/rust/android/keystore/debug.keystore"),
+            &SigningConfig::debug(&win_or_unix("/repo/rust/android/keystore/debug.keystore")),
             &win_or_unix("/stage/aligned.apk"),
             &win_or_unix("/dist/magic_v2rust-arm64-v8a.apk"),
         );
@@ -685,6 +879,41 @@ mod tests {
             .windows(2)
             .any(|w| w == ["--out", "/dist/magic_v2rust-arm64-v8a.apk"]));
         assert_eq!(sign.args.last().unwrap(), "/stage/aligned.apk");
+
+        let release = SigningConfig {
+            keystore: win_or_unix("/repo/rust/android/keystore/release.keystore"),
+            store_type: "PKCS12".to_string(),
+            store_password: "store-secret".to_string(),
+            key_alias: "magicv2rust".to_string(),
+            key_password: "key-secret".to_string(),
+            debug: false,
+        };
+        let sign_release = apksigner_sign_invocation(
+            &win_or_unix("/sdk/apksigner.bat"),
+            &release,
+            &win_or_unix("/stage/aligned.apk"),
+            &win_or_unix("/dist/magic_v2rust-arm64-v8a.apk"),
+        );
+        assert!(sign_release
+            .args
+            .windows(2)
+            .any(|w| w == ["--ks", "/repo/rust/android/keystore/release.keystore"]));
+        assert!(sign_release
+            .args
+            .windows(2)
+            .any(|w| w == ["--ks-key-alias", "magicv2rust"]));
+        assert!(sign_release
+            .args
+            .windows(2)
+            .any(|w| w == ["--ks-pass", "pass:store-secret"]));
+        assert!(sign_release
+            .args
+            .windows(2)
+            .any(|w| w == ["--key-pass", "pass:key-secret"]));
+        let rendered = sign_release.display();
+        assert!(!rendered.contains("store-secret"), "{rendered}");
+        assert!(!rendered.contains("key-secret"), "{rendered}");
+        assert!(rendered.contains("\"***\""), "{rendered}");
 
         let verify = apksigner_verify_invocation(
             &win_or_unix("/sdk/apksigner.bat"),
@@ -804,5 +1033,122 @@ mod tests {
             b"<svg/>"
         );
         assert!(copy_dir_recursive(&dir.path().join("missing"), &dst).is_err());
+    }
+
+    #[test]
+    fn keystore_env_file_parsing_matches_upstream_rules() {
+        let text = "# comment\r\nexport MV_KEYSTORE_PASSWORD=\"store pass\"\r\n\
+                    MV_KEY_ALIAS='myalias'\nMV_KEY_PASSWORD=keypass\n\
+                    MV_KEYSTORE_BASE64=QUJD\nUNRELATED=ignored\n\nbadline\n";
+        let parsed = parse_keystore_env_file(text);
+        assert_eq!(
+            parsed,
+            vec![
+                ("MV_KEYSTORE_PASSWORD".to_string(), "store pass".to_string()),
+                ("MV_KEY_ALIAS".to_string(), "myalias".to_string()),
+                ("MV_KEY_PASSWORD".to_string(), "keypass".to_string()),
+                ("MV_KEYSTORE_BASE64".to_string(), "QUJD".to_string()),
+            ]
+        );
+
+        let mut env = SigningEnv {
+            store_password: Some("from-env".to_string()),
+            ..Default::default()
+        };
+        env.apply_file_text(text);
+        // Process environment wins over the file.
+        assert_eq!(env.store_password.as_deref(), Some("from-env"));
+        assert_eq!(env.key_alias.as_deref(), Some("myalias"));
+    }
+
+    #[test]
+    fn release_signing_resolves_base64_and_requires_passwords() {
+        let dir = tempfile::tempdir().unwrap();
+        let stage = dir.path().join("stage");
+        let vars = SigningEnv {
+            keystore_base64: Some("ZmFrZS1rZXk=".to_string()),
+            store_password: Some("storepw".to_string()),
+            key_alias: Some("releasealias".to_string()),
+            key_password: None,
+            ..Default::default()
+        };
+        let config = resolve_release_signing(vars, None, &stage, dir.path())
+            .unwrap()
+            .expect("release signing");
+        assert!(!config.debug);
+        assert_eq!(config.key_alias, "releasealias");
+        assert_eq!(config.store_password, "storepw");
+        assert_eq!(config.key_password, "storepw");
+        assert_eq!(config.store_type, "PKCS12");
+        assert_eq!(fs::read(&config.keystore).unwrap(), b"fake-key");
+
+        let missing = resolve_release_signing(
+            SigningEnv {
+                keystore_base64: Some("QUJD".to_string()),
+                store_password: None,
+                key_alias: None,
+                key_password: None,
+                keystore: None,
+            },
+            None,
+            &stage,
+            dir.path(),
+        )
+        .unwrap_err();
+        assert!(missing.contains("MV_KEYSTORE_PASSWORD"), "{missing}");
+
+        let invalid_b64 = resolve_release_signing(
+            SigningEnv {
+                keystore_base64: Some("not base64!!".to_string()),
+                store_password: Some("pw".to_string()),
+                key_alias: Some("a".to_string()),
+                key_password: None,
+                keystore: None,
+            },
+            None,
+            &stage,
+            dir.path(),
+        )
+        .unwrap_err();
+        assert!(invalid_b64.contains("MV_KEYSTORE_BASE64"), "{invalid_b64}");
+
+        // MV_KEYSTORE itself is read only from the environment (like upstream),
+        // so a file with only passwords/alias does not enable release signing.
+        let env_file = dir.path().join("MV2R_KEYSTORE.env");
+        fs::write(
+            &env_file,
+            "MV_KEYSTORE_PASSWORD='filepw'\nMV_KEY_ALIAS=filealias\nMV_KEYSTORE=missing.keystore\n",
+        )
+        .unwrap();
+        let from_file =
+            resolve_release_signing(SigningEnv::default(), Some(&env_file), &stage, dir.path())
+                .unwrap();
+        assert!(from_file.is_none());
+
+        let missing_key = resolve_release_signing(
+            SigningEnv {
+                keystore: Some("missing.keystore".to_string()),
+                store_password: Some("pw".to_string()),
+                key_alias: Some("a".to_string()),
+                key_password: None,
+                keystore_base64: None,
+            },
+            None,
+            &stage,
+            dir.path(),
+        )
+        .unwrap_err();
+        assert!(
+            missing_key.contains("keystore file not found"),
+            "{missing_key}"
+        );
+        assert!(resolve_release_signing(
+            SigningEnv::default(),
+            Some(&dir.path().join("missing.env")),
+            &stage,
+            dir.path()
+        )
+        .unwrap()
+        .is_none());
     }
 }

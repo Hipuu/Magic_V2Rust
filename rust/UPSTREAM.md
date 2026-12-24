@@ -101,6 +101,17 @@ keep the same debug signature as local builds; when it is absent xtask generates
 and the workflow logs a warning. The first run (`51293261673` on commit `4c064fc`) passed both
 the Android and Windows desktop jobs.
 
+Release signing (ADR-013) uses the same `MV_KEYSTORE*` / `MV2R_KEYSTORE.env` contract as
+upstream's `build.sh`: `xtask android` signs with the release key when `MV_KEYSTORE`,
+`MV_KEYSTORE_BASE64`, `MV_KEYSTORE_PASSWORD`, `MV_KEY_ALIAS` and `MV_KEY_PASSWORD` are set
+(environment wins over `MV2R_KEYSTORE.env`; relative `MV_KEYSTORE` paths resolve from the
+repository root), and otherwise falls back to the debug key. CI reads the release key from
+the repository secrets `MV2R_RELEASE_KEYSTORE_BASE64`, `MV2R_RELEASE_KEYSTORE_PASSWORD`,
+`MV2R_RELEASE_KEY_ALIAS` and `MV2R_RELEASE_KEY_PASSWORD` and fails the `android` job if the
+APK signer SHA-256 is not
+`7645b9e7eac4c00c5efd12a0618f8e8f39d3e09690601a318e0aefeb614eedae`. The debug keystore
+secret is kept only as a fallback for forks/builds without the release secrets.
+
 ## Webroot references ↔ Rust targets ↔ tests
 
 | upstream reference (in `rust/references/webroot/`) | Rust target | oracle / test |
