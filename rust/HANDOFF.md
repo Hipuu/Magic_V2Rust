@@ -470,13 +470,60 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   `CN=Magic V2Rust, OU=Android, O=Hipuu, C=VN`, SHA-256 `7645b9e7...`; arm64 32,190,686 B
   sha256 `7dfead6b...`, x86_64 33,996,995 B sha256 `bc5e21be...`) and installed over
   `rust/dist/magic_v2rust-*.apk`.
-- Next: confirm the release-signing CI run (`android` signer `7645b9e7...`); when the phone
-  is free again, finish the full Rust-app root-mode retest (install
-  `rust/dist/magic_v2rust-arm64-v8a.apk`, update/flash the module payload, start a chosen
-  node in the UI and verify the UI toggle; the Android engine/spoof paths themselves are
-  verified), NSIS/desktop release package, 32-bit
+- **Physical phone Rust-app root-mode retest: passed 2026-12-24.** Backed up the phone's
+  upstream app/module/data to `%TEMP%\opencode\phone-backup-20261224\mv2r-backup\` (old
+  `upstream-base.apk` sha256 `69ce034b...`, module tar `e29cb1ef...`, data tar `4ab63f21...`,
+  app-data tar `bd0248d0...`), stopped the upstream proxy/helper, uninstalled the upstream
+  app, installed the release-signed arm64 APK (`rust/dist/magic_v2rust-arm64-v8a.apk`,
+  sha256 `7dfead6b...`, `v7.1.6-alpha` code 252), installed the Rust module payload via
+  `xhuskydg_helper module install --modpath /data/adb/modules/magic_v2ray --zipfile ...`
+  and started the helper service. KernelSU root was not granted at first (app uid 10560);
+  the user granted it in the KernelSU manager, and after relaunch the profiles loaded.
+  Selected the VINA node (`panel.automationgame.fun:h_1xd0b75rytt`, VLESS XHTTP TLS) in the
+  confirm dialog; UI showed `Status: RUNNING` + `VINA 0Đ XHTTP TLS`, `xraytun0` was up with
+  MTU 1350, tunnel traffic egressed at `116.107.109.133` (Cloudflare trace `colo=HKG`), and
+  `gstatic` generate_204 returned 204. Stop engine via the UI -> `stopped`, xray/tun gone;
+  Start engine again -> running, gstatic 204. On-device hashes matched the local arm64
+  prebuilts/app (`xray` `d4961e11...`, helper `2f06ec21...`, app `7dfead6b...`, bpf2socks
+  `bbb3f936...`, busybox `cf3cf32a...`). Phone temp files were cleaned; the phone is left
+  with our release-signed app + module installed, stay-awake enabled, and the VINA node
+  running. Do not use the phone for further tests.
+- **Rooted emulator test target instead of the phone: setup 2026-12-24 (AVD `morphx`,
+  android-34 x86_64 userdebug).** Booted the AVD headless with `-no-window -no-audio
+  -no-boot-anim -gpu swiftshader_indirect -no-snapshot -writable-system`, then `adb root` +
+  `adb remount` (verity disabled, overlayfs on /system). The stock `/system/xbin/su`
+  refuses apps (`su: not allowed`), the app-process seccomp filter kills `setgid`/`setuid`,
+  and app processes have `CapBnd=0`, so a plain setuid su gets euid 0 but no capabilities
+  and cannot write app-cache files. For test-only root on this emulator, `/system/xbin/su`
+  is now a setuid client that proxies argv/stdin/stdout/exit status over a unix socket to a
+  root daemon (`/data/local/tmp/rootemu/sud`, started from `adb root` by
+  `/data/local/tmp/rootemu/start.sh`; rerun it after an emulator reboot), with SELinux
+  permissive (`setenforce 0`). Installed `rust/dist/magic_v2rust-x86_64.apk` (release-signed,
+  sha256 `bc5e21be...`) over the old AVD build, installed the Rust module payload via
+  helper `module install --modpath /data/adb/modules/magic_v2ray --zipfile ... --arch x64
+  --abi x86_64 --tmpdir /data/local/tmp`, and started the helper service. Verified the
+  root-mode UI flow: profiles loaded, selected VINA (`panel.automationgame.fun:h_1xd0b75rytt`),
+  Start engine -> `Status: RUNNING` + `VINA 0Đ XHTTP TLS`, helper `running`, `xraytun0`
+  MTU 1350, `gstatic` generate_204 returned 204 through the tunnel (shell `nc`; tun RX/TX
+  counters increasing), egress `116.107.109.133` (same as phone); Stop engine -> `stopped`,
+  xray and `xraytun0` gone; Start again -> running, 204, egress `116.107.109.133`.
+  On-device hashes matched local x86_64 prebuilts: `xray` `95e656dc...`, helper
+  `656bf025...`, bpf2socks `05d89aff...`, busybox `cc5dd58f...`, APK `bc5e21be...`. Old
+  2026-12-22 test files in `/data/local/tmp` remain; the emulator is left running with the
+  VINA node active.
+- **Known gap: in-app ModuleInstaller glue is still stubbed.** `NativeBridge.java` /
+  `xtask/src/android/shim.rs` stub `apk.hashes` ("module payload hashes are not bundled in
+  the shim") and `module.install_payload` ("module payload is not bundled in the shim");
+  the MainActivity welcome flow only writes `run_mode` and loads the WebUI, and never calls
+  `ensure_module` (only tests call it). `module_installer` pure logic/scripts exist. Both
+  device verifications above installed the module payload manually with the helper
+  (`xhuskydg_helper module install`), so in-app module update/install from the WebUI is not
+  yet functional.
+- Next: implement the in-app ModuleInstaller glue (`apk.hashes`,
+  `module.install_payload`, startup `ensure_module`) and verify on the emulator; publish the
+  release by pushing a `v*` tag (tag not chosen yet); NSIS/desktop release package, 32-bit
   prebuilts, engine follow-ups (`MV_DNS_SYSTEM_FD` fd protocol, `routing.process` supplier,
-  ECH, Mux restrictions), ADB pairing protocol, live Shizuku/tethering device test.
+  ECH, Mux restrictions), ADB pairing protocol, live Shizuku/tethering test.
 
 ## Tools available on this machine
 

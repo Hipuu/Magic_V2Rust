@@ -289,7 +289,10 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
 - [~] `ModuleInstaller` payload/stage manifests, hash-vs-version/no-downgrade rules, exact
       probe/install scripts (`module_installer`), `AlwaysOn` state/toggle rules,
       `OomGuard` watchdog, `AppPrefs`/`RunMode`/`Terms` ported with tests; Android
-      file/process glue open.
+      file/process glue partly open: `NativeBridge` stubs `apk.hashes` and
+      `module.install_payload` ("module payload is not bundled in the shim") and the
+      MainActivity welcome flow never calls `ensure_module`; module payloads were installed
+      manually via `xhuskydg_helper module install` for the 2026-12-24 phone/emulator passes.
 - [x] Non-root VPN: `NonRootEnv`, `VpnSettings` snapshot parser, `TunPlan` (addresses, routes,
       IPv6 drop, LAN bypass excludes, disallowed apps), network-switch state machine,
       `onStartCommand` table, `proxy_control` interception (`vpn_plan`), `UidLookupServer`,
@@ -413,9 +416,13 @@ geo data, `module.prop`, META-INF), `stub/action.sh` (generated), `docs/` (upstr
       (401-byte SOCKS reply + HTTP 301) and **domain resolution** (`one.one.one.one`)
       all work; stop broadcast removes xray, tun0 and the notification. (Real remote-node
       proxy traffic through a real server was not exercised.)
-- [ ] Functional APK still needs: root-mode pass on the physical OnePlus 13 (release signing
-      landed in ADR-013, section 8),
-      (emulator root-mode pass + real VINA proxy traffic completed 2026-12-22, section 4),
+- [~] Functional APK: full Rust-app root-mode UI pass done on the physical OnePlus PJZ110
+      (2026-12-24, release-signed arm64 APK + Rust module payload, KernelSU root: VINA node
+      selected, Start/Stop/Start, `xraytun0` MTU 1350, gstatic 204, egress `116.107.109.133`)
+      and repeated on AVD `morphx` android-34 x86_64 with the release-signed x86_64 APK
+      (2026-12-24, test-only root daemon `su`, same node/egress, plus Stop/Start cycle).
+      Still needs: in-app ModuleInstaller glue (`apk.hashes`, `module.install_payload`,
+      startup `ensure_module`; payloads were installed manually via helper `module install`),
       Shizuku/tethering live device test; ADB wireless-debugging pairing intentionally not
       bundled (requires Shizuku/root for hotspot).
 
@@ -551,9 +558,9 @@ Baseline pinned in `rust/upstream.lock`: upstream `alpha` @ `5ce42ed99d5e6ef0a8b
         block): `low-ttl` with `spoofTTL=5`, `low-ttl` auto (`spoofTTL` omitted / `AutoLowTTL`),
         `decoy222` with `spoofTTL=5`, `decoy222` auto and `wrong-md5` each carried real traffic
         (gstatic 204, speedtest 200; Cloudflare trace egress `116.107.109.133` via the proxy vs
-        the phone's direct IPv6). Full Rust-app root-mode UI flow on the physical phone is
-        still pending (verified on the emulator earlier); macOS/FreeBSD `bsd.rs` is typechecked
-        for both targets only (host cannot run them).
+        the phone's direct IPv6). Full Rust-app root-mode UI flow was verified on the physical
+        phone and repeated on the rooted AVD emulator on 2026-12-24 (section 4); macOS/FreeBSD
+        `bsd.rs` is typechecked for both targets only (host cannot run them).
 - [x] **CI build workflow:** `.github/workflows/build.yml` runs on pushes to `alpha`, `v*`
       tags and manual dispatch. The `android` job (Ubuntu, JDK 17, pinned SDK platform 37.0 /
       build-tools 37.0.0 / NDK 27.3.13750724, stable + engine 1.96.0 toolchains, wasm-bindgen
