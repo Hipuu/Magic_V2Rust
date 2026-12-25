@@ -562,9 +562,7 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   About donation page with bank/PayPal + live Donors list through the proxy, Installed
   version v8.0.1, Root engine selector, Persian RTL + persistence). Physical phone
   untouched; emulator and adb server stopped afterwards.
-- Next: publish the release by pushing the `v8.0.1` tag (the Build workflow builds the APKs
-  + desktop zip and attaches them to the GitHub Release; local APKs are already rebuilt and
-  emulator-verified); implement the in-app ModuleInstaller glue (`apk.hashes`,
+- Next: implement the in-app ModuleInstaller glue (`apk.hashes`,
   `module.install_payload`, startup `ensure_module`); NSIS/desktop release package, 32-bit
   prebuilts, remaining engine gaps above, ECH, Mux restrictions, ADB pairing protocol, live
   Shizuku/tethering test.

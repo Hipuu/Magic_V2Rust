@@ -764,6 +764,16 @@ Upstream delta `5ce42ed -> bc2b12f` (per-commit review):
       bpf2socks) saved `rootEngine=tproxy`/`tun`, Persian (fa) RTL layout and persistence
       verified after the bridge fix. The physical phone was not touched; emulator and adb
       server were stopped afterwards.
+- [x] **Release `v8.0.1` published 2026-12-25** from tag `v8.0.1` (annotated, target
+      `f6c0a8f`, tree = commit `2392281` + docs): GitHub Release
+      https://github.com/Hipuu/Magic_V2Rust/releases/tag/v8.0.1 with
+      `magic_v2rust-arm64-v8a.apk` (32,375,006 B, sha256 `81f175e0…`),
+      `magic_v2rust-x86_64.apk` (34,189,507 B, sha256 `f35aca18…`) and
+      `magic_v2rust-pc-x86_64-pc-windows-msvc.zip` (29,044,578 B, 268 entries, sha256
+      `937704eb…`). Build run `51705974530` (tag) succeeded all three jobs; CI checked out
+      engine `5188e05d`; downloaded assets re-verified locally: both APKs release-signed
+      `7645b9e7…`, package `com.huskydg.magicv2ray` versionCode 255 `v8.0.1`, module zip
+      payload 4/4 files per ABI; the `alpha` push run `51704091214` also succeeded.
 - [ ] **Carried-over gaps (unchanged):** 32-bit ABIs, NSIS installer + `wintun.dll`,
       Shizuku/tethering live test, ADB wireless pairing, in-app `ModuleInstaller` glue
       (`apk.hashes`, `module.install_payload`, welcome `ensure_module`) still stubbed so
