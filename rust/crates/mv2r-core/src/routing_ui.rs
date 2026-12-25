@@ -19,7 +19,7 @@ use crate::util::{
 use serde_json::{Map, Value};
 
 pub const POLICY_GROUP_PREFIX: &str = "group:";
-pub const ROUTING_BUILTIN_TAGS_UI: [&str; 3] = ["proxy", "direct", "block"];
+pub const ROUTING_BUILTIN_TAGS_UI: [&str; 4] = ["proxy", "direct", "block", "drop"];
 
 /// Error of `_resolveXrayConfig` (`main.js` throws `new Error(t(key))`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

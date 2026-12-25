@@ -23,7 +23,7 @@ use mv2r_core::webui_misc;
 use serde_json::{json, Map, Value};
 use wasm_bindgen::prelude::*;
 
-pub const ROUTING_BUILTIN_TAGS_UI: [&str; 3] = ["proxy", "direct", "block"];
+pub const ROUTING_BUILTIN_TAGS_UI: [&str; 4] = ["proxy", "direct", "block", "drop"];
 pub const POLICY_GROUP_PREFIX: &str = "group:";
 pub const POLICY_GROUP_TYPES: [&str; 5] =
     ["random", "roundRobin", "leastPing", "leastLoad", "failover"];
@@ -171,6 +171,14 @@ pub fn rule_outbound_picker_model(rule: &Value, profiles: &Value, lang: &str) ->
         &tr_for(lang, "opt_outbound_block", &[]),
         outbound_choice(json!("block"), None, None),
         builtin.as_deref() == Some("block"),
+        "",
+        &mut summary,
+    );
+    push_button(
+        &mut children,
+        &tr_for(lang, "opt_outbound_drop", &[]),
+        outbound_choice(json!("drop"), None, None),
+        builtin.as_deref() == Some("drop"),
         "",
         &mut summary,
     );
@@ -343,7 +351,7 @@ pub fn routing_rules_view(
     rules: &Value,
     profiles: &Value,
     sdk: f64,
-    route_only: bool,
+    _route_only: bool,
     lang: &str,
 ) -> Value {
     let empty = !rules.as_array().map(|a| !a.is_empty()).unwrap_or(false);
@@ -360,7 +368,7 @@ pub fn routing_rules_view(
             };
             let meta =
                 webui_misc::summarize_routing_rule(rule, &tr_for(lang, "rule_no_conditions", &[]));
-            let warn = crate::main_logic::rule_may_not_work(Some(rule), sdk, route_only);
+            let warn = crate::main_logic::rule_may_not_work(Some(rule), sdk);
             let badge = rule_outbound_badge(rule, profiles, lang, &mut label_cache);
             let enabled = rule.get("enabled") != Some(&Value::Bool(false));
             rows.push(json!({
@@ -1230,16 +1238,6 @@ pub(crate) mod web {
         }
     }
 
-    fn current_route_only(adv: &Value) -> bool {
-        if let Some(cb) = dom::el("set-routeonly") {
-            dom::get_prop(cb.as_ref(), "checked").is_truthy()
-        } else {
-            adv.get("routeOnly")
-                .map(|v| truthy(Some(v)))
-                .unwrap_or(false)
-        }
-    }
-
     fn routing_rules_array(adv: &Value) -> Vec<Value> {
         adv.get("routingRules")
             .and_then(Value::as_array)
@@ -1267,9 +1265,10 @@ pub(crate) mod web {
         }
         let profiles = st::profiles();
         let sdk = ksu_sdk_number();
-        let route_only = current_route_only(&adv);
         let lang = crate::i18n::effective_lang();
-        let view = routing_rules_view(&rules, &profiles, sdk, route_only, &lang);
+        // Process rules no longer need routeOnly (Android 10+ only), so the
+        // RouteOnly checkbox no longer feeds the warning.
+        let view = routing_rules_view(&rules, &profiles, sdk, false, &lang);
         let rows = view
             .get("rows")
             .and_then(Value::as_array)
@@ -2083,17 +2082,59 @@ pub(crate) mod web {
     }
 
     pub async fn reset_routing_rules_to_default() {
+        // The preset picker lives in the confirm dialog only for this question.
+        // Built through the `Option`/DOM constructors like the original so the
+        // `<select id="reset-rules-preset">` is a real HTMLSelectElement.
+        let select = dom::create("select");
+        if let Some(sel) = &select {
+            dom::set_attr(sel, "id", "reset-rules-preset");
+            dom::set_prop(
+                sel.as_ref(),
+                "style",
+                JsValue::from_str(
+                    "width:100%; margin-top:14px; padding:10px 14px; font:inherit; font-size:14px;\
+color:var(--md-on-surface); background:var(--md-surface-3); border:1px solid var(--md-outline); border-radius:var(--md-shape-md);",
+                ),
+            );
+            let opt_ctor = dom::global_prop("Option");
+            if let Ok(ctor) = opt_ctor.dyn_into::<js_sys::Function>() {
+                for (value, label) in [
+                    ("auto", t("dns_preset_auto")),
+                    ("global", t("dns_preset_global")),
+                    ("china", t("dns_preset_chinese")),
+                    ("russia", t("dns_preset_russian")),
+                    ("iran", t("dns_preset_iranian")),
+                ] {
+                    let args =
+                        js_sys::Array::of2(&JsValue::from_str(&label), &JsValue::from_str(value));
+                    if let Ok(opt) = js_sys::Reflect::construct(&ctor, &args) {
+                        let _ = dom::call_method(sel.as_ref(), "add", &[opt]);
+                    }
+                }
+            }
+        }
         let msg = t("confirm_reset_rules");
         let p = crate::main_shell::web::show_confirm(JsValue::from_str(&msg), JsValue::UNDEFINED);
+        if let (Some(sel), Some(msg_el)) = (&select, dom::el("confirm-modal-message")) {
+            let _ = dom::call_method(msg_el.as_ref(), "after", &[JsValue::from(sel.clone())]);
+        }
         let ok = js_async::JsFuture::new(p)
             .await
             .map(|v| v.is_truthy())
             .unwrap_or(false);
+        let preset = select
+            .as_ref()
+            .map(|s| dom::get_value(s))
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "auto".to_string());
+        if let Some(sel) = &select {
+            let _ = dom::call_method(sel.as_ref(), "remove", &[]);
+        }
         if !ok {
             return;
         }
         let mut adv = st::adv();
-        mv2r_core::settings::reset_routing_rules(&mut adv);
+        mv2r_core::settings::reset_routing_rules(&mut adv, &preset);
         st::set_adv(&adv);
         render_routing_rules_impl();
         persist_routing_rules_impl();
@@ -3031,7 +3072,8 @@ mod tests {
         assert_eq!(rows[0]["badge"]["text"], json!("HK 1"));
         assert_eq!(rows[0]["badge"]["title"], json!(null));
         assert_eq!(rows[1]["name"], json!("Grouped"));
-        assert_eq!(rows[1]["warn"], json!(true));
+        // Process rules no longer require routeOnly; unknown sdk never warns.
+        assert_eq!(rows[1]["warn"], json!(false));
         assert_eq!(
             rows[1]["badge"]["class"],
             json!("routing-rule-outbound-badge tag-group")
@@ -3043,9 +3085,11 @@ mod tests {
             json!("routing-rule-outbound-badge tag-node tag-missing")
         );
         assert_eq!(rows[2]["badge"]["title"], json!("Node not found: Nope"));
-        // sdk < 29 + process rule always warns
-        let v2 = routing_rules_view(&rules, &profiles, 28.0, true, "en");
+        // sdk < 29 + process rule warns even with routeOnly off
+        let v2 = routing_rules_view(&rules, &profiles, 28.0, false, "en");
         assert_eq!(v2["rows"][1]["warn"], json!(true));
+        let v3 = routing_rules_view(&rules, &profiles, 29.0, false, "en");
+        assert_eq!(v3["rows"][1]["warn"], json!(false));
         let empty_v = routing_rules_view(&json!([]), &profiles, f64::NAN, false, "en");
         assert_eq!(empty_v["empty"], json!(true));
     }
@@ -3067,11 +3111,15 @@ mod tests {
         assert_eq!(children[0]["tag"], json!("button"));
         assert_eq!(children[0]["pressed"], json!(false));
         assert_eq!(children[0]["value"], json!({"outboundTag": "proxy"}));
+        // Four built-in buttons (proxy, direct, block, drop).
+        assert_eq!(children[3]["text"], json!("drop"));
+        assert_eq!(children[3]["value"], json!({"outboundTag": "drop"}));
+        assert_eq!(children[3]["pressed"], json!(false));
         // Object integer-like key order: "2" before "Manual"
-        assert_eq!(children[3]["label"], json!("2 (1)"));
-        assert_eq!(children[3]["open"], json!(false));
-        assert_eq!(children[4]["label"], json!("Manual (3)"));
-        let opts = children[4]["options"].as_array().unwrap();
+        assert_eq!(children[4]["label"], json!("2 (1)"));
+        assert_eq!(children[4]["open"], json!(false));
+        assert_eq!(children[5]["label"], json!("Manual (3)"));
+        let opts = children[5]["options"].as_array().unwrap();
         assert_eq!(opts.len(), 3);
         assert_eq!(opts[0]["text"], json!("A (1)"));
         assert_eq!(opts[1]["text"], json!("A (2)"));
@@ -3081,12 +3129,17 @@ mod tests {
         );
         assert_eq!(opts[2]["value"]["outboundTag"], json!("proxy"));
         assert_eq!(opts[2]["prefix"], json!("[Manual] "));
-        assert_eq!(children[5]["label"], json!("Policy groups"));
+        assert_eq!(children[6]["label"], json!("Policy groups"));
         assert_eq!(
-            children[5]["options"][0]["value"],
+            children[6]["options"][0]["value"],
             json!({"outboundTag": "group:g"})
         );
-        assert_eq!(children[5]["options"][0]["pressed"], json!(false));
+        assert_eq!(children[6]["options"][0]["pressed"], json!(false));
+        let drop_pick =
+            rule_outbound_picker_model(&json!({"outboundTag": "drop"}), &profiles, "en");
+        assert_eq!(drop_pick["summary"], json!("drop"));
+        assert_eq!(drop_pick["selected"], json!({"outboundTag": "drop"}));
+        assert_eq!(drop_pick["children"][3]["pressed"], json!(true));
 
         let bound = rule_outbound_picker_model(
             &json!({"outboundTag": "A", "subscriptionId": "s_manual", "nodeId": "n2"}),
@@ -3095,8 +3148,8 @@ mod tests {
         );
         assert_eq!(bound["summary"], json!("[Manual] A (2)"));
         let bchildren = bound["children"].as_array().unwrap();
-        assert_eq!(bchildren[4]["open"], json!(true));
-        assert_eq!(bchildren[4]["options"][1]["pressed"], json!(true));
+        assert_eq!(bchildren[5]["open"], json!(true));
+        assert_eq!(bchildren[5]["options"][1]["pressed"], json!(true));
 
         let m2 = rule_outbound_picker_model(&json!({}), &profiles, "en");
         assert_eq!(m2["summary"], json!("proxy"));

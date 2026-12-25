@@ -1154,6 +1154,12 @@ pub fn update_spoof_ui_js() {
     web::update_spoof_ui();
 }
 
+#[wasm_bindgen(js_name = onSpoofToggle)]
+pub fn on_spoof_toggle_js() {
+    #[cfg(target_arch = "wasm32")]
+    web::on_spoof_toggle();
+}
+
 #[wasm_bindgen(js_name = saveEditedNode)]
 pub fn save_edited_node_js() {
     #[cfg(target_arch = "wasm32")]
@@ -1716,6 +1722,29 @@ pub(crate) mod web {
             .clone();
         let inputs = collect_edit_inputs_dom();
         collect_edit_form_data_nonroot(&inputs, protocol.as_deref(), run_paths().non_root)
+    }
+
+    /// `onSpoofToggle()`: turning Spoof SNI on suggests the server's own
+    /// domain as the spoof domain. A value the user already has is kept, and
+    /// an IP address is never suggested (it is not a valid SNI).
+    pub fn on_spoof_toggle() {
+        let enabled = dom::el("edit-spoof-enabled")
+            .map(|e| dom::get_prop(&e, "checked").is_truthy())
+            .unwrap_or(false);
+        let spoof_val = dom::el("edit-spoof")
+            .map(|e| dom::get_value(&e))
+            .unwrap_or_default();
+        let address_val = dom::el("edit-address")
+            .map(|e| dom::get_value(&e))
+            .unwrap_or_default();
+        if let Some(suggestion) =
+            crate::main_logic::spoof_toggle_suggestion(enabled, &spoof_val, &address_val)
+        {
+            if let Some(spoof) = dom::el("edit-spoof") {
+                dom::set_value(&spoof, &suggestion);
+            }
+        }
+        update_spoof_ui();
     }
 
     /// `updateSpoofUi()`: shows the spoof fields while enabled, restricts

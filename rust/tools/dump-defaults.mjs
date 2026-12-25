@@ -31,6 +31,11 @@ const data = {
   dnsSettingsDefaults: grab('DNS_SETTINGS_DEFAULTS'),
   trafficSettingsDefaults: grab('TRAFFIC_SETTINGS_DEFAULTS'),
   lanBypassCidrs: grab('LAN_BYPASS_CIDRS'),
+  baseRoutingRules: grab('BASE_ROUTING_RULES'),
+  donatePaypalUrl: grab('DONATE_PAYPAL_URL'),
+  donateBank: grab('DONATE_BANK'),
+  donationListUrl: grab('DONATION_LIST_URL'),
+  aboutLinks: grab('ABOUT_LINKS'),
 };
 fs.writeFileSync(out, JSON.stringify(data, null, 1) + '\n', 'utf8');
 console.log('wrote', path.relative(process.cwd(), out), 'advSettings keys:', Object.keys(data.advSettings).length);

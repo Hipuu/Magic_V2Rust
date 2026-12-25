@@ -335,7 +335,7 @@ mod web {
     use crate::dom;
     use crate::exportlogs::js_slice;
     use crate::i18n::{effective_lang, lookup, translate_with};
-    use crate::paths::{run_paths, sh_quote};
+    use crate::paths::run_paths;
     use mv2r_core::util::js_to_string;
     use std::sync::Mutex;
     use wasm_bindgen::JsCast;
@@ -350,6 +350,9 @@ mod web {
         mode: "",
         parsed: None,
     });
+
+    /// sessionStorage key: result of an import, read after the reload.
+    const AFTER_KEY: &str = "mv_sio_imported";
 
     fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
         let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -856,21 +859,40 @@ mod web {
 
     // ---- import apply ----------------------------------------------------------------------
 
-    fn write_chain(ops: Vec<(String, String)>, idx: usize, ok: bool, done: Box<dyn FnOnce(bool)>) {
-        if idx >= ops.len() {
-            done(ok);
-            return;
-        }
-        let (path, content) = ops[idx].clone();
-        let rest = ops.clone();
-        dom::write_file_b64(&path, &content, move |success| {
-            write_chain(rest, idx + 1, success && ok, done);
+    /// `saveProfiles(cb)` / `saveActiveConfig(cb)` through the page global and
+    /// the promise resolves once the file is on disk (the write is async).
+    async fn saved_globals(name: &str) -> bool {
+        let promise = js_sys::Promise::new(&mut |resolve, _reject| {
+            let resolve2 = resolve.clone();
+            let cb = Closure::once_into_js(move |_out: JsValue, _err: JsValue, errno: JsValue| {
+                let _ =
+                    resolve2.call1(&JsValue::UNDEFINED, &JsValue::from_bool(!errno.is_truthy()));
+            });
+            let f = dom::global_prop(name);
+            let Ok(f) = f.dyn_into::<js_sys::Function>() else {
+                let _ = resolve.call1(&JsValue::UNDEFINED, &JsValue::TRUE);
+                return;
+            };
+            let _ = f.call1(&JsValue::UNDEFINED, &cb);
         });
+        match crate::js_async::JsFuture::new(promise).await {
+            Ok(v) => v.is_truthy(),
+            Err(_) => false,
+        }
     }
 
-    fn apply_import(ids: Vec<String>, on_done: impl FnOnce(bool, bool) + 'static) {
+    async fn write_chain_async(ops: Vec<(String, String)>, ok: bool) -> bool {
+        let mut ok = ok;
+        for (path, content) in ops {
+            ok = crate::js_async::write_file_b64(&path, &content).await && ok;
+        }
+        ok
+    }
+
+    /// `applyImport(ids)` resolves only after every file is written.
+    async fn apply_import(ids: Vec<String>) -> (bool, bool) {
         let Some(parsed) = with_state(|s| s.parsed.clone()) else {
-            return;
+            return (false, false);
         };
         let data = parsed.scopes;
         let mut ok = true;
@@ -889,19 +911,13 @@ mod web {
                     ok = false;
                     continue;
                 };
-                // saveProfiles(): writeFileB64(PROFILES_FILE, utoa(JSON.stringify(profiles)))
-                let content = mv2r_core::settings::encode_stored_json(&vp);
-                dom::write_file_b64(&paths.profiles_file, &content, |_| {});
-                // saveActiveConfig(): write the string, or rm -f when null.
-                match valid_active_config(d.get("activeConfig")) {
-                    Some(ac) => dom::write_file_b64(&paths.active_file, &ac, |_| {}),
-                    None => {
-                        dom::exec_shell(
-                            &format!("rm -f {}", sh_quote(&paths.active_file)),
-                            |_, _, _| {},
-                        );
-                    }
-                }
+                // profiles = vp; activeConfig = ...; then saveProfiles() and
+                // saveActiveConfig() through the page globals, awaited.
+                crate::app_state::set_profiles(&vp);
+                let ac = valid_active_config(d.get("activeConfig"));
+                crate::app_state::set_active_config(ac.as_deref());
+                ok = saved_globals("saveProfiles").await && ok;
+                ok = saved_globals("saveActiveConfig").await && ok;
                 touched_engine = true;
                 continue;
             }
@@ -956,47 +972,102 @@ mod web {
             awaited.push((paths.settings_file.clone(), content));
         }
 
-        write_chain(
-            awaited,
-            0,
-            ok,
-            Box::new(move |ok| on_done(ok, touched_engine)),
-        );
+        let ok = write_chain_async(awaited, ok).await;
+        (ok, touched_engine)
     }
 
     fn do_apply(ids: Vec<String>) {
-        apply_import(ids, |ok, engine| {
+        crate::js_async::spawn(async move {
+            crate::main_shell::web::show_loading(JsValue::from_str("sio_import_title"));
+            let (ok, engine) = apply_import(ids).await; // resolves only after every file is written
             close_modal_internal();
-            let finish = move || {
-                dom::call_global("applyI18n", &[]);
-                dom::call_global("applyRunModeUi", &[]);
-                dom::call_global("updateStatusDisplay", &[]);
-                dom::call_global("renderProfiles", &[]);
-                dom::call_global("syncAutocheckList", &[]);
-                dom::call_global("loadHostsDomainList", &[]);
-                dom::call_global("renderRoutingRules", &[]);
-                if engine {
-                    if let Some(svc) = dom::el("service-status") {
-                        if svc.class_list().contains("active") {
-                            dom::call_global("applyActiveConfig", &[]);
-                        }
-                    }
-                }
-                let key = if ok {
-                    "sio_toast_imported"
-                } else {
-                    "sio_toast_import_partial"
-                };
-                dom::show_toast(&tr(key), Some(if ok { "success" } else { "error" }));
-            };
-            let load = dom::global_prop("loadState");
-            if let Ok(f) = load.dyn_into::<js_sys::Function>() {
-                let js_cb = Closure::once_into_js(finish);
-                let _ = f.call1(&JsValue::UNDEFINED, &js_cb);
-            } else {
-                finish();
-            }
+            // Start the page over so that every tab shows the imported data;
+            // sioAfterReload() finishes the job.
+            let payload = json!({ "ok": ok, "engine": engine }).to_string();
+            dom::set_prop(
+                &dom::global(),
+                "__mvSioPayload",
+                JsValue::from_str(&payload),
+            );
+            let _ = js_sys::eval(&format!(
+                "try {{ sessionStorage.setItem('{AFTER_KEY}', __mvSioPayload); }} catch (e) {{}}"
+            ));
+            reload_page();
         });
+    }
+
+    /// `reloadPage()`: rewinds the tab / modal history of backnav.js first,
+    /// or Back would need extra presses after the reload.
+    fn reload_page() {
+        let cb = Closure::once_into_js(|| {
+            let state = dom::get_prop(&dom::global_prop("history"), "state");
+            let depth = dom::get_prop(&state, "mv").as_f64().unwrap_or(0.0);
+            if depth == 0.0 {
+                let _ = dom::call_method(&dom::global_prop("location"), "reload", &[]);
+                return;
+            }
+            let done = std::rc::Rc::new(std::cell::Cell::new(false));
+            let done2 = done.clone();
+            let go = Closure::once_into_js(move || {
+                if !done2.get() {
+                    done2.set(true);
+                    let _ = dom::call_method(&dom::global_prop("location"), "reload", &[]);
+                }
+            });
+            let _ = dom::call_method(
+                &dom::global_prop("window"),
+                "addEventListener",
+                &[JsValue::from_str("popstate"), go.clone()],
+            );
+            let _ = dom::call_global("setTimeout", &[go, JsValue::from_f64(500.0)]);
+            let _ = dom::call_method(
+                &dom::global_prop("history"),
+                "go",
+                &[JsValue::from_f64(-depth)],
+            );
+        });
+        let _ = dom::call_global("setTimeout", &[cb, JsValue::from_f64(100.0)]);
+    }
+
+    /// Called by main.js once the state has been loaded (`sioAfterReload`).
+    pub fn sio_after_reload() {
+        let r = js_sys::eval(&format!(
+            "(function(){{try{{var s=sessionStorage.getItem('{AFTER_KEY}');sessionStorage.removeItem('{AFTER_KEY}');return s===null?'':s;}}catch(e){{return '';}}}})()"
+        ))
+        .ok()
+        .and_then(|v| v.as_string())
+        .unwrap_or_default();
+        if r.is_empty() {
+            return;
+        }
+        let parsed = match serde_json::from_str::<Value>(&r) {
+            Ok(v) if v.is_object() => v,
+            _ => return,
+        };
+        let ok = parsed.get("ok").map(|v| truthy(Some(v))).unwrap_or(false);
+        let engine = parsed
+            .get("engine")
+            .map(|v| truthy(Some(v)))
+            .unwrap_or(false);
+        let key = if ok {
+            "sio_toast_imported"
+        } else {
+            "sio_toast_import_partial"
+        };
+        dom::show_toast(&tr(key), Some(if ok { "success" } else { "error" }));
+        if engine {
+            // updateStatusDisplay(function (status, errno) { if (errno === 0) applyActiveConfig(); });
+            let cb = Closure::once_into_js(|_status: JsValue, errno: JsValue| {
+                if errno.as_f64() == Some(0.0) {
+                    dom::call_global("applyActiveConfig", &[]);
+                }
+            });
+            dom::set_prop(&dom::global(), "__mvSioAfterReloadCb", cb);
+            let _ = dom::call_global(
+                "updateStatusDisplay",
+                &[dom::global_prop("__mvSioAfterReloadCb")],
+            );
+        }
     }
 
     pub fn sio_apply() {
@@ -1145,6 +1216,12 @@ pub fn sio_save_js() {
 pub fn sio_copy_js() {
     #[cfg(target_arch = "wasm32")]
     web::sio_copy();
+}
+
+#[wasm_bindgen(js_name = sioAfterReload)]
+pub fn sio_after_reload_js() {
+    #[cfg(target_arch = "wasm32")]
+    web::sio_after_reload();
 }
 
 #[wasm_bindgen(js_name = sioApply)]

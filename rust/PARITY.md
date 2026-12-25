@@ -591,3 +591,181 @@ Baseline pinned in `rust/upstream.lock`: upstream `alpha` @ `5ce42ed99d5e6ef0a8b
       bpf2socks device validation, BusyBox applet gaps, ECH / Mux restrictions /
       `MV_DNS_SYSTEM_FD` / `routing.process` supplier in the engine.
 
+## 9. Upstream stable sync (`bc2b12f`, `v8.0.1`, 2026-12-25)
+
+Baseline pinned in `rust/upstream.lock`: upstream stable tag `v8.0.1` @
+`bc2b12f4ec2a60f83e89922877c4afb698e9fa15` (16 commits after the alpha baseline `5ce42ed`,
+including `v8.0` @ `c9034aa` and `f441837` bump alpha → v8.0.1). Module `v8.0.1` /
+`versionCode 255`; Go engine reference `4eda90ce68488fe9f17dbabbd9328a923d6c6c17`
+(Xray-core v26.12.22 `cb0b20ee` + 19 Magic V2Ray fork commits); our engine fork
+`Hipuu/xray-rust` branch `huskydg/xhuskydg` @ `5188e05d` (tracked by `core/xray-rs`, was
+`c1b4e464`).
+
+Upstream delta `5ce42ed -> bc2b12f` (per-commit review):
+
+- [x] `77858d4` Xray-core v26.12.22: engine reference moved `238bdaf -> 4eda90ce`.
+      `upstream.lock` engine commit updated; Rust engine port below.
+- [x] `938a348` process rules no longer need `routeOnly`: `mv2r-core` routing generator
+      (`routing.rs`) emits `process` rules without forcing `routeOnly`; masks/config
+      checks updated (`mv2r-core` tests pass).
+- [x] `4850a11` Keep FakeDNS sniffing enabled when disabled: config generator keeps
+      `sniffing` for the fake-DNS path (`mv2r-core` config; engine `fake_dns`/sniffing
+      wiring covered by `mv2r-core` fixtures).
+- [x] `077092b` WebUI behaves like an app: shipped `webroot/index.html` + `main_shell.rs`
+      (standalone/overscroll/no-select CSS bits, viewport/theme meta, hardware back and
+      external URL handling in `main_shell.rs`); static CSS appended to shipped
+      `style.css`.
+- [x] `52c2029` Show proxy HTTP server response status: `webui` settings tab
+      (`monitors.rs` server response status line + i18n keys).
+- [x] `5a59c2c` real ping: `monitors.rs` / node modal real latency ping (pinfo) through
+      the engine probe instead of the old estimate (`mv2r-webui` tests).
+- [x] `7ac9256` restore backup sync: `settingsio.rs` import is synchronous (waits for
+      engine/write completion, reloads the page after import; `__mvSioPayload` flow).
+- [x] `915a86d` Suggest server domain for Spoof SNI: `main_logic.rs`
+      `spoof_toggle_suggestion` + `node_modal.rs` prefill when the spoof field is empty;
+      node modal tests.
+- [x] `932da0d` Add donation page: `main_shell.rs` About → Donors rendering from the
+      remote JSON (`parse_donors` in `main_logic.rs`), external links, i18n keys.
+- [x] `073cd4f` + `d4eb805` Iranian / country-aware DNS + routing presets: `settings.rs`
+      (`detect_country`, `resolve_dns_preset_name`, `build_routing_preset` for
+      auto/global/chinese/russian/iranian), `routing_tab.rs` + `dns.rs` preset UI hooks,
+      `defaults.json`, `i18n.json` (all 6 languages, Persian RTL, `values-fa/strings.xml`).
+- [x] `5af07d7` + `0541526` IPv6: don't add IPv6 route when VpnService disables IPv6;
+      better block IPv6 when disabled (`mv2r-android` `vpn_plan.rs`, `vpn_runtime.rs`,
+      `nonroot_env.rs`, `android_jni.rs`; engine IPv6 gating drop in `mv2r-android`).
+- [x] **WebUI i18n (997 keys, 6 langs), shipped webroot and references** regenerated from
+      `bc2b12f` (`rust/references/webroot/*`, `app/src/main/assets/webroot/{index.html,style.css}`,
+      `rust/crates/mv2r-webui/data/i18n.json`, `values-fa/strings.xml`).
+- [x] **Android shim:** 36 logic-free Java classes regenerated to v8.0.1 / 255; manifest
+      + Farsi strings resource stage in `xtask`.
+- [x] **Module scripts/prop:** `xtask module-scripts --regen` → `module/module.prop`
+      `v8.0.1` / 255; workspace version `8.0.1` (`rust/Cargo.toml`, lockfile).
+- [x] **Engine (Go fork `238bdaf -> 4eda90ce`, 29 commits) ported in `f5db0cd4`, `ef61621c`,
+      `4a52200c`, `6fd0d317`, `5188e05d`:**
+      - Fork `642ab069` (+ `bc96ac5c` base) FakeDNS persistence across restarts via
+        inherited `MV_FAKEDNS_MAPS_FD` (`fake_dns_persist.rs`, `f5db0cd4`).
+      - Fork `5a499eaa` bpf2socks flow-metadata SOCKS inbound mode (`flow_metadata.rs`,
+        `socks.rs` TCP/UDP flow handling, `socks_flow_tests.rs`; `FLOW_MAX_UDP_RAYS` cap).
+      - Fork `bc1171b4` + `86b5ff2d` process-identity routing (`process.rs`,
+        `outbound/routing.rs`, `xray-config/src/model.rs` `RouteContext` process fields;
+        Android app UID socket via `MV_UID_SOCK` / `/proc/net`, Linux `/proc/net` + fd,
+        Windows `GetExtendedTcpTable`/`GetExtendedUdpTable`).
+      - Fork `9b40b7a5` + `2ee9c4ac` dynamic gateway host
+        `gateway.magicv2ray.huskydg.internal` (`gateway_hosts.rs`, `dns.rs`, hosts-first
+        resolution + 10 s TTL, unbound-netlink interface fallback).
+      - Fork `31481448` DNS-over-TLS, incl. `tls+local://` (`model.rs`, parser, transport
+        `TlsLocal`, `exchange_tls` local dispatch, `tun_dns.rs`).
+      - Fork `4d57080c` DNS lookup purpose routing (already in `5ce42ed` port;
+        re-verified; compiled policy set test extended with `TlsLocal`).
+      - Upstream `765ab5aa` MASQUE establish retry (5 attempts, 100 ms exponential
+        backoff; `outbound/masque.rs` + tests).
+      - Upstream `d92b9efd` two-week Chrome/Firefox version cadence + Edge UA fix
+        (`stream/masquerade.rs`, oracle transcription, regenerated fixtures).
+      - Upstream `0e7cdd03` header-custom UDP drop of oversize packets / read clamp
+        (Rust already matched; Go size tests ported to `header_custom/udp/tests.rs`).
+      - Upstream `a9f182b3` Windows `ListenSystemUDP` skip too-large datagrams
+        (`WSAEMSGSIZE` 10040 loop in SOCKS UDP listeners).
+      - Upstream `9729c7bb` mKCP skip empty data segments (Rust already skipped; Go
+        `TestConnectionEmptySegment` ported to `kcp/engine/tests.rs`).
+      - Upstream `3f47266d` XTLS Vision TLS record boundary tracking across writes
+        (`vision_stream.rs` `tls_record_end` + `pending_rest`; Go `TestTlsRecordEnd` and
+        back-to-back record switch test ported).
+      - Fork `e4db5fb2` allow VLESS/Trojan without transport security (Rust parser
+        already allowed; re-verified).
+      - Fork `41c7a00f` + `4f51dbfe` + `4eda90ce` `spoof`/`spoofMethod`/`spoofCount`/
+        `spoofTTL` and auto low-TTL measurement (already in `8ffc9c20`; re-verified).
+      - Fork `f1e8894d` tlsspoof re-send spoofed ClientHello on new handshake:
+        already implemented in `tls_spoof/engine.rs` (`rearm`, `is_client_hello_record`,
+        `Respoof`), re-verified.
+      - Fork `91d821c4` finalmask TCP masks with spoofing (fragment splits real data):
+        masks wrap below the TLS spoof stream in `tls.rs`/`dialer.rs`; order verified
+        (spoof wraps the masked stream; fake ClientHello goes out on a raw socket).
+      - **Android TPROXY fix found on the emulator (`5188e05d`):** `socks/tproxy.rs` and the
+        `UdpReply::Transparent` arm were gated on `target_os = "linux"` only, so the
+        arm64/x86_64 Android engine rejected the helper's TPROXY config with `TPROXY
+        inbound requires Linux` and exited 1. Both gates now include
+        `any(target_os = "linux", target_os = "android")` (the Go fork runs TPROXY on
+        Android); verified on the emulator with the rebuilt x86_64 engine.
+- [x] **WebUI state bridge fix found on the emulator:** `main_shell`'s `adv_json`/`set_adv`
+      still read/wrote the retired classic `let advSettings` lexical through indirect eval,
+      which is undefined in the WASM page shell, so `changeLanguage()` never recorded
+      `advSettings.lang` (language reverted to Auto on restart) and `_currentDomainStrategy`
+      / routing-rule reorder read an empty object. Both now delegate to
+      `app_state::adv()`/`set_adv()` (the same `__mvAdvSettings` mirror `state_flow` uses).
+      Verified on the emulator: choosing فارسی sets `dir=rtl`, `lang-select=fa`, saves
+      `"lang":"fa"` (55 settings keys) and stays Persian across an app force-stop/restart;
+      `_currentDomainStrategy()` returns `AsIs` from the mirror.
+- [ ] **Engine gaps vs the Go fork left open (recorded, not silently dropped):**
+      - Fork `d936ae39` finalmask **TURN** (UDP-only, 880-line `transport/internet/finalmask/turn`
+        client): not ported; config parser accepts/ignores `turn` fields? **No** — `turn`
+        finalmask type is rejected/unsupported in `xray-config` (`tables`/`header-custom`/
+        `sudoku`/`xmc`/`fragment`/`noise` implemented). Effect: configs using a TURN final
+        mask fail to parse; no upstream WebUI preset emits it.
+      - Fork `0d9a2f51` Chromium HTTP/2 imitation (custom `common/http2` fork used by XHTTP
+        and h2 outbounds): Rust port uses its own HTTP/2 (h2 crate/rustls) without the
+        Chromium fingerprint imitation. Effect: h2 fingerprint differs from Go; transport
+        works. No new config field.
+      - Fork `91710c97` + `bdd2d46b` rawpacket / fakehello transport (new finalmask/transport
+        features for raw TCP fakes): not ported; configs using them are rejected. No WebUI
+        emits them.
+      - Fork `c61c6e69` `MV_DNS_SYSTEM_FD` dynamic system DNS name server: helper already
+        implements the fd protocol (`mv2r-helper sysdns.rs`), engine `localdns` still
+        resolves through the platform resolver instead of the inherited-fd list. Effect:
+        `localdns`/`gateway.local` follow the device resolver but do not read the app's
+        supplied list on networks where the platform resolver differs.
+      - Fork `66359ea9` observatory probe delay over reused connections (2 requests on one
+        keep-alive connection, keep fastest): Rust probe makes a single HTTP request per
+        probe. Effect: measured latency includes handshake time (higher delay numbers, not
+        a routing difference).
+      - Fork `f964526e` XDNS DoH resolver h2 connection close with resolver: XDNS DoH
+        (`https://` resolver addrs) is rejected at parse ("DNS over HTTPS resolvers are not
+        supported by xray-rust yet"); UDP/TCP XDNS are supported. Pre-existing gap.
+      - Upstream `f964526e`/`51b8d5f2` (XDNS h2 close / QUIC read deadlines) are moot for
+        the same reason (no DoH XDNS).
+      - Fork `c61c6e69` network-change idle UDP reset in routing: not separately ported
+        (engine has `network_change.rs` socket reset; not extended to the localdns list).
+      - `tools/reality-oracle/masquerade` now replaces `github.com/xtls/xray-core` with
+        `github.com/vincentng295/Xray-core @ 4eda90ce` (`scripts/verify-oracle-fixtures.py`
+        pins the replace version/sums; the 9 masquerade fixtures verify exactly). The gRPC
+        oracle keeps the upstream `v26.11.9` pin (its wire is unchanged; the Go-Module
+        replace check in `verify-oracle-fixtures.py` now expects that per module).
+        Interop scripts/CI checkouts still pin `676eaf66` (XTLS upstream) and were not
+        bumped: v26.12.22 changed no interop wire tested there; `xray-rs` CI (upstream) is
+        not part of Magic V2Rust's build workflow.
+- [x] **Verification (host):** `cargo fmt --all -- --check`, `cargo clippy --workspace
+      --all-targets -- -D warnings`, `cargo test --workspace` (all green: 336+269+156+…);
+      engine `xray-config` 323 parser + suites, `xray-transport` (`gateway`, `dns`,
+      `header_custom`, `kcp::engine`, `stream_http_headers_tests` 23/23),
+      `xray-proxy` 77, `xray-core-rs --lib` 820 passed with 10 environment-caused Windows
+      failures (socket-interface binding, happy-eyeballs fast-failure, wireguard sockopt —
+      same set as before the sync), `socks_flow_tests` 3/3, `core_lifecycle_tests` 27/27;
+      oracle fixtures 9/9 masquerade exact + gRPC JSON-equal; wasm smoke OK.
+      Prebuilts rebuilt: xray arm64 `4e0ca613…` / x86_64 `0197a9d2…`; helper arm64
+      `83ad8a1a…` / x86_64 `2e3b5e3b…`; bpf2socks + busybox rebuilt; both APKs rebuilt
+      release-signed (`7645b9e7…`, v8.0.1/255). The desktop zip is built by the Build
+      workflow's Windows job on the tag (no desktop source changed; `mv2r-desktop` tests
+      pass in the workspace run).
+- [x] **Rooted emulator pass 2026-12-25 (AVD `morphx`, android-34 x86_64 userdebug,
+      release-signed `magic_v2rust-x86_64.apk`, module installed with the bootstrap helper):**
+      TUN mode `running`, `xraytun0` MTU 1350, gstatic generate_204 → 204 through the tun,
+      tun RX/TX counters increasing, proxy egress `116.107.109.133` (VN) equal to direct;
+      TPROXY mode `xray (tproxy=:810)` running, no `xraytun0`, `XRAY_TP_HS/PRE/OUT` mangle
+      chains with packet/byte counters, gstatic 204 and egress VN through TPROXY;
+      bpf2socks mode generates the `__asterisk_flow_v1` flow-metadata config but the
+      emulator kernel refuses eBPF ("this kernel cannot run it"), helper fails closed
+      (`hard_restart: start failed`, status `stopped`) as upstream; `gateway.local` and
+      `gateway.magicv2ray.huskydg.internal` resolve to the device's current interface
+      addresses (`10.0.2.15`, `fec0::5054:ff:fe12:3456`); WebUI v8.0.1 app-like shell,
+      status check page (IP lookup + HTTP server response time), About donation page (bank
+      details, PayPal, live Donors list loaded through the proxy), App settings shows
+      `Installed version: v8.0.1`, Network settings Root engine selector (TUN / TPROXY /
+      bpf2socks) saved `rootEngine=tproxy`/`tun`, Persian (fa) RTL layout and persistence
+      verified after the bridge fix. The physical phone was not touched; emulator and adb
+      server were stopped afterwards.
+- [ ] **Carried-over gaps (unchanged):** 32-bit ABIs, NSIS installer + `wintun.dll`,
+      Shizuku/tethering live test, ADB wireless pairing, in-app `ModuleInstaller` glue
+      (`apk.hashes`, `module.install_payload`, welcome `ensure_module`) still stubbed so
+      non-root clean-install start needs the manual helper install, ECH (`echConfigList`)
+      rejected, Mux restricted to VLESS/Trojan/SS/VMess, some fork/malformed config
+      combinations rejected, migration benchmarks/performance scripts unchanged.
+

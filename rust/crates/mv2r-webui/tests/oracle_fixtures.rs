@@ -2623,7 +2623,8 @@ fn main_rule_and_domain_strategy_match_js() {
             Value::Bool(b) => *b,
             _ => c["advRouteOnly"].as_bool().unwrap(),
         };
-        let got = main_logic::rule_may_not_work(Some(&c["rule"]), sdk, route_only);
+        let _ = route_only;
+        let got = main_logic::rule_may_not_work(Some(&c["rule"]), sdk);
         assert_eq!(
             got,
             c["expected"].as_bool().unwrap(),

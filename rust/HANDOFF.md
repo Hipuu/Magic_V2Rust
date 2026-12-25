@@ -519,11 +519,53 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   device verifications above installed the module payload manually with the helper
   (`xhuskydg_helper module install`), so in-app module update/install from the WebUI is not
   yet functional.
-- Next: implement the in-app ModuleInstaller glue (`apk.hashes`,
-  `module.install_payload`, startup `ensure_module`) and verify on the emulator; publish the
-  release by pushing a `v*` tag (tag not chosen yet); NSIS/desktop release package, 32-bit
-  prebuilts, engine follow-ups (`MV_DNS_SYSTEM_FD` fd protocol, `routing.process` supplier,
-  ECH, Mux restrictions), ADB pairing protocol, live Shizuku/tethering test.
+- **Upstream stable v8.0.1 sync completed 2026-12-25 (baseline `bc2b12f`, `v8.0.1`,
+  code 255).** Read `rust/UPSTREAM.md` and `PARITY.md` section 9 first. Ported `5ce42ed ->
+  bc2b12f` (16 commits): WebUI/core JS (country-aware DNS + routing presets auto/global/
+  chinese/russian/iranian, donor page, Spoof SNI server-domain suggestion, real ping,
+  synchronous restore, app-like shell, proxy HTTP response status, process rules without
+  routeOnly, FakeDNS sniffing kept on), WebUI static (`index.html`/`style.css`), Persian RTL
+  i18n (`i18n.json` 997 keys / 6 langs, `values-fa/strings.xml`), IPv6 gating in
+  `mv2r-android`, shim 36 classes, workspace version `8.0.1`, module scripts/prop
+  regenerated (`v8.0.1`/255), webui WASM rebuilt and smoke-tested. Engine reference moved
+  `238bdaf -> 4eda90ce` (Xray-core v26.12.22 `cb0b20ee` + 19 fork commits) and ported in
+  `core/xray-rs` branch `huskydg/xhuskydg` (pushed to `fork`): `f5db0cd4` FakeDNS
+  persistence via `MV_FAKEDNS_MAPS_FD`, `ef61621c` flow-metadata SOCKS inbound, process
+  identity routing + Windows/Android owner lookup, dynamic gateway host, `tls+local://`,
+  DNS purpose wiring, two-week Chrome/Firefox versions + Edge UA, MASQUE establish retry,
+  header-custom UDP size limits, Windows oversized datagram skip, mKCP empty segment skip,
+  XTLS Vision record boundaries; `4a52200c` Android SocketAddrExt fix; `6fd0d317`
+  masquerade oracle pinned to `vincentng295/Xray-core @ 4eda90ce`; `5188e05d` Android
+  TPROXY cfg fix found on the emulator (`socks/tproxy.rs` and `UdpReply::Transparent` were
+  gated on `target_os = "linux"` only; Android now included). Open Go-fork gaps are
+  recorded in `PARITY.md` section 9 (finalmask TURN, Chromium h2 imitation,
+  rawpacket/fakehello, `MV_DNS_SYSTEM_FD` dynamic system DNS list, reused-connection probe
+  delay, XDNS DoH). Emulator-found WebUI fix: `main_shell`'s `adv_json`/`set_adv` used the
+  retired lexical `advSettings`; they now delegate to `app_state::adv/set_adv`, so language
+  selection (Persian RTL, `"lang":"fa"` saved, survives restart), domain strategy and
+  routing-rule reorder work. Prebuilts rebuilt for both ABIs (xray `4e0ca613...` arm64 /
+  `0197a9d2...` x86_64; helper `83ad8a1a...` / `2e3b5e3b...`; bpf2socks, busybox), both
+  APKs rebuilt release-signed (`7645b9e7...`, v8.0.1/255); desktop zip is built by the
+  Build workflow's Windows job on the tag. Host checks: rust workspace fmt/clippy clean,
+  `cargo test --workspace` green, engine suites green (with the same 10 environment-caused
+  Windows failures listed in PARITY section 9), masquerade oracle fixtures 9/9 exact, gRPC
+  fixtures JSON-equal, wasm smoke OK. Rooted emulator x86_64 pass on 2026-12-25 (release
+  APK + module installed with bootstrap helper, adb root/remount, SELinux permissive, test
+  root daemon): TUN running (`xraytun0` MTU 1350, gstatic 204 via tun, counters rising,
+  egress `116.107.109.133` VN); TPROXY running (`xray (tproxy=:810)`, `XRAY_TP_HS/PRE/OUT`
+  mangle rules with counters, gstatic 204, egress VN, no xraytun0); bpf2socks config
+  generates `__asterisk_flow_v1` but the emulator kernel rejects eBPF and the helper fails
+  closed (expected); `gateway.local` resolves `10.0.2.15` + `fec0::5054:ff:fe12:3456`;
+  WebUI v8.0.1 pages verified (status check page with IP lookup + HTTP server response time,
+  About donation page with bank/PayPal + live Donors list through the proxy, Installed
+  version v8.0.1, Root engine selector, Persian RTL + persistence). Physical phone
+  untouched; emulator and adb server stopped afterwards.
+- Next: publish the release by pushing the `v8.0.1` tag (the Build workflow builds the APKs
+  + desktop zip and attaches them to the GitHub Release; local APKs are already rebuilt and
+  emulator-verified); implement the in-app ModuleInstaller glue (`apk.hashes`,
+  `module.install_payload`, startup `ensure_module`); NSIS/desktop release package, 32-bit
+  prebuilts, remaining engine gaps above, ECH, Mux restrictions, ADB pairing protocol, live
+  Shizuku/tethering test.
 
 ## Tools available on this machine
 

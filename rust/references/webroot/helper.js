@@ -384,13 +384,42 @@ const DNS_PRESETS = Object.freeze({
         directDnsDomains: "geosite:category-ru, geosite:private",
         foreignDns: DEFAULT_FOREIGN_DNS,
         dnsOutboundDomain: "localdns"
+    }),
+    iranian: Object.freeze({
+        // The network's own resolver: answers Iranian names without depending on a third-party server.
+        directDns: "localdns",
+        directDnsDomains: "geosite:category-ir, geosite:private",
+        foreignDns: DEFAULT_FOREIGN_DNS,
+        dnsOutboundDomain: "localdns"
     })
 });
 
+// "auto" follows the device time zone: offline, needs no permission, and is not changed by the proxy exit IP.
+const COUNTRY_TIME_ZONES = Object.freeze({
+    cn: /^Asia\/(Shanghai|Urumqi|Chongqing|Chungking|Harbin|Kashgar)$/,
+    ru: /^(Europe\/(Moscow|Kaliningrad|Samara|Volgograd|Astrakhan|Kirov|Saratov|Ulyanovsk)|Asia\/(Yekaterinburg|Omsk|Novosibirsk|Barnaul|Tomsk|Novokuznetsk|Krasnoyarsk|Irkutsk|Chita|Yakutsk|Khandyga|Vladivostok|Ust-Nera|Magadan|Sakhalin|Srednekolymsk|Kamchatka|Anadyr))$/,
+    ir: /^(Asia\/Tehran|Iran)$/
+});
+
+// "cn" | "ru" | "ir" | "" (anywhere else).
+function detectCountry(timeZone) {
+    let tz = timeZone;
+    if (tz === undefined) {
+        try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { tz = ""; }
+    }
+    return Object.keys(COUNTRY_TIME_ZONES).find(c => COUNTRY_TIME_ZONES[c].test(tz || "")) || "";
+}
+
+// The built-in DNS set "auto" stands for.
+function resolveDnsPresetName(name, timeZone) {
+    if (name !== "auto") return name;
+    return { cn: "chinese", ru: "russian", ir: "iranian" }[detectCountry(timeZone)] || "global";
+}
+
 // The settings with the selected set's lists filled in, as a copy.
 function applyDnsPreset(settings) {
-    const preset = settings && Object.prototype.hasOwnProperty.call(DNS_PRESETS, settings.dnsPreset)
-        ? DNS_PRESETS[settings.dnsPreset] : null;
+    const name = settings && resolveDnsPresetName(settings.dnsPreset);
+    const preset = name && Object.prototype.hasOwnProperty.call(DNS_PRESETS, name) ? DNS_PRESETS[name] : null;
     return preset ? Object.assign({}, settings, preset) : settings;
 }
 
@@ -398,6 +427,7 @@ function applyDnsPreset(settings) {
 const DNS_DOMAIN_EXPECT_IPS = Object.freeze({
     "geosite:cn": "geoip:cn",
     "geosite:category-ru": "geoip:ru",
+    "geosite:category-ir": "geoip:ir",
     "geosite:private": "geoip:private"
 });
 
@@ -703,12 +733,12 @@ function _chainTaggedOutbounds(rawUri, tag, hopTagFn, inner) {
 // (apps not installed) is dropped - it must not widen into a rule without
 // the process condition.
 //
-// outboundTag is either a built-in (proxy / direct / block) or the remark
+// outboundTag is either a built-in (proxy / direct / block / drop) or the remark
 // (display name) of a saved node. Node remarks are resolved through
 // `nodeTagByRemark` (built by _buildRuleNodeOutbounds); a rule pointing at a
 // node that no longer exists is dropped rather than left dangling - traffic it
 // would have matched then simply follows the remaining rules / default proxy.
-const ROUTING_BUILTIN_TAGS = ["proxy", "direct", "block"];
+const ROUTING_BUILTIN_TAGS = ["proxy", "direct", "block", "drop"];
 
 // Package names -> UID strings for the "process" field. Resolution goes through
 // the ksu bridge (getPackagesInfo returns {packageName, uid, ...}).
@@ -2277,9 +2307,11 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     // addresses; "fakedns" lets the sniffer map such an IP back to the domain
     // it was allocated for, so routing rules and the proxy see the real name.
     // Only added when the FakeDNS pool exists (Xray refuses it otherwise).
-    const sniffDestOverride = useFakeIp
-        ? ["http", "tls", "quic", "fakedns"]
-        : ["http", "tls", "quic"];
+    // With sniffing switched off, Fake DNS still needs the sniffer: keep it on for "fakedns" only.
+    const sniffEnabled = !!(settings.sniffing || useFakeIp);
+    const sniffDestOverride = !useFakeIp ? ["http", "tls", "quic"]
+        : settings.sniffing ? ["http", "tls", "quic", "fakedns"]
+        : ["fakedns"];
 
     let dnsServers;
 
@@ -2399,7 +2431,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "udp": true
                 },
                 "sniffing": {
-                    "enabled": settings.sniffing,
+                    "enabled": sniffEnabled,
                     "destOverride": sniffDestOverride,
                     "routeOnly": settings.routeOnly
                 }
@@ -2415,7 +2447,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "accounts": [{ "user": "__asterisk_flow_v1", "pass": _bpfFlowToken(settings) }]
                 },
                 "sniffing": {
-                    "enabled": settings.sniffing,
+                    "enabled": sniffEnabled,
                     "destOverride": sniffDestOverride,
                     "routeOnly": settings.routeOnly
                 }
@@ -2428,7 +2460,7 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "followRedirect": true
                 },
                 "sniffing": {
-                    "enabled": settings.sniffing,
+                    "enabled": sniffEnabled,
                     "destOverride": sniffDestOverride,
                     "routeOnly": settings.routeOnly
                 },
@@ -2450,13 +2482,13 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                     "mtu": (() => { const m = parseInt(settings.mtu, 10); return (m >= 1280 && m <= 9000) ? m : 1350; })()
                 },
                 "sniffing": {
-                    "enabled": settings.sniffing,
+                    "enabled": sniffEnabled,
                     "destOverride": sniffDestOverride,
                     "routeOnly": settings.routeOnly
                 }
             },
             ...buildExposedSocksInbounds(settings, {
-                "enabled": settings.sniffing,
+                "enabled": sniffEnabled,
                 "destOverride": sniffDestOverride,
                 "routeOnly": settings.routeOnly
             }),
@@ -2476,6 +2508,14 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 "settings": {
                     // delay 0 + no log: same behavior as the old blackhole (firewall default delay is 30-90 s)
                     "firewall": [{ "action": "block", "delay": 0, "logLevel": "none", "reply": { "type": "http" } }]
+                }
+            },
+            {
+                "protocol": "freedom",
+                "tag": "drop",
+                "settings": {
+                    // silent drop: delay 0, no log, no reply (block answers with HTTP 403; drop sends nothing back)
+                    "firewall": [{ "action": "block", "delay": 0, "logLevel": "none" }]
                 }
             },
             ...(hijackDns ? [{ "protocol": "dns", "tag": "dns-out" }] : []),
@@ -2591,9 +2631,9 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
     // bpf2socks hooks IPv6 even when it is switched off; tproxy keeps IPv6 :53 open for dns-out
     // while blocking non-DNS IPv6 in both the firewall and Xray routing.
     if (useBpf && settings.enableIPv6 !== true) {
-        fullConfig.routing.rules.unshift({ "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "block" });
+        fullConfig.routing.rules.unshift({ "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "drop" });
     } else if (useTproxy && settings.enableIPv6 !== true) {
-        const blk6 = { "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "block" };
+        const blk6 = { "type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "drop" };
         if (hijackDns && fullConfig.routing.rules.length > 0) fullConfig.routing.rules.splice(1, 0, blk6);
         else fullConfig.routing.rules.unshift(blk6);
     }

@@ -2,7 +2,7 @@
 //! reset snapshots, LAN bypass CIDR table, file names and the base64 JSON
 //! encoding used by `settings.base64` / `profiles.base64`.
 
-use crate::util::{get, js_object_assign, js_trim, obj, to_js_json, truthy};
+use crate::util::{get, js_object_assign, js_trim, obj, set, sv, to_js_json, truthy};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
 use serde_json::Value;
@@ -139,13 +139,103 @@ pub fn reset_traffic_settings(settings: &mut Value) {
     }
 }
 
-/// Restores the built-in routing rule list (`ROUTING_RULES_DEFAULTS_JSON`).
-pub fn reset_routing_rules(settings: &mut Value) {
-    if let Value::Object(s) = settings {
-        if let Some(rules) = get(&default_adv_settings(), "routingRules") {
-            s.insert("routingRules".into(), rules.clone());
+/// `BASE_ROUTING_RULES`: the base list every routing preset is derived from.
+pub fn base_routing_rules() -> Value {
+    defaults_root()["baseRoutingRules"].clone()
+}
+
+/// `buildRoutingPreset(name, timeZone)`: "auto" | "global" | "china" | "russia" | "iran".
+pub fn build_routing_preset(name: &str, time_zone: Option<&str>) -> Value {
+    let resolved = if name == "auto" {
+        match crate::dns::detect_country(time_zone) {
+            "cn" => "china",
+            "ru" => "russia",
+            "ir" => "iran",
+            _ => "global",
         }
+    } else {
+        name
+    };
+    let mut rules = match base_routing_rules() {
+        Value::Array(a) => a,
+        _ => Vec::new(),
+    };
+    let is_china = |r: &Value| {
+        get(r, "remarks")
+            .and_then(Value::as_str)
+            .map(|s| s.starts_with("绕过中国"))
+            .unwrap_or(false)
+    };
+    if resolved == "china" {
+        for r in rules.iter_mut() {
+            if is_china(r) {
+                set(r, "enabled", Value::Bool(true));
+            }
+        }
+        return Value::Array(rules);
     }
+    let mut base: Vec<Value> = rules.into_iter().filter(|r| !is_china(r)).collect();
+    let udp443 = base.iter().position(|r| {
+        get(r, "port").map(|v| v == &sv("443")).unwrap_or(false)
+            && get(r, "network").map(|v| v == &sv("udp")).unwrap_or(false)
+    });
+    let local: Option<(&str, &str, &str)> = match resolved {
+        "russia" => Some(("Russia", "geosite:category-ru", "geoip:ru")),
+        "iran" => Some(("Iran", "geosite:category-ir", "geoip:ir")),
+        _ => None,
+    };
+    let Some((label, domain, ip)) = local else {
+        // global: bypass private addresses only, and leave UDP 443 open
+        if let Some(i) = udp443 {
+            set(&mut base[i], "enabled", Value::Bool(false));
+        }
+        return Value::Array(base);
+    };
+    let rule = |remarks: String, domain: &str, ip: &str| {
+        obj(vec![
+            ("remarks", sv(remarks)),
+            ("locked", Value::Bool(false)),
+            ("domain", sv(domain)),
+            ("ip", sv(ip)),
+            ("port", sv("")),
+            ("protocol", sv("")),
+            ("network", sv("")),
+            ("outboundTag", sv("direct")),
+            ("enabled", Value::Bool(true)),
+        ])
+    };
+    let at = udp443.map(|i| i + 1).unwrap_or(base.len());
+    let at = at.min(base.len());
+    base.insert(at, rule(format!("Bypass {} domains", label), domain, ""));
+    base.insert(at + 1, rule(format!("Bypass {} IP", label), "", ip));
+    Value::Array(base)
+}
+
+/// Restores the built-in routing rule list with a preset (`buildRoutingPreset`).
+pub fn reset_routing_rules(settings: &mut Value, preset: &str) {
+    if let Value::Object(s) = settings {
+        s.insert("routingRules".into(), build_routing_preset(preset, None));
+    }
+}
+
+/// Donation constants from `vars.js`.
+pub fn donate_paypal_url() -> String {
+    defaults_root()["donatePaypalUrl"]
+        .as_str()
+        .unwrap_or("")
+        .to_string()
+}
+pub fn donate_bank() -> Value {
+    defaults_root()["donateBank"].clone()
+}
+pub fn donation_list_url() -> String {
+    defaults_root()["donationListUrl"]
+        .as_str()
+        .unwrap_or("")
+        .to_string()
+}
+pub fn about_links() -> Value {
+    defaults_root()["aboutLinks"].clone()
 }
 
 /// Loads a `.base64` settings/profiles file: `JSON.parse(decodeBase64(raw.trim()))`.
@@ -186,10 +276,7 @@ mod tests {
         let adv = default_adv_settings();
         let obj = adv.as_object().expect("advSettings object");
         assert_eq!(obj.len(), 55);
-        assert_eq!(
-            obj.get("dnsPreset").and_then(Value::as_str),
-            Some("chinese")
-        );
+        assert_eq!(obj.get("dnsPreset").and_then(Value::as_str), Some("auto"));
         assert_eq!(
             obj.get("fragment_maxsplit").and_then(Value::as_str),
             Some("")
@@ -206,15 +293,83 @@ mod tests {
             Some("UseIPv4")
         );
         assert_eq!(obj.get("rootEngine").and_then(Value::as_str), Some("tun"));
+        // routingRules defaults to null: built from the country preset on load.
+        assert_eq!(obj.get("routingRules"), Some(&Value::Null));
+        assert_eq!(base_routing_rules().as_array().map(|a| a.len()), Some(11));
         assert_eq!(
-            obj.get("routingRules")
-                .and_then(Value::as_array)
+            build_routing_preset("global", None)
+                .as_array()
                 .map(|a| a.len()),
-            Some(11)
+            Some(7)
         );
         assert_eq!(dns_setting_keys().len(), 17);
         assert_eq!(traffic_setting_keys().len(), 34);
         assert_eq!(lan_bypass_cidrs().as_array().map(|a| a.len()), Some(24));
+    }
+
+    #[test]
+    fn country_presets_follow_the_time_zone() {
+        use crate::dns::{detect_country, resolve_dns_preset_name};
+        assert_eq!(detect_country(Some("Asia/Shanghai")), "cn");
+        assert_eq!(detect_country(Some("Europe/Moscow")), "ru");
+        assert_eq!(detect_country(Some("Asia/Tehran")), "ir");
+        assert_eq!(detect_country(Some("Asia/Saigon")), "");
+        assert_eq!(
+            resolve_dns_preset_name("auto", Some("Asia/Shanghai")),
+            "chinese"
+        );
+        assert_eq!(
+            resolve_dns_preset_name("auto", Some("Europe/Moscow")),
+            "russian"
+        );
+        assert_eq!(
+            resolve_dns_preset_name("auto", Some("Asia/Tehran")),
+            "iranian"
+        );
+        assert_eq!(
+            resolve_dns_preset_name("auto", Some("America/New_York")),
+            "global"
+        );
+        assert_eq!(
+            resolve_dns_preset_name("chinese", Some("Asia/Tehran")),
+            "chinese"
+        );
+
+        let china = build_routing_preset("auto", Some("Asia/Shanghai"));
+        let china_rules = china.as_array().unwrap();
+        assert!(china_rules
+            .iter()
+            .any(|r| r["remarks"] == "绕过中国IP" && r["enabled"] == true));
+        let global = build_routing_preset("auto", Some("America/New_York"));
+        let global_rules = global.as_array().unwrap();
+        assert_eq!(global_rules.len(), 7);
+        assert!(global_rules
+            .iter()
+            .all(|r| !r["remarks"].as_str().unwrap_or("").starts_with("绕过中国")));
+        assert_eq!(global_rules[6]["remarks"], "阻断udp443");
+        assert_eq!(global_rules[6]["enabled"], false);
+        let iran = build_routing_preset("auto", Some("Asia/Tehran"));
+        let iran_rules = iran.as_array().unwrap();
+        assert_eq!(iran_rules.len(), 9);
+        assert_eq!(iran_rules[4]["remarks"], "绕过局域网IP");
+        assert_eq!(iran_rules[6]["remarks"], "阻断udp443");
+        assert_eq!(iran_rules[5]["remarks"], "绕过局域网域名");
+        assert_eq!(
+            iran_rules
+                .iter()
+                .position(|r| r["remarks"] == "绕过局域网域名"),
+            Some(5)
+        );
+        // inserted right after 阻断udp443 (index 6), so at indices 7 and 8
+        assert_eq!(iran_rules[7]["remarks"], "Bypass Iran domains");
+        assert_eq!(iran_rules[7]["domain"], "geosite:category-ir");
+        assert_eq!(iran_rules[8]["domain"], "");
+        assert_eq!(iran_rules[8]["ip"], "geoip:ir");
+        let russia = build_routing_preset("russia", None);
+        assert_eq!(
+            russia.as_array().unwrap()[7]["remarks"],
+            "Bypass Russia domains"
+        );
     }
 
     #[test]
@@ -224,12 +379,17 @@ mod tests {
             "dnsDisableCache": true, "dnsServeExpiredTTL": 99
         });
         let out = dns_settings_for(Some(&custom));
-        assert_eq!(out["directDns"], "quic+local://223.5.5.5");
+        // The defaults carry dnsPreset "auto", so the direct DNS value follows the device time zone.
+        let expected_direct = crate::dns::apply_dns_preset(&dns_settings_defaults())["directDns"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        assert_eq!(out["directDns"], expected_direct.as_str());
         assert_eq!(out["mtu"], 1400);
         assert_eq!(out["localDns"], false);
         assert_eq!(
             dns_setting(Some(&custom), "directDns"),
-            "quic+local://223.5.5.5"
+            expected_direct.as_str()
         );
         // localDns on: saved values win
         let on = json!({ "localDns": true, "directDns": "9.9.9.9" });

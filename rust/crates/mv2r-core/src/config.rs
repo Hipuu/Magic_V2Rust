@@ -908,16 +908,14 @@ fn build_policy_group_outbounds(settings: &Value, ctx: &ConvertContext) -> Polic
     result
 }
 
-fn sniffing_json(settings: &Value, dest_override: &[&str]) -> Value {
+fn sniffing_json(_settings: &Value, dest_override: &[&str], sniff_enabled: bool) -> Value {
     let mut sn = Map::new();
-    if let Some(enabled) = get(settings, "sniffing") {
-        sn.insert("enabled".into(), enabled.clone());
-    }
+    sn.insert("enabled".into(), Value::Bool(sniff_enabled));
     sn.insert(
         "destOverride".into(),
         arr(dest_override.iter().map(|s| sv(*s)).collect()),
     );
-    if let Some(route_only) = get(settings, "routeOnly") {
+    if let Some(route_only) = get(_settings, "routeOnly") {
         sn.insert("routeOnly".into(), route_only.clone());
     }
     Value::Object(sn)
@@ -1073,10 +1071,15 @@ pub fn convert_uri_to_xray_json(
     let use_fake_ip = truthy(get(settings, "localDns"))
         && !is_direct_only
         && truthy(get(settings, "fakeDnsLocal"));
-    let sniff_dest: &[&str] = if use_fake_ip {
+    // With sniffing switched off, Fake DNS still needs the sniffer: keep it on for "fakedns" only.
+    let sniff_setting = truthy(get(settings, "sniffing"));
+    let sniff_enabled = sniff_setting || use_fake_ip;
+    let sniff_dest: &[&str] = if !use_fake_ip {
+        &["http", "tls", "quic"]
+    } else if sniff_setting {
         &["http", "tls", "quic", "fakedns"]
     } else {
-        &["http", "tls", "quic"]
+        &["fakedns"]
     };
 
     // --- DNS servers ---
@@ -1168,7 +1171,7 @@ pub fn convert_uri_to_xray_json(
     let use_tproxy = !is_nonroot && get(settings, "rootEngine").and_then(as_str) == Some("tproxy");
 
     // --- inbounds ---
-    let sniff = sniffing_json(settings, sniff_dest);
+    let sniff = sniffing_json(settings, sniff_dest, sniff_enabled);
     let socks_port = if is_nonroot {
         match ctx.socks_port {
             Some(p) => num(p as i64),
@@ -1277,6 +1280,22 @@ pub fn convert_uri_to_xray_json(
                         ("delay", num(0)),
                         ("logLevel", sv("none")),
                         ("reply", obj(vec![("type", sv("http"))])),
+                    ])]),
+                )]),
+            ),
+        ]),
+        obj(vec![
+            ("protocol", sv("freedom")),
+            ("tag", sv("drop")),
+            (
+                "settings",
+                obj(vec![(
+                    "firewall",
+                    // silent drop: delay 0, no log, no reply (block answers with HTTP 403; drop sends nothing back)
+                    arr(vec![obj(vec![
+                        ("action", sv("block")),
+                        ("delay", num(0)),
+                        ("logLevel", sv("none")),
                     ])]),
                 )]),
             ),
@@ -1416,7 +1435,7 @@ pub fn convert_uri_to_xray_json(
                 ("type", sv("field")),
                 ("inboundTag", arr(vec![sv("tun-in")])),
                 ("ip", arr(vec![sv("::/0")])),
-                ("outboundTag", sv("block")),
+                ("outboundTag", sv("drop")),
             ]),
         );
     } else if use_tproxy && !is_true(get(settings, "enableIPv6")) {
@@ -1424,7 +1443,7 @@ pub fn convert_uri_to_xray_json(
             ("type", sv("field")),
             ("inboundTag", arr(vec![sv("tun-in")])),
             ("ip", arr(vec![sv("::/0")])),
-            ("outboundTag", sv("block")),
+            ("outboundTag", sv("drop")),
         ]);
         if hijack_dns && !rules.is_empty() {
             rules.insert(1, blk6);

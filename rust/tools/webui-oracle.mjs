@@ -304,7 +304,7 @@ function buildI18nFixtures() {
   for (const lang of Object.keys(table)) {
     if (Object.keys(table[lang]).length !== enKeys.length) throw new Error('i18n key count mismatch: ' + lang);
   }
-  if (enKeys.length !== 979) throw new Error('unexpected i18n key count ' + enKeys.length);
+  if (enKeys.length !== 997) throw new Error('unexpected i18n key count ' + enKeys.length);
 
   writeFixture('i18n.json', { translate, detect });
 }

@@ -59,24 +59,114 @@ pub fn dns_preset(name: &str) -> Option<Vec<(&'static str, Value)>> {
             ("foreignDns", sv(DEFAULT_FOREIGN_DNS)),
             ("dnsOutboundDomain", sv("localdns")),
         ]),
+        "iranian" => Some(vec![
+            // The network's own resolver: answers Iranian names without depending on a third-party server.
+            ("directDns", sv("localdns")),
+            (
+                "directDnsDomains",
+                sv("geosite:category-ir, geosite:private"),
+            ),
+            ("foreignDns", sv(DEFAULT_FOREIGN_DNS)),
+            ("dnsOutboundDomain", sv("localdns")),
+        ]),
         _ => None,
     }
 }
 
-/// Whether `name` is an own key of `DNS_PRESETS` (`global`/`chinese`/`russian`).
+/// Whether `name` is an own key of `DNS_PRESETS` (`global`/`chinese`/`russian`/`iranian`).
 pub fn has_dns_preset(name: &str) -> bool {
-    matches!(name, "global" | "chinese" | "russian")
+    matches!(name, "global" | "chinese" | "russian" | "iranian")
+}
+
+/// `COUNTRY_TIME_ZONES`: "auto" follows the device time zone.
+pub fn country_time_zones() -> &'static Vec<(&'static str, Regex)> {
+    static TZ: OnceLock<Vec<(&'static str, Regex)>> = OnceLock::new();
+    TZ.get_or_init(|| {
+        vec![
+            (
+                "cn",
+                Regex::new(r"^Asia/(Shanghai|Urumqi|Chongqing|Chungking|Harbin|Kashgar)$").unwrap(),
+            ),
+            (
+                "ru",
+                Regex::new(r"^(Europe/(Moscow|Kaliningrad|Samara|Volgograd|Astrakhan|Kirov|Saratov|Ulyanovsk)|Asia/(Yekaterinburg|Omsk|Novosibirsk|Barnaul|Tomsk|Novokuznetsk|Krasnoyarsk|Irkutsk|Chita|Yakutsk|Khandyga|Vladivostok|Ust-Nera|Magadan|Sakhalin|Srednekolymsk|Kamchatka|Anadyr))$").unwrap(),
+            ),
+            ("ir", Regex::new(r"^(Asia/Tehran|Iran)$").unwrap()),
+        ]
+    })
+}
+
+/// The device's IANA time zone (`Intl.DateTimeFormat().resolvedOptions().timeZone`).
+/// On wasm32 this asks the JS engine; natively `TZ` is used when set.
+pub fn device_time_zone() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Ok(v) = js_sys::eval(
+            "(function(){try{return Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){return ''}})()",
+        ) {
+            if let Some(s) = v.as_string() {
+                return s;
+            }
+        }
+        String::new()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::env::var("TZ").unwrap_or_default()
+    }
+}
+
+/// `detectCountry(timeZone)`: "cn" | "ru" | "ir" | "" (anywhere else).
+/// When `time_zone` is `None` the JS `Intl.DateTimeFormat().resolvedOptions().timeZone`
+/// is read from the device (see [`device_time_zone`]).
+pub fn detect_country(time_zone: Option<&str>) -> &'static str {
+    let tz_owned;
+    let tz = match time_zone {
+        Some(z) => z,
+        None => {
+            tz_owned = device_time_zone();
+            tz_owned.as_str()
+        }
+    };
+    for (code, re) in country_time_zones() {
+        if re.is_match(tz) {
+            return code;
+        }
+    }
+    ""
+}
+
+/// `resolveDnsPresetName(name, timeZone)`: the built-in DNS set "auto" stands for.
+pub fn resolve_dns_preset_name(name: &str, time_zone: Option<&str>) -> String {
+    if name != "auto" {
+        return name.to_string();
+    }
+    match detect_country(time_zone) {
+        "cn" => "chinese",
+        "ru" => "russian",
+        "ir" => "iranian",
+        _ => "global",
+    }
+    .to_string()
 }
 
 /// `applyDnsPreset(settings)`: copy of `settings` with the selected built-in
 /// set's lists filled in, or `settings` unchanged when `dnsPreset` is not a
 /// known set (`custom`, unknown values, or a missing property).
 pub fn apply_dns_preset(settings: &Value) -> Value {
+    apply_dns_preset_at(settings, None)
+}
+
+/// `applyDnsPreset(settings)` with an explicit device time zone (for "auto").
+pub fn apply_dns_preset_at(settings: &Value, time_zone: Option<&str>) -> Value {
     if !truthy(Some(settings)) {
         return settings.clone();
     }
     let key = match get(settings, "dnsPreset") {
-        Some(v) => js_to_string(v),
+        Some(v) => {
+            let raw = js_to_string(v);
+            resolve_dns_preset_name(&raw, time_zone)
+        }
         None => return settings.clone(),
     };
     let Some(preset) = dns_preset(&key) else {
@@ -97,6 +187,7 @@ pub fn dns_domain_expect_ip(domain: &str) -> Option<Value> {
     match domain {
         "geosite:cn" => return Some(sv("geoip:cn")),
         "geosite:category-ru" => return Some(sv("geoip:ru")),
+        "geosite:category-ir" => return Some(sv("geoip:ir")),
         "geosite:private" => return Some(sv("geoip:private")),
         _ => {}
     }

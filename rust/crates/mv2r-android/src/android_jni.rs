@@ -4484,7 +4484,7 @@ mod tests {
         assert!(cfg["outbounds"][0]["settings"]["sockopt"]
             .get("mark")
             .is_none());
-        assert_eq!(cfg["routing"]["rules"][0]["outboundTag"], "block");
+        assert_eq!(cfg["routing"]["rules"][0]["outboundTag"], "drop");
         // xray.log truncated on a fresh bring-up (+ DNS refresh line); geo databases copied.
         let log_text = std::fs::read_to_string(logs.join("xray.log")).unwrap();
         assert!(!log_text.contains("old log"), "{log_text}");

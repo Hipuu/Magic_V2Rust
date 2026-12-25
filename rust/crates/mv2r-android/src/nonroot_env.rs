@@ -472,6 +472,27 @@ fn pin_socks_inbound(cfg: &mut Map<String, Value>, host: &str, port: u16) {
 }
 
 fn drop_ipv6(cfg: &mut Map<String, Value>) {
+    // A config written by an older WebUI, or a Professional-mode one, may have no "drop" outbound:
+    // add it, or the rule below would point at a missing tag and the IPv6 traffic would leak to the default outbound.
+    let outbounds = cfg
+        .entry("outbounds".to_string())
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if !outbounds.is_array() {
+        *outbounds = Value::Array(Vec::new());
+    }
+    if let Some(outbounds) = outbounds.as_array_mut() {
+        let has_drop = outbounds
+            .iter()
+            .any(|ob| ob.is_object() && org_json::opt_str(ob, "tag") == "drop");
+        if !has_drop {
+            let drop_rule = json!({"action": "block", "delay": 0, "logLevel": "none"});
+            outbounds.push(json!({
+                "tag": "drop",
+                "protocol": "freedom",
+                "settings": {"firewall": [drop_rule]}
+            }));
+        }
+    }
     let routing = cfg
         .entry("routing".to_string())
         .or_insert_with(|| Value::Object(Map::new()));
@@ -489,7 +510,7 @@ fn drop_ipv6(cfg: &mut Map<String, Value>) {
     drop.insert("type".into(), Value::String("field".into()));
     drop.insert("inboundTag".into(), json!(["tun-in"]));
     drop.insert("ip".into(), json!(["::/0"]));
-    drop.insert("outboundTag".into(), Value::String("block".into()));
+    drop.insert("outboundTag".into(), Value::String("drop".into()));
     let mut out = Vec::with_capacity(old_rules.len() + 1);
     out.push(Value::Object(drop));
     out.extend(old_rules);
@@ -562,7 +583,7 @@ pub fn hotspot_endpoint(
 }
 
 /// `NonRootEnv.hotspotConfig`: the hotspot bridge xray config, compact JSON
-/// with Java's key order. `block_ipv6` prepends the `::/0 -> block` rule.
+/// with Java's key order. `block_ipv6` prepends the `::/0 -> drop` rule.
 pub fn hotspot_config(host: &str, port: i64, block_ipv6: bool) -> String {
     let mut cfg = Map::new();
     cfg.insert("log".into(), json!({"loglevel": "warning"}));
@@ -586,11 +607,18 @@ pub fn hotspot_config(host: &str, port: i64, block_ipv6: bool) -> String {
         "protocol": "freedom",
         "settings": {"firewall": [reject]}
     });
-    cfg.insert("outbounds".into(), json!([main_out, block]));
+    // "drop": silent block (delay 0, no log, no reply), used for the IPv6 drop rule
+    let drop_rule = json!({"action": "block", "delay": 0, "logLevel": "none"});
+    let drop_out = json!({
+        "tag": "drop",
+        "protocol": "freedom",
+        "settings": {"firewall": [drop_rule]}
+    });
+    cfg.insert("outbounds".into(), json!([main_out, block, drop_out]));
 
     let mut rules: Vec<Value> = Vec::new();
     if block_ipv6 {
-        rules.push(json!({"type": "field", "ip": ["::/0"], "outboundTag": "block"}));
+        rules.push(json!({"type": "field", "ip": ["::/0"], "outboundTag": "drop"}));
     }
     rules.push(json!({"type": "field", "inboundTag": ["tun-in"], "outboundTag": "main"}));
     cfg.insert(
@@ -1056,7 +1084,7 @@ mod tests {
         assert_eq!(rules.len(), 2);
         assert_eq!(
             rules[0],
-            json!({"type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "block"})
+            json!({"type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "drop"})
         );
         assert_eq!(rules[1]["outboundTag"], "direct");
         // Key order preserved.
@@ -1076,7 +1104,7 @@ mod tests {
         let v: Value = remote_json::parse(&out).unwrap();
         assert_eq!(
             v["routing"],
-            json!({"rules": [{"type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "block"}]})
+            json!({"rules": [{"type": "field", "inboundTag": ["tun-in"], "ip": ["::/0"], "outboundTag": "drop"}]})
         );
         // Non-object routing -> replaced.
         let out = runtime_config(r#"{"routing":"x"}"#, "127.1.2.3", 40000, true).unwrap();
@@ -1137,7 +1165,7 @@ mod tests {
         let cfg = hotspot_config("127.17.1.3", 808, false);
         assert_eq!(
             cfg,
-            r#"{"log":{"loglevel":"warning"},"inbounds":[{"tag":"tun-in","protocol":"tun","settings":{"name":"xraytun1","mtu":1500}}],"outbounds":[{"tag":"main","protocol":"socks","settings":{"servers":[{"address":"127.17.1.3","port":808}]}},{"tag":"block","protocol":"freedom","settings":{"firewall":[{"action":"block","delay":0,"logLevel":"none"}]}}],"routing":{"domainStrategy":"AsIs","rules":[{"type":"field","inboundTag":["tun-in"],"outboundTag":"main"}]}}"#
+            r#"{"log":{"loglevel":"warning"},"inbounds":[{"tag":"tun-in","protocol":"tun","settings":{"name":"xraytun1","mtu":1500}}],"outbounds":[{"tag":"main","protocol":"socks","settings":{"servers":[{"address":"127.17.1.3","port":808}]}},{"tag":"block","protocol":"freedom","settings":{"firewall":[{"action":"block","delay":0,"logLevel":"none"}]}},{"tag":"drop","protocol":"freedom","settings":{"firewall":[{"action":"block","delay":0,"logLevel":"none"}]}}],"routing":{"domainStrategy":"AsIs","rules":[{"type":"field","inboundTag":["tun-in"],"outboundTag":"main"}]}}"#
         );
         let cfg = hotspot_config("127.9.8.7", 41234, true);
         let v: Value = remote_json::parse(&cfg).unwrap();
@@ -1149,7 +1177,7 @@ mod tests {
         assert_eq!(
             v["routing"]["rules"],
             json!([
-                {"type": "field", "ip": ["::/0"], "outboundTag": "block"},
+                {"type": "field", "ip": ["::/0"], "outboundTag": "drop"},
                 {"type": "field", "inboundTag": ["tun-in"], "outboundTag": "main"}
             ])
         );

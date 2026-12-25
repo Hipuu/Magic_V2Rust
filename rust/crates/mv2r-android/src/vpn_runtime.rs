@@ -435,7 +435,7 @@ mod tests {
         assert!(cfg["outbounds"][0]["settings"]["sockopt"]
             .get("mark")
             .is_none());
-        assert_eq!(cfg["routing"]["rules"][0]["outboundTag"], "block");
+        assert_eq!(cfg["routing"]["rules"][0]["outboundTag"], "drop");
         assert_eq!(cfg["routing"]["rules"][0]["ip"][0], "::/0");
         assert_eq!(cfg["routing"]["rules"][0]["inboundTag"][0], "tun-in");
 

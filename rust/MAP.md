@@ -99,3 +99,16 @@ Alpha deltas mapped to Rust targets (authoritative file-to-target map: `rust/ups
 | `native/jni/service/tproxy.c` + routing/iface/exclude/xray/netlink alpha delta | `mv2r-helper` (`service/tproxy`, `routing`, `iface`, `exclude`, `xray`, `runtime`, `xtables`, `applets/module`) |
 | `core/xray-core` `238bdaf` TLS spoof + freedom firewall/reply | `core/xray-rs` (`xray-config`, `xray-transport::tls_spoof`, `xray-core-rs` final rules/outbound) |
 | `app/src/main/res/drawable-nodpi/*`, `desktop/app.ico`, `module/module.prop` | app resources, `mv2r-desktop/assets/app.ico`, `xtask/src/modscripts.rs` |
+
+## Stable v8.0.1 sync (`bc2b12f`, `v8.0.1`)
+
+Stable v8.0.1 deltas mapped to Rust targets (authoritative file-to-target map: `rust/upstream-map.json`; feature status: `PARITY.md` section 9):
+
+| upstream stable area | Rust target |
+|---|---|
+| `app/src/main/assets/webroot/{helper,main,vars,i18n,settingsio}.js` (country DNS/routing presets, donors, spoof suggestion, real ping, sync restore, app shell, response status, process rules without routeOnly, FakeDNS sniffing) | `mv2r-core` (`settings`, `dns`, `routing`, `config`, `routing_ui`, `defaults.json`), `mv2r-webui` (`main_shell`, `main_logic`, `routing_tab`, `monitors`, `node_modal`, `settingsio`, `state_flow`, `i18n.rs`, `data/i18n.json`) |
+| `app/src/main/assets/webroot/{index.html,style.css}` | shipped `app/src/main/assets/webroot` (WASM shell kept) |
+| `app/src/main/res/values-fa/strings.xml`, `app/src/main/AndroidManifest.xml` | `rust/android` shim resources + manifest generator (`xtask/src/android/shim.rs`) |
+| `app/src/main/java/**` (`MagicVpnService`, `NonRootEnv`, `ExternalApi`, `ExternalSession`) IPv6 gating | `mv2r-android` (`vpn_plan`, `vpn_runtime`, `nonroot_env`, `android_jni`) |
+| `core/xray-core` `4eda90ce` (Xray-core v26.12.22 + fork commits) | `core/xray-rs` (`xray-config`, `xray-transport`, `xray-proxy`, `xray-core-rs`; fork commits `f5db0cd4`, `ef61621c`, `4a52200c`, `6fd0d317`) |
+| `module/module.prop` | `xtask/src/modscripts.rs` (`MODULE_VERSION` `v8.0.1`, code 255), workspace `Cargo.toml` `8.0.1` |

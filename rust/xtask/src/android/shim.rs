@@ -7082,6 +7082,7 @@ pub fn manifest(version_name: &str, version_code: u32) -> String {
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <application
+        android:supportsRtl="true"
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"

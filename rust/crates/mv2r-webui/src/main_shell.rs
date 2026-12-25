@@ -301,6 +301,18 @@ pub fn open_external_link_js(event: JsValue, el: JsValue) {
     let _ = (event, el);
 }
 
+#[wasm_bindgen(js_name = copyDonateAccount)]
+pub fn copy_donate_account_js() {
+    #[cfg(target_arch = "wasm32")]
+    web::copy_donate_account();
+}
+
+#[wasm_bindgen(js_name = loadDonors)]
+pub fn load_donors_js() {
+    #[cfg(target_arch = "wasm32")]
+    web::load_donors();
+}
+
 #[wasm_bindgen(js_name = onAboutTabOpened)]
 pub fn on_about_tab_opened_js() {
     #[cfg(target_arch = "wasm32")]
@@ -404,6 +416,83 @@ pub(crate) mod web {
     static GUARD_BUSY: AtomicBool = AtomicBool::new(false);
     static ROUTING_TIMER: OnceLock<Mutex<Option<i32>>> = OnceLock::new();
     static ABOUT_INITED: AtomicBool = AtomicBool::new(false);
+    static DONORS_LOADED: AtomicBool = AtomicBool::new(false);
+    static DONORS_LOADING: AtomicBool = AtomicBool::new(false);
+
+    fn donors_say(key: &str) {
+        let Some(status) = dom::el("donor-status") else {
+            return;
+        };
+        dom::set_bool_prop(status.as_ref(), "hidden", key.is_empty());
+        if key.is_empty() {
+            return;
+        }
+        dom::set_attr(&status, "data-i18n", key);
+        dom::set_text(&status, &tr(key));
+    }
+
+    fn render_donors(donors: &[serde_json::Value]) {
+        let Some(list) = dom::el("donor-list") else {
+            return;
+        };
+        dom::set_text(&list, "");
+        for d in donors {
+            let link = d
+                .get("link")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let row = match dom::create(if link.is_empty() { "div" } else { "a" }) {
+                Some(r) => r,
+                None => continue,
+            };
+            dom::set_class(&row, "about-donor");
+            if !link.is_empty() {
+                dom::set_attr(&row, "href", link);
+                let row_for_click = row.clone();
+                dom::on_event(&row, "click", move |e: web_sys::Event| {
+                    if let Ok(f) =
+                        dom::get_prop(&e, "preventDefault").dyn_into::<js_sys::Function>()
+                    {
+                        let _ = f.call0(&e);
+                    }
+                    let href = dom::call_method(
+                        row_for_click.as_ref(),
+                        "getAttribute",
+                        &[JsValue::from_str("href")],
+                    );
+                    let url = match href {
+                        Some(v) if v.is_truthy() => dom::js_to_string(&v),
+                        _ => String::new(),
+                    };
+                    open_external_url(&url);
+                });
+            }
+            if let Some(name) = dom::create("span") {
+                dom::set_class(&name, "about-donor-name");
+                dom::set_text(
+                    &name,
+                    d.get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or(""),
+                );
+                dom::append(&row, &name);
+            }
+            if let Some(amount) = dom::create("span") {
+                dom::set_class(&amount, "about-donor-amount");
+                dom::set_text(
+                    &amount,
+                    d.get("amount")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or(""),
+                );
+                dom::append(&row, &amount);
+            }
+            dom::append(&list, &row);
+        }
+    }
+
+    // ---- domain strategy / reorder helpers ------------------------------------------
+
     static WRITE_SEQ: Mutex<u64> = Mutex::new(0);
 
     #[derive(Clone)]
@@ -423,15 +512,16 @@ pub(crate) mod web {
         crate::i18n::tr(key, &[])
     }
 
+    // The WASM page shell keeps `advSettings` in the app_state mirror
+    // (`__mvAdvSettings`); go through the same bridge as state_flow so
+    // language, domain strategy and rule reorder changes are read back and
+    // persisted instead of being written to a no-longer-existing lexical.
     pub(in crate::main_shell) fn adv_json() -> serde_json::Value {
-        dom::lexical_json("JSON.stringify(advSettings)").unwrap_or_else(|| serde_json::json!({}))
+        crate::app_state::adv()
     }
 
     fn set_adv(v: &serde_json::Value) {
-        dom::set_prop(&dom::global(), "__mvMainTmp", dom::json_to_js(v));
-        let _ = js_sys::eval(
-            "try { if (typeof advSettings !== 'undefined') advSettings = __mvMainTmp; } catch (e) {}",
-        );
+        crate::app_state::set_adv(v);
     }
 
     fn set_profiles(v: &serde_json::Value) {
@@ -874,6 +964,7 @@ pub(crate) mod web {
                     other => other,
                 };
                 dom::set_attr(&root, "lang", html_lang);
+                dom::set_attr(&root, "dir", if lang == "fa" { "rtl" } else { "ltr" });
             }
         }
     }
@@ -1303,8 +1394,28 @@ pub(crate) mod web {
     // ---- About tab ------------------------------------------------------------------
 
     pub fn about_tab_opened() {
+        // Tried again on the next visit until it succeeds.
+        if !DONORS_LOADED.load(Ordering::Relaxed) {
+            load_donors();
+        }
         if ABOUT_INITED.swap(true, Ordering::Relaxed) {
             return;
+        }
+        let bank = mv2r_core::settings::donate_bank();
+        let bank_str = |key: &str| -> String {
+            bank.get(key)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        if let Some(el) = dom::el("donate-bank-name") {
+            dom::set_text(&el, &bank_str("bank"));
+        }
+        if let Some(el) = dom::el("donate-bank-account") {
+            dom::set_text(&el, &bank_str("account"));
+        }
+        if let Some(el) = dom::el("donate-bank-holder") {
+            dom::set_text(&el, &bank_str("holder"));
         }
         for el in dom::doc_query_all("[data-about-link]") {
             let key = el.get_attribute("data-about-link").unwrap_or_default();
@@ -1347,9 +1458,14 @@ pub(crate) mod web {
             Some(v) if v.is_truthy() => dom::js_to_string(&v),
             _ => String::new(),
         };
-        if !is_valid_external_url(&url) {
+        open_external_url(&url);
+    }
+
+    fn open_external_url(url: &str) {
+        if !is_valid_external_url(url) {
             return;
         }
+        let url = url.to_string();
         let cmd = format!(
             "am start --user 0 -a android.intent.action.VIEW -d {} >/dev/null 2>&1 && echo ok",
             sh_quote(&url)
@@ -1375,6 +1491,90 @@ pub(crate) mod web {
                     );
                 }
             }
+        });
+    }
+
+    // ---- donations --------------------------------------------------------------------
+
+    pub fn copy_donate_account() {
+        let account = mv2r_core::settings::donate_bank()
+            .get("account")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let nav = dom::global_prop("navigator");
+        let clip = dom::get_prop(&nav, "clipboard");
+        let result = if clip.is_object() {
+            dom::call_method_result(&clip, "writeText", &[JsValue::from_str(&account)])
+        } else {
+            Err(JsValue::from_str("clipboard unavailable"))
+        };
+        match result {
+            Ok(promise) if dom::has_method(&promise, "then") => {
+                let _ = dom::promise_then(
+                    &promise,
+                    |_| {
+                        dom::show_toast(&tr("about_donate_copied"), Some("success"));
+                    },
+                    |_| {
+                        dom::show_toast(&tr("about_donate_copy_failed"), Some("error"));
+                    },
+                );
+            }
+            Ok(_) => dom::show_toast(&tr("about_donate_copied"), Some("success")),
+            Err(_) => dom::show_toast(&tr("about_donate_copy_failed"), Some("error")),
+        }
+    }
+
+    pub fn load_donors() {
+        if DONORS_LOADING.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        crate::js_async::spawn(async {
+            let url = mv2r_core::settings::donation_list_url();
+            let retry = dom::el("donor-retry");
+            if let Some(r) = &retry {
+                dom::set_bool_prop(r.as_ref(), "hidden", true);
+            }
+            donors_say("about_donors_loading");
+            let socks = crate::web_common::socks_if_running().await;
+            let opts = serde_json::json!({
+                "url": url,
+                "socks": socks,
+                "maxBytes": 1024 * 1024
+            });
+            let res = crate::state_flow::web::http_request_value(opts).await;
+            let ok = res
+                .get("ok")
+                .map(|v| mv2r_core::util::truthy(Some(v)))
+                .unwrap_or(false);
+            let body = res
+                .get("body")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let donors = if ok {
+                crate::main_logic::parse_donors(body)
+            } else {
+                None
+            };
+            match donors {
+                None => {
+                    donors_say("about_donors_failed");
+                    if let Some(r) = dom::el("donor-retry") {
+                        dom::set_bool_prop(r.as_ref(), "hidden", false);
+                    }
+                }
+                Some(list) => {
+                    render_donors(&list);
+                    donors_say(if list.is_empty() {
+                        "about_donors_empty"
+                    } else {
+                        ""
+                    });
+                    DONORS_LOADED.store(true, Ordering::Relaxed);
+                }
+            }
+            DONORS_LOADING.store(false, Ordering::Relaxed);
         });
     }
 
@@ -1497,6 +1697,7 @@ pub(crate) mod web {
             "_migrateNodeIds",
             "renderProfiles",
             "syncAutocheckList",
+            "sioAfterReload",
             "importPendingSublist",
             "checkDeepLink",
             "checkProviderSync",

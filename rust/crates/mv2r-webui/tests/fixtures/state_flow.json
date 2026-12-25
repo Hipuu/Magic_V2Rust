@@ -1706,137 +1706,13 @@
     "localDns": false,
     "fakeDnsLocal": false,
     "proMode": false,
-    "dnsPreset": "chinese",
+    "dnsPreset": "auto",
     "foreignDns": "https://one.one.one.one/dns-query, https://dns.google/dns-query",
     "directDns": "quic+local://223.5.5.5",
     "directDnsDomains": "geosite:cn, geosite:private",
     "customHosts": "",
     "policyGroups": [],
-    "routingRules": [
-     {
-      "remarks": "block exclude apps",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "",
-      "sourceIP": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10",
-      "sourcePort": "",
-      "process": "__unknown_apps__",
-      "protocol": "",
-      "outboundTag": "block",
-      "enabled": false
-     },
-     {
-      "remarks": "代理Google",
-      "locked": false,
-      "domain": "geosite:google",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "proxy",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic domain",
-      "locked": false,
-      "domain": "domain:gateway-magic.huskydg.dpdns.org",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic IP",
-      "locked": false,
-      "domain": "",
-      "ip": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:private",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网域名",
-      "locked": false,
-      "domain": "geosite:private",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过中国公共DNSIP",
-      "locked": false,
-      "domain": "",
-      "ip": "223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国公共DNS域名",
-      "locked": false,
-      "domain": "domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:cn",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国域名",
-      "locked": false,
-      "domain": "geosite:cn",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "阻断udp443",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "443",
-      "protocol": "",
-      "network": "udp",
-      "outboundTag": "block",
-      "enabled": true
-     }
-    ]
+    "routingRules": null
    },
    "isLangOnly": false,
    "form": {
@@ -1971,11 +1847,11 @@
    },
    "expected": {
     "ret": true,
-    "advJson": "{\"loglevel\":\"\",\"sniffing\":false,\"routeOnly\":false,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv4\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":false,\"mux_connections\":8,\"fragment\":false,\"fragment_packets\":\"\",\"fragment_length\":\"50-100\",\"fragment_interval\":\"10-20\",\"fragment_maxsplit\":\"\",\"auto_spoof_sni\":false,\"tcpFastOpen\":false,\"mtu\":1350,\"exposeSocks\":false,\"exposeSocksPort\":10808,\"exposeSocksAuth\":false,\"exposeSocksUser\":\"\",\"exposeSocksPass\":\"\",\"dnsViaProxy\":false,\"hijackDns\":false,\"dnsDisableCache\":false,\"dnsServeStale\":false,\"dnsServeExpiredTTL\":0,\"dnsDisableFallback\":false,\"dnsDisableFallbackIfMatch\":false,\"dnsParallelQuery\":false,\"dnsUseSystemHosts\":false,\"dnsSystemResolveOutbound\":false,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":false,\"fakeDnsLocal\":false,\"proMode\":false,\"dnsPreset\":\"\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":[{\"remarks\":\"block exclude apps\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"\",\"sourceIP\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10\",\"sourcePort\":\"\",\"process\":\"__unknown_apps__\",\"protocol\":\"\",\"outboundTag\":\"block\",\"enabled\":false},{\"remarks\":\"代理Google\",\"locked\":false,\"domain\":\"geosite:google\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"proxy\",\"enabled\":true},{\"remarks\":\"Gateway Magic domain\",\"locked\":false,\"domain\":\"domain:gateway-magic.huskydg.dpdns.org\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"Gateway Magic IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:private\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网域名\",\"locked\":false,\"domain\":\"geosite:private\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过中国公共DNSIP\",\"locked\":false,\"domain\":\"\",\"ip\":\"223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国公共DNS域名\",\"locked\":false,\"domain\":\"domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:cn\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国域名\",\"locked\":false,\"domain\":\"geosite:cn\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"阻断udp443\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"443\",\"protocol\":\"\",\"network\":\"udp\",\"outboundTag\":\"block\",\"enabled\":true}]}",
+    "advJson": "{\"loglevel\":\"\",\"sniffing\":false,\"routeOnly\":false,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv4\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":false,\"mux_connections\":8,\"fragment\":false,\"fragment_packets\":\"\",\"fragment_length\":\"50-100\",\"fragment_interval\":\"10-20\",\"fragment_maxsplit\":\"\",\"auto_spoof_sni\":false,\"tcpFastOpen\":false,\"mtu\":1350,\"exposeSocks\":false,\"exposeSocksPort\":10808,\"exposeSocksAuth\":false,\"exposeSocksUser\":\"\",\"exposeSocksPass\":\"\",\"dnsViaProxy\":false,\"hijackDns\":false,\"dnsDisableCache\":false,\"dnsServeStale\":false,\"dnsServeExpiredTTL\":0,\"dnsDisableFallback\":false,\"dnsDisableFallbackIfMatch\":false,\"dnsParallelQuery\":false,\"dnsUseSystemHosts\":false,\"dnsSystemResolveOutbound\":false,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":false,\"fakeDnsLocal\":false,\"proMode\":false,\"dnsPreset\":\"\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":null}",
     "writes": [
      {
       "path": "/data/adb/magic_v2ray/settings.base64",
-      "text": "eyJsb2dsZXZlbCI6IiIsInNuaWZmaW5nIjpmYWxzZSwicm91dGVPbmx5IjpmYWxzZSwiZG9tYWluU3RyYXRlZ3kiOiJBc0lzIiwiZW5hYmxlSVB2NiI6ZmFsc2UsImVuYWJsZUlQdjZVTEEiOmZhbHNlLCJxdWVyeVN0cmF0ZWd5IjoiVXNlSVB2NCIsIm5ldHdvcmtNb2RlIjowLCJhbGxvd1RldGhlciI6dHJ1ZSwicm9vdEVuZ2luZSI6InR1biIsImJwZlRva2VuIjoiIiwic2hpenVrdVNoYXJlV2lmaSI6dHJ1ZSwic2hpenVrdVNoYXJlVXNiIjpmYWxzZSwic2hpenVrdVNoYXJlQXV0byI6ZmFsc2UsImJ5cGFzc1ZwblNlcnZpY2UiOnRydWUsInVwc3RyZWFtSWZhY2UiOiJhdXRvIiwibGFuUHJveHlDaWRycyI6IiIsImV4Y2x1ZGVBcHBzIjpmYWxzZSwiZXhjbHVkZUF1dG9BcHBseSI6ZmFsc2UsIm11eCI6ZmFsc2UsIm11eF9jb25uZWN0aW9ucyI6OCwiZnJhZ21lbnQiOmZhbHNlLCJmcmFnbWVudF9wYWNrZXRzIjoiIiwiZnJhZ21lbnRfbGVuZ3RoIjoiNTAtMTAwIiwiZnJhZ21lbnRfaW50ZXJ2YWwiOiIxMC0yMCIsImZyYWdtZW50X21heHNwbGl0IjoiIiwiYXV0b19zcG9vZl9zbmkiOmZhbHNlLCJ0Y3BGYXN0T3BlbiI6ZmFsc2UsIm10dSI6MTM1MCwiZXhwb3NlU29ja3MiOmZhbHNlLCJleHBvc2VTb2Nrc1BvcnQiOjEwODA4LCJleHBvc2VTb2Nrc0F1dGgiOmZhbHNlLCJleHBvc2VTb2Nrc1VzZXIiOiIiLCJleHBvc2VTb2Nrc1Bhc3MiOiIiLCJkbnNWaWFQcm94eSI6ZmFsc2UsImhpamFja0RucyI6ZmFsc2UsImRuc0Rpc2FibGVDYWNoZSI6ZmFsc2UsImRuc1NlcnZlU3RhbGUiOmZhbHNlLCJkbnNTZXJ2ZUV4cGlyZWRUVEwiOjAsImRuc0Rpc2FibGVGYWxsYmFjayI6ZmFsc2UsImRuc0Rpc2FibGVGYWxsYmFja0lmTWF0Y2giOmZhbHNlLCJkbnNQYXJhbGxlbFF1ZXJ5IjpmYWxzZSwiZG5zVXNlU3lzdGVtSG9zdHMiOmZhbHNlLCJkbnNTeXN0ZW1SZXNvbHZlT3V0Ym91bmQiOmZhbHNlLCJkbnNPdXRib3VuZERvbWFpbiI6ImxvY2FsZG5zLCBodHRwczovL29uZS5vbmUub25lLm9uZS9kbnMtcXVlcnksIGh0dHBzOi8vZG5zLmdvb2dsZS9kbnMtcXVlcnkiLCJsb2NhbERucyI6ZmFsc2UsImZha2VEbnNMb2NhbCI6ZmFsc2UsInByb01vZGUiOmZhbHNlLCJkbnNQcmVzZXQiOiIiLCJmb3JlaWduRG5zIjoiaHR0cHM6Ly9vbmUub25lLm9uZS5vbmUvZG5zLXF1ZXJ5LCBodHRwczovL2Rucy5nb29nbGUvZG5zLXF1ZXJ5IiwiZGlyZWN0RG5zIjoicXVpYytsb2NhbDovLzIyMy41LjUuNSIsImRpcmVjdERuc0RvbWFpbnMiOiJnZW9zaXRlOmNuLCBnZW9zaXRlOnByaXZhdGUiLCJjdXN0b21Ib3N0cyI6IiIsInBvbGljeUdyb3VwcyI6W10sInJvdXRpbmdSdWxlcyI6W3sicmVtYXJrcyI6ImJsb2NrIGV4Y2x1ZGUgYXBwcyIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6IiIsImlwIjoiIiwicG9ydCI6IiIsInNvdXJjZUlQIjoiMTk4LjE4LjAuMSxmZGZlOmRjYmE6OTg3Njo6MSwyMDAxOmRiODo3ODcyOjYxNzk6OjEsZmU4MDo6LzEwIiwic291cmNlUG9ydCI6IiIsInByb2Nlc3MiOiJfX3Vua25vd25fYXBwc19fIiwicHJvdG9jb2wiOiIiLCJvdXRib3VuZFRhZyI6ImJsb2NrIiwiZW5hYmxlZCI6ZmFsc2V9LHsicmVtYXJrcyI6IuS7o+eQhkdvb2dsZSIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6Imdlb3NpdGU6Z29vZ2xlIiwiaXAiOiIiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJwcm94eSIsImVuYWJsZWQiOnRydWV9LHsicmVtYXJrcyI6IkdhdGV3YXkgTWFnaWMgZG9tYWluIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiZG9tYWluOmdhdGV3YXktbWFnaWMuaHVza3lkZy5kcGRucy5vcmciLCJpcCI6IiIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOnRydWV9LHsicmVtYXJrcyI6IkdhdGV3YXkgTWFnaWMgSVAiLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiIiLCJpcCI6IjE5OC4xOC4wLjEsZmRmZTpkY2JhOjk4NzY6OjEsMjAwMTpkYjg6Nzg3Mjo2MTc5OjoxIiwicG9ydCI6IiIsInByb3RvY29sIjoiIiwibmV0d29yayI6IiIsIm91dGJvdW5kVGFnIjoiZGlyZWN0IiwiZW5hYmxlZCI6dHJ1ZX0seyJyZW1hcmtzIjoi57uV6L+H5bGA5Z+f572RSVAiLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiIiLCJpcCI6Imdlb2lwOnByaXZhdGUiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJkaXJlY3QiLCJlbmFibGVkIjp0cnVlfSx7InJlbWFya3MiOiLnu5Xov4flsYDln5/nvZHln5/lkI0iLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiJnZW9zaXRlOnByaXZhdGUiLCJpcCI6IiIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOnRydWV9LHsicmVtYXJrcyI6Iue7lei/h+S4reWbveWFrOWFsUROU0lQIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiIiwiaXAiOiIyMjMuNS41LjUsMjIzLjYuNi42LDI0MDA6MzIwMDo6MSwyNDAwOjMyMDA6YmFiYTo6MSwxMTkuMjkuMjkuMjksMS4xMi4xMi4xMiwxMjAuNTMuNTMuNTMsMjQwMjo0ZTAwOjosMjQwMjo0ZTAwOjE6OiwxODAuNzYuNzYuNzYsMjQwMDpkYTAwOjo2NjY2LDExNC4xMTQuMTE0LjExNCwxMTQuMTE0LjExNS4xMTUsMTE0LjExNC4xMTQuMTE5LDExNC4xMTQuMTE1LjExOSwxMTQuMTE0LjExNC4xMTAsMTE0LjExNC4xMTUuMTEwLDE4MC4xODQuMS4xLDE4MC4xODQuMi4yLDEwMS4yMjYuNC42LDIxOC4zMC4xMTguNiwxMjMuMTI1LjgxLjYsMTQwLjIwNy4xOTguNiwxLjIuNC44LDIxMC4yLjQuOCw1Mi44MC42Ni42NiwxMTcuNTAuMjIuMjIsMjQwMDo3ZmMwOjg0OWU6MjAwOjo0LDI0MDQ6YzJjMDo4NWQ4OjkwMTo6NCwxMTcuNTAuMTAuMTAsNTIuODAuNTIuNTIsMjQwMDo3ZmMwOjg0OWU6MjAwOjo4LDI0MDQ6YzJjMDo4NWQ4OjkwMTo6OCwxMTcuNTAuNjAuMzAsNTIuODAuNjAuMzAiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJkaXJlY3QiLCJlbmFibGVkIjpmYWxzZX0seyJyZW1hcmtzIjoi57uV6L+H5Lit5Zu95YWs5YWxRE5T5Z+f5ZCNIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiZG9tYWluOmFsaWRucy5jb20sZG9tYWluOmRvaC5wdWIsZG9tYWluOmRvdC5wdWIsZG9tYWluOjM2MC5jbixkb21haW46b25lZG5zLm5ldCIsImlwIjoiIiwicG9ydCI6IiIsInByb3RvY29sIjoiIiwibmV0d29yayI6IiIsIm91dGJvdW5kVGFnIjoiZGlyZWN0IiwiZW5hYmxlZCI6ZmFsc2V9LHsicmVtYXJrcyI6Iue7lei/h+S4reWbvUlQIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiIiwiaXAiOiJnZW9pcDpjbiIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOmZhbHNlfSx7InJlbWFya3MiOiLnu5Xov4fkuK3lm73ln5/lkI0iLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiJnZW9zaXRlOmNuIiwiaXAiOiIiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJkaXJlY3QiLCJlbmFibGVkIjpmYWxzZX0seyJyZW1hcmtzIjoi6Zi75patdWRwNDQzIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiIiwiaXAiOiIiLCJwb3J0IjoiNDQzIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoidWRwIiwib3V0Ym91bmRUYWciOiJibG9jayIsImVuYWJsZWQiOnRydWV9XX0="
+      "text": "eyJsb2dsZXZlbCI6IiIsInNuaWZmaW5nIjpmYWxzZSwicm91dGVPbmx5IjpmYWxzZSwiZG9tYWluU3RyYXRlZ3kiOiJBc0lzIiwiZW5hYmxlSVB2NiI6ZmFsc2UsImVuYWJsZUlQdjZVTEEiOmZhbHNlLCJxdWVyeVN0cmF0ZWd5IjoiVXNlSVB2NCIsIm5ldHdvcmtNb2RlIjowLCJhbGxvd1RldGhlciI6dHJ1ZSwicm9vdEVuZ2luZSI6InR1biIsImJwZlRva2VuIjoiIiwic2hpenVrdVNoYXJlV2lmaSI6dHJ1ZSwic2hpenVrdVNoYXJlVXNiIjpmYWxzZSwic2hpenVrdVNoYXJlQXV0byI6ZmFsc2UsImJ5cGFzc1ZwblNlcnZpY2UiOnRydWUsInVwc3RyZWFtSWZhY2UiOiJhdXRvIiwibGFuUHJveHlDaWRycyI6IiIsImV4Y2x1ZGVBcHBzIjpmYWxzZSwiZXhjbHVkZUF1dG9BcHBseSI6ZmFsc2UsIm11eCI6ZmFsc2UsIm11eF9jb25uZWN0aW9ucyI6OCwiZnJhZ21lbnQiOmZhbHNlLCJmcmFnbWVudF9wYWNrZXRzIjoiIiwiZnJhZ21lbnRfbGVuZ3RoIjoiNTAtMTAwIiwiZnJhZ21lbnRfaW50ZXJ2YWwiOiIxMC0yMCIsImZyYWdtZW50X21heHNwbGl0IjoiIiwiYXV0b19zcG9vZl9zbmkiOmZhbHNlLCJ0Y3BGYXN0T3BlbiI6ZmFsc2UsIm10dSI6MTM1MCwiZXhwb3NlU29ja3MiOmZhbHNlLCJleHBvc2VTb2Nrc1BvcnQiOjEwODA4LCJleHBvc2VTb2Nrc0F1dGgiOmZhbHNlLCJleHBvc2VTb2Nrc1VzZXIiOiIiLCJleHBvc2VTb2Nrc1Bhc3MiOiIiLCJkbnNWaWFQcm94eSI6ZmFsc2UsImhpamFja0RucyI6ZmFsc2UsImRuc0Rpc2FibGVDYWNoZSI6ZmFsc2UsImRuc1NlcnZlU3RhbGUiOmZhbHNlLCJkbnNTZXJ2ZUV4cGlyZWRUVEwiOjAsImRuc0Rpc2FibGVGYWxsYmFjayI6ZmFsc2UsImRuc0Rpc2FibGVGYWxsYmFja0lmTWF0Y2giOmZhbHNlLCJkbnNQYXJhbGxlbFF1ZXJ5IjpmYWxzZSwiZG5zVXNlU3lzdGVtSG9zdHMiOmZhbHNlLCJkbnNTeXN0ZW1SZXNvbHZlT3V0Ym91bmQiOmZhbHNlLCJkbnNPdXRib3VuZERvbWFpbiI6ImxvY2FsZG5zLCBodHRwczovL29uZS5vbmUub25lLm9uZS9kbnMtcXVlcnksIGh0dHBzOi8vZG5zLmdvb2dsZS9kbnMtcXVlcnkiLCJsb2NhbERucyI6ZmFsc2UsImZha2VEbnNMb2NhbCI6ZmFsc2UsInByb01vZGUiOmZhbHNlLCJkbnNQcmVzZXQiOiIiLCJmb3JlaWduRG5zIjoiaHR0cHM6Ly9vbmUub25lLm9uZS5vbmUvZG5zLXF1ZXJ5LCBodHRwczovL2Rucy5nb29nbGUvZG5zLXF1ZXJ5IiwiZGlyZWN0RG5zIjoicXVpYytsb2NhbDovLzIyMy41LjUuNSIsImRpcmVjdERuc0RvbWFpbnMiOiJnZW9zaXRlOmNuLCBnZW9zaXRlOnByaXZhdGUiLCJjdXN0b21Ib3N0cyI6IiIsInBvbGljeUdyb3VwcyI6W10sInJvdXRpbmdSdWxlcyI6bnVsbH0="
      }
     ],
     "toasts": [
@@ -2041,137 +1917,13 @@
     "localDns": false,
     "fakeDnsLocal": false,
     "proMode": false,
-    "dnsPreset": "chinese",
+    "dnsPreset": "auto",
     "foreignDns": "https://one.one.one.one/dns-query, https://dns.google/dns-query",
     "directDns": "quic+local://223.5.5.5",
     "directDnsDomains": "geosite:cn, geosite:private",
     "customHosts": "",
     "policyGroups": [],
-    "routingRules": [
-     {
-      "remarks": "block exclude apps",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "",
-      "sourceIP": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10",
-      "sourcePort": "",
-      "process": "__unknown_apps__",
-      "protocol": "",
-      "outboundTag": "block",
-      "enabled": false
-     },
-     {
-      "remarks": "代理Google",
-      "locked": false,
-      "domain": "geosite:google",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "proxy",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic domain",
-      "locked": false,
-      "domain": "domain:gateway-magic.huskydg.dpdns.org",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic IP",
-      "locked": false,
-      "domain": "",
-      "ip": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:private",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网域名",
-      "locked": false,
-      "domain": "geosite:private",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过中国公共DNSIP",
-      "locked": false,
-      "domain": "",
-      "ip": "223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国公共DNS域名",
-      "locked": false,
-      "domain": "domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:cn",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国域名",
-      "locked": false,
-      "domain": "geosite:cn",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "阻断udp443",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "443",
-      "protocol": "",
-      "network": "udp",
-      "outboundTag": "block",
-      "enabled": true
-     }
-    ],
+    "routingRules": null,
     "preferIpv6": true,
     "vpnDns": "1.1.1.1"
    },
@@ -2308,11 +2060,11 @@
    },
    "expected": {
     "ret": true,
-    "advJson": "{\"loglevel\":\"debug\",\"sniffing\":true,\"routeOnly\":true,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv6\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":true,\"mux_connections\":12,\"fragment\":true,\"fragment_packets\":\"1-3\",\"fragment_length\":\"100-200\",\"fragment_interval\":\"20-30\",\"fragment_maxsplit\":\"4\",\"auto_spoof_sni\":true,\"tcpFastOpen\":true,\"mtu\":1400,\"exposeSocks\":true,\"exposeSocksPort\":10809,\"exposeSocksAuth\":true,\"exposeSocksUser\":\"user\",\"exposeSocksPass\":\"pw\",\"dnsViaProxy\":false,\"hijackDns\":true,\"dnsDisableCache\":true,\"dnsServeStale\":true,\"dnsServeExpiredTTL\":300,\"dnsDisableFallback\":true,\"dnsDisableFallbackIfMatch\":true,\"dnsParallelQuery\":true,\"dnsUseSystemHosts\":true,\"dnsSystemResolveOutbound\":false,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":true,\"fakeDnsLocal\":true,\"proMode\":false,\"dnsPreset\":\"russian\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":[{\"remarks\":\"block exclude apps\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"\",\"sourceIP\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10\",\"sourcePort\":\"\",\"process\":\"__unknown_apps__\",\"protocol\":\"\",\"outboundTag\":\"block\",\"enabled\":false},{\"remarks\":\"代理Google\",\"locked\":false,\"domain\":\"geosite:google\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"proxy\",\"enabled\":true},{\"remarks\":\"Gateway Magic domain\",\"locked\":false,\"domain\":\"domain:gateway-magic.huskydg.dpdns.org\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"Gateway Magic IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:private\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网域名\",\"locked\":false,\"domain\":\"geosite:private\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过中国公共DNSIP\",\"locked\":false,\"domain\":\"\",\"ip\":\"223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国公共DNS域名\",\"locked\":false,\"domain\":\"domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:cn\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国域名\",\"locked\":false,\"domain\":\"geosite:cn\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"阻断udp443\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"443\",\"protocol\":\"\",\"network\":\"udp\",\"outboundTag\":\"block\",\"enabled\":true}]}",
+    "advJson": "{\"loglevel\":\"debug\",\"sniffing\":true,\"routeOnly\":true,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv6\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":true,\"mux_connections\":12,\"fragment\":true,\"fragment_packets\":\"1-3\",\"fragment_length\":\"100-200\",\"fragment_interval\":\"20-30\",\"fragment_maxsplit\":\"4\",\"auto_spoof_sni\":true,\"tcpFastOpen\":true,\"mtu\":1400,\"exposeSocks\":true,\"exposeSocksPort\":10809,\"exposeSocksAuth\":true,\"exposeSocksUser\":\"user\",\"exposeSocksPass\":\"pw\",\"dnsViaProxy\":false,\"hijackDns\":true,\"dnsDisableCache\":true,\"dnsServeStale\":true,\"dnsServeExpiredTTL\":300,\"dnsDisableFallback\":true,\"dnsDisableFallbackIfMatch\":true,\"dnsParallelQuery\":true,\"dnsUseSystemHosts\":true,\"dnsSystemResolveOutbound\":false,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":true,\"fakeDnsLocal\":true,\"proMode\":false,\"dnsPreset\":\"russian\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":null}",
     "writes": [
      {
       "path": "/data/adb/magic_v2ray/settings.base64",
-      "text": "eyJsb2dsZXZlbCI6ImRlYnVnIiwic25pZmZpbmciOnRydWUsInJvdXRlT25seSI6dHJ1ZSwiZG9tYWluU3RyYXRlZ3kiOiJBc0lzIiwiZW5hYmxlSVB2NiI6ZmFsc2UsImVuYWJsZUlQdjZVTEEiOmZhbHNlLCJxdWVyeVN0cmF0ZWd5IjoiVXNlSVB2NiIsIm5ldHdvcmtNb2RlIjowLCJhbGxvd1RldGhlciI6dHJ1ZSwicm9vdEVuZ2luZSI6InR1biIsImJwZlRva2VuIjoiIiwic2hpenVrdVNoYXJlV2lmaSI6dHJ1ZSwic2hpenVrdVNoYXJlVXNiIjpmYWxzZSwic2hpenVrdVNoYXJlQXV0byI6ZmFsc2UsImJ5cGFzc1ZwblNlcnZpY2UiOnRydWUsInVwc3RyZWFtSWZhY2UiOiJhdXRvIiwibGFuUHJveHlDaWRycyI6IiIsImV4Y2x1ZGVBcHBzIjpmYWxzZSwiZXhjbHVkZUF1dG9BcHBseSI6ZmFsc2UsIm11eCI6dHJ1ZSwibXV4X2Nvbm5lY3Rpb25zIjoxMiwiZnJhZ21lbnQiOnRydWUsImZyYWdtZW50X3BhY2tldHMiOiIxLTMiLCJmcmFnbWVudF9sZW5ndGgiOiIxMDAtMjAwIiwiZnJhZ21lbnRfaW50ZXJ2YWwiOiIyMC0zMCIsImZyYWdtZW50X21heHNwbGl0IjoiNCIsImF1dG9fc3Bvb2Zfc25pIjp0cnVlLCJ0Y3BGYXN0T3BlbiI6dHJ1ZSwibXR1IjoxNDAwLCJleHBvc2VTb2NrcyI6dHJ1ZSwiZXhwb3NlU29ja3NQb3J0IjoxMDgwOSwiZXhwb3NlU29ja3NBdXRoIjp0cnVlLCJleHBvc2VTb2Nrc1VzZXIiOiJ1c2VyIiwiZXhwb3NlU29ja3NQYXNzIjoicHciLCJkbnNWaWFQcm94eSI6ZmFsc2UsImhpamFja0RucyI6dHJ1ZSwiZG5zRGlzYWJsZUNhY2hlIjp0cnVlLCJkbnNTZXJ2ZVN0YWxlIjp0cnVlLCJkbnNTZXJ2ZUV4cGlyZWRUVEwiOjMwMCwiZG5zRGlzYWJsZUZhbGxiYWNrIjp0cnVlLCJkbnNEaXNhYmxlRmFsbGJhY2tJZk1hdGNoIjp0cnVlLCJkbnNQYXJhbGxlbFF1ZXJ5Ijp0cnVlLCJkbnNVc2VTeXN0ZW1Ib3N0cyI6dHJ1ZSwiZG5zU3lzdGVtUmVzb2x2ZU91dGJvdW5kIjpmYWxzZSwiZG5zT3V0Ym91bmREb21haW4iOiJsb2NhbGRucywgaHR0cHM6Ly9vbmUub25lLm9uZS5vbmUvZG5zLXF1ZXJ5LCBodHRwczovL2Rucy5nb29nbGUvZG5zLXF1ZXJ5IiwibG9jYWxEbnMiOnRydWUsImZha2VEbnNMb2NhbCI6dHJ1ZSwicHJvTW9kZSI6ZmFsc2UsImRuc1ByZXNldCI6InJ1c3NpYW4iLCJmb3JlaWduRG5zIjoiaHR0cHM6Ly9vbmUub25lLm9uZS5vbmUvZG5zLXF1ZXJ5LCBodHRwczovL2Rucy5nb29nbGUvZG5zLXF1ZXJ5IiwiZGlyZWN0RG5zIjoicXVpYytsb2NhbDovLzIyMy41LjUuNSIsImRpcmVjdERuc0RvbWFpbnMiOiJnZW9zaXRlOmNuLCBnZW9zaXRlOnByaXZhdGUiLCJjdXN0b21Ib3N0cyI6IiIsInBvbGljeUdyb3VwcyI6W10sInJvdXRpbmdSdWxlcyI6W3sicmVtYXJrcyI6ImJsb2NrIGV4Y2x1ZGUgYXBwcyIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6IiIsImlwIjoiIiwicG9ydCI6IiIsInNvdXJjZUlQIjoiMTk4LjE4LjAuMSxmZGZlOmRjYmE6OTg3Njo6MSwyMDAxOmRiODo3ODcyOjYxNzk6OjEsZmU4MDo6LzEwIiwic291cmNlUG9ydCI6IiIsInByb2Nlc3MiOiJfX3Vua25vd25fYXBwc19fIiwicHJvdG9jb2wiOiIiLCJvdXRib3VuZFRhZyI6ImJsb2NrIiwiZW5hYmxlZCI6ZmFsc2V9LHsicmVtYXJrcyI6IuS7o+eQhkdvb2dsZSIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6Imdlb3NpdGU6Z29vZ2xlIiwiaXAiOiIiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJwcm94eSIsImVuYWJsZWQiOnRydWV9LHsicmVtYXJrcyI6IkdhdGV3YXkgTWFnaWMgZG9tYWluIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiZG9tYWluOmdhdGV3YXktbWFnaWMuaHVza3lkZy5kcGRucy5vcmciLCJpcCI6IiIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOnRydWV9LHsicmVtYXJrcyI6IkdhdGV3YXkgTWFnaWMgSVAiLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiIiLCJpcCI6IjE5OC4xOC4wLjEsZmRmZTpkY2JhOjk4NzY6OjEsMjAwMTpkYjg6Nzg3Mjo2MTc5OjoxIiwicG9ydCI6IiIsInByb3RvY29sIjoiIiwibmV0d29yayI6IiIsIm91dGJvdW5kVGFnIjoiZGlyZWN0IiwiZW5hYmxlZCI6dHJ1ZX0seyJyZW1hcmtzIjoi57uV6L+H5bGA5Z+f572RSVAiLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiIiLCJpcCI6Imdlb2lwOnByaXZhdGUiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJkaXJlY3QiLCJlbmFibGVkIjp0cnVlfSx7InJlbWFya3MiOiLnu5Xov4flsYDln5/nvZHln5/lkI0iLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiJnZW9zaXRlOnByaXZhdGUiLCJpcCI6IiIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOnRydWV9LHsicmVtYXJrcyI6Iue7lei/h+S4reWbveWFrOWFsUROU0lQIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiIiwiaXAiOiIyMjMuNS41LjUsMjIzLjYuNi42LDI0MDA6MzIwMDo6MSwyNDAwOjMyMDA6YmFiYTo6MSwxMTkuMjkuMjkuMjksMS4xMi4xMi4xMiwxMjAuNTMuNTMuNTMsMjQwMjo0ZTAwOjosMjQwMjo0ZTAwOjE6OiwxODAuNzYuNzYuNzYsMjQwMDpkYTAwOjo2NjY2LDExNC4xMTQuMTE0LjExNCwxMTQuMTE0LjExNS4xMTUsMTE0LjExNC4xMTQuMTE5LDExNC4xMTQuMTE1LjExOSwxMTQuMTE0LjExNC4xMTAsMTE0LjExNC4xMTUuMTEwLDE4MC4xODQuMS4xLDE4MC4xODQuMi4yLDEwMS4yMjYuNC42LDIxOC4zMC4xMTguNiwxMjMuMTI1LjgxLjYsMTQwLjIwNy4xOTguNiwxLjIuNC44LDIxMC4yLjQuOCw1Mi44MC42Ni42NiwxMTcuNTAuMjIuMjIsMjQwMDo3ZmMwOjg0OWU6MjAwOjo0LDI0MDQ6YzJjMDo4NWQ4OjkwMTo6NCwxMTcuNTAuMTAuMTAsNTIuODAuNTIuNTIsMjQwMDo3ZmMwOjg0OWU6MjAwOjo4LDI0MDQ6YzJjMDo4NWQ4OjkwMTo6OCwxMTcuNTAuNjAuMzAsNTIuODAuNjAuMzAiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJkaXJlY3QiLCJlbmFibGVkIjpmYWxzZX0seyJyZW1hcmtzIjoi57uV6L+H5Lit5Zu95YWs5YWxRE5T5Z+f5ZCNIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiZG9tYWluOmFsaWRucy5jb20sZG9tYWluOmRvaC5wdWIsZG9tYWluOmRvdC5wdWIsZG9tYWluOjM2MC5jbixkb21haW46b25lZG5zLm5ldCIsImlwIjoiIiwicG9ydCI6IiIsInByb3RvY29sIjoiIiwibmV0d29yayI6IiIsIm91dGJvdW5kVGFnIjoiZGlyZWN0IiwiZW5hYmxlZCI6ZmFsc2V9LHsicmVtYXJrcyI6Iue7lei/h+S4reWbvUlQIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiIiwiaXAiOiJnZW9pcDpjbiIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOmZhbHNlfSx7InJlbWFya3MiOiLnu5Xov4fkuK3lm73ln5/lkI0iLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiJnZW9zaXRlOmNuIiwiaXAiOiIiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJkaXJlY3QiLCJlbmFibGVkIjpmYWxzZX0seyJyZW1hcmtzIjoi6Zi75patdWRwNDQzIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiIiwiaXAiOiIiLCJwb3J0IjoiNDQzIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoidWRwIiwib3V0Ym91bmRUYWciOiJibG9jayIsImVuYWJsZWQiOnRydWV9XX0="
+      "text": "eyJsb2dsZXZlbCI6ImRlYnVnIiwic25pZmZpbmciOnRydWUsInJvdXRlT25seSI6dHJ1ZSwiZG9tYWluU3RyYXRlZ3kiOiJBc0lzIiwiZW5hYmxlSVB2NiI6ZmFsc2UsImVuYWJsZUlQdjZVTEEiOmZhbHNlLCJxdWVyeVN0cmF0ZWd5IjoiVXNlSVB2NiIsIm5ldHdvcmtNb2RlIjowLCJhbGxvd1RldGhlciI6dHJ1ZSwicm9vdEVuZ2luZSI6InR1biIsImJwZlRva2VuIjoiIiwic2hpenVrdVNoYXJlV2lmaSI6dHJ1ZSwic2hpenVrdVNoYXJlVXNiIjpmYWxzZSwic2hpenVrdVNoYXJlQXV0byI6ZmFsc2UsImJ5cGFzc1ZwblNlcnZpY2UiOnRydWUsInVwc3RyZWFtSWZhY2UiOiJhdXRvIiwibGFuUHJveHlDaWRycyI6IiIsImV4Y2x1ZGVBcHBzIjpmYWxzZSwiZXhjbHVkZUF1dG9BcHBseSI6ZmFsc2UsIm11eCI6dHJ1ZSwibXV4X2Nvbm5lY3Rpb25zIjoxMiwiZnJhZ21lbnQiOnRydWUsImZyYWdtZW50X3BhY2tldHMiOiIxLTMiLCJmcmFnbWVudF9sZW5ndGgiOiIxMDAtMjAwIiwiZnJhZ21lbnRfaW50ZXJ2YWwiOiIyMC0zMCIsImZyYWdtZW50X21heHNwbGl0IjoiNCIsImF1dG9fc3Bvb2Zfc25pIjp0cnVlLCJ0Y3BGYXN0T3BlbiI6dHJ1ZSwibXR1IjoxNDAwLCJleHBvc2VTb2NrcyI6dHJ1ZSwiZXhwb3NlU29ja3NQb3J0IjoxMDgwOSwiZXhwb3NlU29ja3NBdXRoIjp0cnVlLCJleHBvc2VTb2Nrc1VzZXIiOiJ1c2VyIiwiZXhwb3NlU29ja3NQYXNzIjoicHciLCJkbnNWaWFQcm94eSI6ZmFsc2UsImhpamFja0RucyI6dHJ1ZSwiZG5zRGlzYWJsZUNhY2hlIjp0cnVlLCJkbnNTZXJ2ZVN0YWxlIjp0cnVlLCJkbnNTZXJ2ZUV4cGlyZWRUVEwiOjMwMCwiZG5zRGlzYWJsZUZhbGxiYWNrIjp0cnVlLCJkbnNEaXNhYmxlRmFsbGJhY2tJZk1hdGNoIjp0cnVlLCJkbnNQYXJhbGxlbFF1ZXJ5Ijp0cnVlLCJkbnNVc2VTeXN0ZW1Ib3N0cyI6dHJ1ZSwiZG5zU3lzdGVtUmVzb2x2ZU91dGJvdW5kIjpmYWxzZSwiZG5zT3V0Ym91bmREb21haW4iOiJsb2NhbGRucywgaHR0cHM6Ly9vbmUub25lLm9uZS5vbmUvZG5zLXF1ZXJ5LCBodHRwczovL2Rucy5nb29nbGUvZG5zLXF1ZXJ5IiwibG9jYWxEbnMiOnRydWUsImZha2VEbnNMb2NhbCI6dHJ1ZSwicHJvTW9kZSI6ZmFsc2UsImRuc1ByZXNldCI6InJ1c3NpYW4iLCJmb3JlaWduRG5zIjoiaHR0cHM6Ly9vbmUub25lLm9uZS5vbmUvZG5zLXF1ZXJ5LCBodHRwczovL2Rucy5nb29nbGUvZG5zLXF1ZXJ5IiwiZGlyZWN0RG5zIjoicXVpYytsb2NhbDovLzIyMy41LjUuNSIsImRpcmVjdERuc0RvbWFpbnMiOiJnZW9zaXRlOmNuLCBnZW9zaXRlOnByaXZhdGUiLCJjdXN0b21Ib3N0cyI6IiIsInBvbGljeUdyb3VwcyI6W10sInJvdXRpbmdSdWxlcyI6bnVsbH0="
      }
     ],
     "toasts": [
@@ -2535,137 +2287,13 @@
     "localDns": false,
     "fakeDnsLocal": false,
     "proMode": false,
-    "dnsPreset": "chinese",
+    "dnsPreset": "auto",
     "foreignDns": "https://one.one.one.one/dns-query, https://dns.google/dns-query",
     "directDns": "quic+local://223.5.5.5",
     "directDnsDomains": "geosite:cn, geosite:private",
     "customHosts": "",
     "policyGroups": [],
-    "routingRules": [
-     {
-      "remarks": "block exclude apps",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "",
-      "sourceIP": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10",
-      "sourcePort": "",
-      "process": "__unknown_apps__",
-      "protocol": "",
-      "outboundTag": "block",
-      "enabled": false
-     },
-     {
-      "remarks": "代理Google",
-      "locked": false,
-      "domain": "geosite:google",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "proxy",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic domain",
-      "locked": false,
-      "domain": "domain:gateway-magic.huskydg.dpdns.org",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic IP",
-      "locked": false,
-      "domain": "",
-      "ip": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:private",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网域名",
-      "locked": false,
-      "domain": "geosite:private",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过中国公共DNSIP",
-      "locked": false,
-      "domain": "",
-      "ip": "223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国公共DNS域名",
-      "locked": false,
-      "domain": "domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:cn",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国域名",
-      "locked": false,
-      "domain": "geosite:cn",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "阻断udp443",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "443",
-      "protocol": "",
-      "network": "udp",
-      "outboundTag": "block",
-      "enabled": true
-     }
-    ]
+    "routingRules": null
    },
    "isLangOnly": false,
    "form": {
@@ -2800,7 +2428,7 @@
    },
    "expected": {
     "ret": false,
-    "advJson": "{\"loglevel\":\"info\",\"sniffing\":true,\"routeOnly\":false,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv4\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":false,\"mux_connections\":8,\"fragment\":false,\"fragment_packets\":\"tlshello\",\"fragment_length\":\"50-100\",\"fragment_interval\":\"10-20\",\"fragment_maxsplit\":\"\",\"auto_spoof_sni\":false,\"tcpFastOpen\":false,\"mtu\":1350,\"exposeSocks\":false,\"exposeSocksPort\":10808,\"exposeSocksAuth\":false,\"exposeSocksUser\":\"\",\"exposeSocksPass\":\"\",\"dnsViaProxy\":true,\"hijackDns\":true,\"dnsDisableCache\":false,\"dnsServeStale\":false,\"dnsServeExpiredTTL\":0,\"dnsDisableFallback\":false,\"dnsDisableFallbackIfMatch\":false,\"dnsParallelQuery\":false,\"dnsUseSystemHosts\":false,\"dnsSystemResolveOutbound\":true,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":false,\"fakeDnsLocal\":false,\"proMode\":false,\"dnsPreset\":\"chinese\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":[{\"remarks\":\"block exclude apps\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"\",\"sourceIP\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10\",\"sourcePort\":\"\",\"process\":\"__unknown_apps__\",\"protocol\":\"\",\"outboundTag\":\"block\",\"enabled\":false},{\"remarks\":\"代理Google\",\"locked\":false,\"domain\":\"geosite:google\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"proxy\",\"enabled\":true},{\"remarks\":\"Gateway Magic domain\",\"locked\":false,\"domain\":\"domain:gateway-magic.huskydg.dpdns.org\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"Gateway Magic IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:private\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网域名\",\"locked\":false,\"domain\":\"geosite:private\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过中国公共DNSIP\",\"locked\":false,\"domain\":\"\",\"ip\":\"223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国公共DNS域名\",\"locked\":false,\"domain\":\"domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:cn\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国域名\",\"locked\":false,\"domain\":\"geosite:cn\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"阻断udp443\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"443\",\"protocol\":\"\",\"network\":\"udp\",\"outboundTag\":\"block\",\"enabled\":true}]}",
+    "advJson": "{\"loglevel\":\"info\",\"sniffing\":true,\"routeOnly\":false,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv4\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":false,\"mux_connections\":8,\"fragment\":false,\"fragment_packets\":\"tlshello\",\"fragment_length\":\"50-100\",\"fragment_interval\":\"10-20\",\"fragment_maxsplit\":\"\",\"auto_spoof_sni\":false,\"tcpFastOpen\":false,\"mtu\":1350,\"exposeSocks\":false,\"exposeSocksPort\":10808,\"exposeSocksAuth\":false,\"exposeSocksUser\":\"\",\"exposeSocksPass\":\"\",\"dnsViaProxy\":true,\"hijackDns\":true,\"dnsDisableCache\":false,\"dnsServeStale\":false,\"dnsServeExpiredTTL\":0,\"dnsDisableFallback\":false,\"dnsDisableFallbackIfMatch\":false,\"dnsParallelQuery\":false,\"dnsUseSystemHosts\":false,\"dnsSystemResolveOutbound\":true,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":false,\"fakeDnsLocal\":false,\"proMode\":false,\"dnsPreset\":\"auto\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":null}",
     "writes": [],
     "toasts": [
      [
@@ -2863,137 +2491,13 @@
     "localDns": false,
     "fakeDnsLocal": false,
     "proMode": false,
-    "dnsPreset": "chinese",
+    "dnsPreset": "auto",
     "foreignDns": "https://one.one.one.one/dns-query, https://dns.google/dns-query",
     "directDns": "quic+local://223.5.5.5",
     "directDnsDomains": "geosite:cn, geosite:private",
     "customHosts": "",
     "policyGroups": [],
-    "routingRules": [
-     {
-      "remarks": "block exclude apps",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "",
-      "sourceIP": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10",
-      "sourcePort": "",
-      "process": "__unknown_apps__",
-      "protocol": "",
-      "outboundTag": "block",
-      "enabled": false
-     },
-     {
-      "remarks": "代理Google",
-      "locked": false,
-      "domain": "geosite:google",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "proxy",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic domain",
-      "locked": false,
-      "domain": "domain:gateway-magic.huskydg.dpdns.org",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic IP",
-      "locked": false,
-      "domain": "",
-      "ip": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:private",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网域名",
-      "locked": false,
-      "domain": "geosite:private",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过中国公共DNSIP",
-      "locked": false,
-      "domain": "",
-      "ip": "223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国公共DNS域名",
-      "locked": false,
-      "domain": "domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:cn",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国域名",
-      "locked": false,
-      "domain": "geosite:cn",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "阻断udp443",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "443",
-      "protocol": "",
-      "network": "udp",
-      "outboundTag": "block",
-      "enabled": true
-     }
-    ]
+    "routingRules": null
    },
    "isLangOnly": false,
    "form": {
@@ -3128,7 +2632,7 @@
    },
    "expected": {
     "ret": false,
-    "advJson": "{\"loglevel\":\"info\",\"sniffing\":true,\"routeOnly\":false,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv4\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":false,\"mux_connections\":8,\"fragment\":false,\"fragment_packets\":\"tlshello\",\"fragment_length\":\"50-100\",\"fragment_interval\":\"10-20\",\"fragment_maxsplit\":\"\",\"auto_spoof_sni\":false,\"tcpFastOpen\":false,\"mtu\":1350,\"exposeSocks\":false,\"exposeSocksPort\":10808,\"exposeSocksAuth\":false,\"exposeSocksUser\":\"\",\"exposeSocksPass\":\"\",\"dnsViaProxy\":true,\"hijackDns\":true,\"dnsDisableCache\":false,\"dnsServeStale\":false,\"dnsServeExpiredTTL\":0,\"dnsDisableFallback\":false,\"dnsDisableFallbackIfMatch\":false,\"dnsParallelQuery\":false,\"dnsUseSystemHosts\":false,\"dnsSystemResolveOutbound\":true,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":false,\"fakeDnsLocal\":false,\"proMode\":false,\"dnsPreset\":\"chinese\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":[{\"remarks\":\"block exclude apps\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"\",\"sourceIP\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10\",\"sourcePort\":\"\",\"process\":\"__unknown_apps__\",\"protocol\":\"\",\"outboundTag\":\"block\",\"enabled\":false},{\"remarks\":\"代理Google\",\"locked\":false,\"domain\":\"geosite:google\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"proxy\",\"enabled\":true},{\"remarks\":\"Gateway Magic domain\",\"locked\":false,\"domain\":\"domain:gateway-magic.huskydg.dpdns.org\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"Gateway Magic IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:private\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网域名\",\"locked\":false,\"domain\":\"geosite:private\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过中国公共DNSIP\",\"locked\":false,\"domain\":\"\",\"ip\":\"223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国公共DNS域名\",\"locked\":false,\"domain\":\"domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:cn\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国域名\",\"locked\":false,\"domain\":\"geosite:cn\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"阻断udp443\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"443\",\"protocol\":\"\",\"network\":\"udp\",\"outboundTag\":\"block\",\"enabled\":true}]}",
+    "advJson": "{\"loglevel\":\"info\",\"sniffing\":true,\"routeOnly\":false,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv4\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":false,\"mux_connections\":8,\"fragment\":false,\"fragment_packets\":\"tlshello\",\"fragment_length\":\"50-100\",\"fragment_interval\":\"10-20\",\"fragment_maxsplit\":\"\",\"auto_spoof_sni\":false,\"tcpFastOpen\":false,\"mtu\":1350,\"exposeSocks\":false,\"exposeSocksPort\":10808,\"exposeSocksAuth\":false,\"exposeSocksUser\":\"\",\"exposeSocksPass\":\"\",\"dnsViaProxy\":true,\"hijackDns\":true,\"dnsDisableCache\":false,\"dnsServeStale\":false,\"dnsServeExpiredTTL\":0,\"dnsDisableFallback\":false,\"dnsDisableFallbackIfMatch\":false,\"dnsParallelQuery\":false,\"dnsUseSystemHosts\":false,\"dnsSystemResolveOutbound\":true,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":false,\"fakeDnsLocal\":false,\"proMode\":false,\"dnsPreset\":\"auto\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":null}",
     "writes": [],
     "toasts": [
      [
@@ -3191,137 +2695,13 @@
     "localDns": false,
     "fakeDnsLocal": false,
     "proMode": false,
-    "dnsPreset": "chinese",
+    "dnsPreset": "auto",
     "foreignDns": "https://one.one.one.one/dns-query, https://dns.google/dns-query",
     "directDns": "quic+local://223.5.5.5",
     "directDnsDomains": "geosite:cn, geosite:private",
     "customHosts": "",
     "policyGroups": [],
-    "routingRules": [
-     {
-      "remarks": "block exclude apps",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "",
-      "sourceIP": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10",
-      "sourcePort": "",
-      "process": "__unknown_apps__",
-      "protocol": "",
-      "outboundTag": "block",
-      "enabled": false
-     },
-     {
-      "remarks": "代理Google",
-      "locked": false,
-      "domain": "geosite:google",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "proxy",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic domain",
-      "locked": false,
-      "domain": "domain:gateway-magic.huskydg.dpdns.org",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic IP",
-      "locked": false,
-      "domain": "",
-      "ip": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:private",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网域名",
-      "locked": false,
-      "domain": "geosite:private",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过中国公共DNSIP",
-      "locked": false,
-      "domain": "",
-      "ip": "223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国公共DNS域名",
-      "locked": false,
-      "domain": "domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:cn",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国域名",
-      "locked": false,
-      "domain": "geosite:cn",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "阻断udp443",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "443",
-      "protocol": "",
-      "network": "udp",
-      "outboundTag": "block",
-      "enabled": true
-     }
-    ]
+    "routingRules": null
    },
    "isLangOnly": false,
    "form": {
@@ -3456,11 +2836,11 @@
    },
    "expected": {
     "ret": true,
-    "advJson": "{\"loglevel\":\"\",\"sniffing\":false,\"routeOnly\":false,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv4\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":false,\"mux_connections\":8,\"fragment\":false,\"fragment_packets\":\"\",\"fragment_length\":\"50-100\",\"fragment_interval\":\"10-20\",\"fragment_maxsplit\":\"\",\"auto_spoof_sni\":false,\"tcpFastOpen\":false,\"mtu\":1350,\"exposeSocks\":true,\"exposeSocksPort\":10808,\"exposeSocksAuth\":true,\"exposeSocksUser\":\"u\",\"exposeSocksPass\":\"   \",\"dnsViaProxy\":false,\"hijackDns\":false,\"dnsDisableCache\":false,\"dnsServeStale\":false,\"dnsServeExpiredTTL\":0,\"dnsDisableFallback\":false,\"dnsDisableFallbackIfMatch\":false,\"dnsParallelQuery\":false,\"dnsUseSystemHosts\":false,\"dnsSystemResolveOutbound\":false,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":false,\"fakeDnsLocal\":false,\"proMode\":false,\"dnsPreset\":\"\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":[{\"remarks\":\"block exclude apps\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"\",\"sourceIP\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10\",\"sourcePort\":\"\",\"process\":\"__unknown_apps__\",\"protocol\":\"\",\"outboundTag\":\"block\",\"enabled\":false},{\"remarks\":\"代理Google\",\"locked\":false,\"domain\":\"geosite:google\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"proxy\",\"enabled\":true},{\"remarks\":\"Gateway Magic domain\",\"locked\":false,\"domain\":\"domain:gateway-magic.huskydg.dpdns.org\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"Gateway Magic IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:private\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网域名\",\"locked\":false,\"domain\":\"geosite:private\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过中国公共DNSIP\",\"locked\":false,\"domain\":\"\",\"ip\":\"223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国公共DNS域名\",\"locked\":false,\"domain\":\"domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:cn\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国域名\",\"locked\":false,\"domain\":\"geosite:cn\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"阻断udp443\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"443\",\"protocol\":\"\",\"network\":\"udp\",\"outboundTag\":\"block\",\"enabled\":true}]}",
+    "advJson": "{\"loglevel\":\"\",\"sniffing\":false,\"routeOnly\":false,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv4\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":false,\"mux_connections\":8,\"fragment\":false,\"fragment_packets\":\"\",\"fragment_length\":\"50-100\",\"fragment_interval\":\"10-20\",\"fragment_maxsplit\":\"\",\"auto_spoof_sni\":false,\"tcpFastOpen\":false,\"mtu\":1350,\"exposeSocks\":true,\"exposeSocksPort\":10808,\"exposeSocksAuth\":true,\"exposeSocksUser\":\"u\",\"exposeSocksPass\":\"   \",\"dnsViaProxy\":false,\"hijackDns\":false,\"dnsDisableCache\":false,\"dnsServeStale\":false,\"dnsServeExpiredTTL\":0,\"dnsDisableFallback\":false,\"dnsDisableFallbackIfMatch\":false,\"dnsParallelQuery\":false,\"dnsUseSystemHosts\":false,\"dnsSystemResolveOutbound\":false,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":false,\"fakeDnsLocal\":false,\"proMode\":false,\"dnsPreset\":\"\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":null}",
     "writes": [
      {
       "path": "/data/adb/magic_v2ray/settings.base64",
-      "text": "eyJsb2dsZXZlbCI6IiIsInNuaWZmaW5nIjpmYWxzZSwicm91dGVPbmx5IjpmYWxzZSwiZG9tYWluU3RyYXRlZ3kiOiJBc0lzIiwiZW5hYmxlSVB2NiI6ZmFsc2UsImVuYWJsZUlQdjZVTEEiOmZhbHNlLCJxdWVyeVN0cmF0ZWd5IjoiVXNlSVB2NCIsIm5ldHdvcmtNb2RlIjowLCJhbGxvd1RldGhlciI6dHJ1ZSwicm9vdEVuZ2luZSI6InR1biIsImJwZlRva2VuIjoiIiwic2hpenVrdVNoYXJlV2lmaSI6dHJ1ZSwic2hpenVrdVNoYXJlVXNiIjpmYWxzZSwic2hpenVrdVNoYXJlQXV0byI6ZmFsc2UsImJ5cGFzc1ZwblNlcnZpY2UiOnRydWUsInVwc3RyZWFtSWZhY2UiOiJhdXRvIiwibGFuUHJveHlDaWRycyI6IiIsImV4Y2x1ZGVBcHBzIjpmYWxzZSwiZXhjbHVkZUF1dG9BcHBseSI6ZmFsc2UsIm11eCI6ZmFsc2UsIm11eF9jb25uZWN0aW9ucyI6OCwiZnJhZ21lbnQiOmZhbHNlLCJmcmFnbWVudF9wYWNrZXRzIjoiIiwiZnJhZ21lbnRfbGVuZ3RoIjoiNTAtMTAwIiwiZnJhZ21lbnRfaW50ZXJ2YWwiOiIxMC0yMCIsImZyYWdtZW50X21heHNwbGl0IjoiIiwiYXV0b19zcG9vZl9zbmkiOmZhbHNlLCJ0Y3BGYXN0T3BlbiI6ZmFsc2UsIm10dSI6MTM1MCwiZXhwb3NlU29ja3MiOnRydWUsImV4cG9zZVNvY2tzUG9ydCI6MTA4MDgsImV4cG9zZVNvY2tzQXV0aCI6dHJ1ZSwiZXhwb3NlU29ja3NVc2VyIjoidSIsImV4cG9zZVNvY2tzUGFzcyI6IiAgICIsImRuc1ZpYVByb3h5IjpmYWxzZSwiaGlqYWNrRG5zIjpmYWxzZSwiZG5zRGlzYWJsZUNhY2hlIjpmYWxzZSwiZG5zU2VydmVTdGFsZSI6ZmFsc2UsImRuc1NlcnZlRXhwaXJlZFRUTCI6MCwiZG5zRGlzYWJsZUZhbGxiYWNrIjpmYWxzZSwiZG5zRGlzYWJsZUZhbGxiYWNrSWZNYXRjaCI6ZmFsc2UsImRuc1BhcmFsbGVsUXVlcnkiOmZhbHNlLCJkbnNVc2VTeXN0ZW1Ib3N0cyI6ZmFsc2UsImRuc1N5c3RlbVJlc29sdmVPdXRib3VuZCI6ZmFsc2UsImRuc091dGJvdW5kRG9tYWluIjoibG9jYWxkbnMsIGh0dHBzOi8vb25lLm9uZS5vbmUub25lL2Rucy1xdWVyeSwgaHR0cHM6Ly9kbnMuZ29vZ2xlL2Rucy1xdWVyeSIsImxvY2FsRG5zIjpmYWxzZSwiZmFrZURuc0xvY2FsIjpmYWxzZSwicHJvTW9kZSI6ZmFsc2UsImRuc1ByZXNldCI6IiIsImZvcmVpZ25EbnMiOiJodHRwczovL29uZS5vbmUub25lLm9uZS9kbnMtcXVlcnksIGh0dHBzOi8vZG5zLmdvb2dsZS9kbnMtcXVlcnkiLCJkaXJlY3REbnMiOiJxdWljK2xvY2FsOi8vMjIzLjUuNS41IiwiZGlyZWN0RG5zRG9tYWlucyI6Imdlb3NpdGU6Y24sIGdlb3NpdGU6cHJpdmF0ZSIsImN1c3RvbUhvc3RzIjoiIiwicG9saWN5R3JvdXBzIjpbXSwicm91dGluZ1J1bGVzIjpbeyJyZW1hcmtzIjoiYmxvY2sgZXhjbHVkZSBhcHBzIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiIiwiaXAiOiIiLCJwb3J0IjoiIiwic291cmNlSVAiOiIxOTguMTguMC4xLGZkZmU6ZGNiYTo5ODc2OjoxLDIwMDE6ZGI4Ojc4NzI6NjE3OTo6MSxmZTgwOjovMTAiLCJzb3VyY2VQb3J0IjoiIiwicHJvY2VzcyI6Il9fdW5rbm93bl9hcHBzX18iLCJwcm90b2NvbCI6IiIsIm91dGJvdW5kVGFnIjoiYmxvY2siLCJlbmFibGVkIjpmYWxzZX0seyJyZW1hcmtzIjoi5Luj55CGR29vZ2xlIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiZ2Vvc2l0ZTpnb29nbGUiLCJpcCI6IiIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6InByb3h5IiwiZW5hYmxlZCI6dHJ1ZX0seyJyZW1hcmtzIjoiR2F0ZXdheSBNYWdpYyBkb21haW4iLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiJkb21haW46Z2F0ZXdheS1tYWdpYy5odXNreWRnLmRwZG5zLm9yZyIsImlwIjoiIiwicG9ydCI6IiIsInByb3RvY29sIjoiIiwibmV0d29yayI6IiIsIm91dGJvdW5kVGFnIjoiZGlyZWN0IiwiZW5hYmxlZCI6dHJ1ZX0seyJyZW1hcmtzIjoiR2F0ZXdheSBNYWdpYyBJUCIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6IiIsImlwIjoiMTk4LjE4LjAuMSxmZGZlOmRjYmE6OTg3Njo6MSwyMDAxOmRiODo3ODcyOjYxNzk6OjEiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJkaXJlY3QiLCJlbmFibGVkIjp0cnVlfSx7InJlbWFya3MiOiLnu5Xov4flsYDln5/nvZFJUCIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6IiIsImlwIjoiZ2VvaXA6cHJpdmF0ZSIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOnRydWV9LHsicmVtYXJrcyI6Iue7lei/h+WxgOWfn+e9keWfn+WQjSIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6Imdlb3NpdGU6cHJpdmF0ZSIsImlwIjoiIiwicG9ydCI6IiIsInByb3RvY29sIjoiIiwibmV0d29yayI6IiIsIm91dGJvdW5kVGFnIjoiZGlyZWN0IiwiZW5hYmxlZCI6dHJ1ZX0seyJyZW1hcmtzIjoi57uV6L+H5Lit5Zu95YWs5YWxRE5TSVAiLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiIiLCJpcCI6IjIyMy41LjUuNSwyMjMuNi42LjYsMjQwMDozMjAwOjoxLDI0MDA6MzIwMDpiYWJhOjoxLDExOS4yOS4yOS4yOSwxLjEyLjEyLjEyLDEyMC41My41My41MywyNDAyOjRlMDA6OiwyNDAyOjRlMDA6MTo6LDE4MC43Ni43Ni43NiwyNDAwOmRhMDA6OjY2NjYsMTE0LjExNC4xMTQuMTE0LDExNC4xMTQuMTE1LjExNSwxMTQuMTE0LjExNC4xMTksMTE0LjExNC4xMTUuMTE5LDExNC4xMTQuMTE0LjExMCwxMTQuMTE0LjExNS4xMTAsMTgwLjE4NC4xLjEsMTgwLjE4NC4yLjIsMTAxLjIyNi40LjYsMjE4LjMwLjExOC42LDEyMy4xMjUuODEuNiwxNDAuMjA3LjE5OC42LDEuMi40LjgsMjEwLjIuNC44LDUyLjgwLjY2LjY2LDExNy41MC4yMi4yMiwyNDAwOjdmYzA6ODQ5ZToyMDA6OjQsMjQwNDpjMmMwOjg1ZDg6OTAxOjo0LDExNy41MC4xMC4xMCw1Mi44MC41Mi41MiwyNDAwOjdmYzA6ODQ5ZToyMDA6OjgsMjQwNDpjMmMwOjg1ZDg6OTAxOjo4LDExNy41MC42MC4zMCw1Mi44MC42MC4zMCIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOmZhbHNlfSx7InJlbWFya3MiOiLnu5Xov4fkuK3lm73lhazlhbFETlPln5/lkI0iLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiJkb21haW46YWxpZG5zLmNvbSxkb21haW46ZG9oLnB1Yixkb21haW46ZG90LnB1Yixkb21haW46MzYwLmNuLGRvbWFpbjpvbmVkbnMubmV0IiwiaXAiOiIiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJkaXJlY3QiLCJlbmFibGVkIjpmYWxzZX0seyJyZW1hcmtzIjoi57uV6L+H5Lit5Zu9SVAiLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiIiLCJpcCI6Imdlb2lwOmNuIiwicG9ydCI6IiIsInByb3RvY29sIjoiIiwibmV0d29yayI6IiIsIm91dGJvdW5kVGFnIjoiZGlyZWN0IiwiZW5hYmxlZCI6ZmFsc2V9LHsicmVtYXJrcyI6Iue7lei/h+S4reWbveWfn+WQjSIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6Imdlb3NpdGU6Y24iLCJpcCI6IiIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOmZhbHNlfSx7InJlbWFya3MiOiLpmLvmlq11ZHA0NDMiLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiIiLCJpcCI6IiIsInBvcnQiOiI0NDMiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiJ1ZHAiLCJvdXRib3VuZFRhZyI6ImJsb2NrIiwiZW5hYmxlZCI6dHJ1ZX1dfQ=="
+      "text": "eyJsb2dsZXZlbCI6IiIsInNuaWZmaW5nIjpmYWxzZSwicm91dGVPbmx5IjpmYWxzZSwiZG9tYWluU3RyYXRlZ3kiOiJBc0lzIiwiZW5hYmxlSVB2NiI6ZmFsc2UsImVuYWJsZUlQdjZVTEEiOmZhbHNlLCJxdWVyeVN0cmF0ZWd5IjoiVXNlSVB2NCIsIm5ldHdvcmtNb2RlIjowLCJhbGxvd1RldGhlciI6dHJ1ZSwicm9vdEVuZ2luZSI6InR1biIsImJwZlRva2VuIjoiIiwic2hpenVrdVNoYXJlV2lmaSI6dHJ1ZSwic2hpenVrdVNoYXJlVXNiIjpmYWxzZSwic2hpenVrdVNoYXJlQXV0byI6ZmFsc2UsImJ5cGFzc1ZwblNlcnZpY2UiOnRydWUsInVwc3RyZWFtSWZhY2UiOiJhdXRvIiwibGFuUHJveHlDaWRycyI6IiIsImV4Y2x1ZGVBcHBzIjpmYWxzZSwiZXhjbHVkZUF1dG9BcHBseSI6ZmFsc2UsIm11eCI6ZmFsc2UsIm11eF9jb25uZWN0aW9ucyI6OCwiZnJhZ21lbnQiOmZhbHNlLCJmcmFnbWVudF9wYWNrZXRzIjoiIiwiZnJhZ21lbnRfbGVuZ3RoIjoiNTAtMTAwIiwiZnJhZ21lbnRfaW50ZXJ2YWwiOiIxMC0yMCIsImZyYWdtZW50X21heHNwbGl0IjoiIiwiYXV0b19zcG9vZl9zbmkiOmZhbHNlLCJ0Y3BGYXN0T3BlbiI6ZmFsc2UsIm10dSI6MTM1MCwiZXhwb3NlU29ja3MiOnRydWUsImV4cG9zZVNvY2tzUG9ydCI6MTA4MDgsImV4cG9zZVNvY2tzQXV0aCI6dHJ1ZSwiZXhwb3NlU29ja3NVc2VyIjoidSIsImV4cG9zZVNvY2tzUGFzcyI6IiAgICIsImRuc1ZpYVByb3h5IjpmYWxzZSwiaGlqYWNrRG5zIjpmYWxzZSwiZG5zRGlzYWJsZUNhY2hlIjpmYWxzZSwiZG5zU2VydmVTdGFsZSI6ZmFsc2UsImRuc1NlcnZlRXhwaXJlZFRUTCI6MCwiZG5zRGlzYWJsZUZhbGxiYWNrIjpmYWxzZSwiZG5zRGlzYWJsZUZhbGxiYWNrSWZNYXRjaCI6ZmFsc2UsImRuc1BhcmFsbGVsUXVlcnkiOmZhbHNlLCJkbnNVc2VTeXN0ZW1Ib3N0cyI6ZmFsc2UsImRuc1N5c3RlbVJlc29sdmVPdXRib3VuZCI6ZmFsc2UsImRuc091dGJvdW5kRG9tYWluIjoibG9jYWxkbnMsIGh0dHBzOi8vb25lLm9uZS5vbmUub25lL2Rucy1xdWVyeSwgaHR0cHM6Ly9kbnMuZ29vZ2xlL2Rucy1xdWVyeSIsImxvY2FsRG5zIjpmYWxzZSwiZmFrZURuc0xvY2FsIjpmYWxzZSwicHJvTW9kZSI6ZmFsc2UsImRuc1ByZXNldCI6IiIsImZvcmVpZ25EbnMiOiJodHRwczovL29uZS5vbmUub25lLm9uZS9kbnMtcXVlcnksIGh0dHBzOi8vZG5zLmdvb2dsZS9kbnMtcXVlcnkiLCJkaXJlY3REbnMiOiJxdWljK2xvY2FsOi8vMjIzLjUuNS41IiwiZGlyZWN0RG5zRG9tYWlucyI6Imdlb3NpdGU6Y24sIGdlb3NpdGU6cHJpdmF0ZSIsImN1c3RvbUhvc3RzIjoiIiwicG9saWN5R3JvdXBzIjpbXSwicm91dGluZ1J1bGVzIjpudWxsfQ=="
      }
     ],
     "toasts": [
@@ -3526,137 +2906,13 @@
     "localDns": false,
     "fakeDnsLocal": false,
     "proMode": false,
-    "dnsPreset": "chinese",
+    "dnsPreset": "auto",
     "foreignDns": "https://one.one.one.one/dns-query, https://dns.google/dns-query",
     "directDns": "quic+local://223.5.5.5",
     "directDnsDomains": "geosite:cn, geosite:private",
     "customHosts": "",
     "policyGroups": [],
-    "routingRules": [
-     {
-      "remarks": "block exclude apps",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "",
-      "sourceIP": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10",
-      "sourcePort": "",
-      "process": "__unknown_apps__",
-      "protocol": "",
-      "outboundTag": "block",
-      "enabled": false
-     },
-     {
-      "remarks": "代理Google",
-      "locked": false,
-      "domain": "geosite:google",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "proxy",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic domain",
-      "locked": false,
-      "domain": "domain:gateway-magic.huskydg.dpdns.org",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "Gateway Magic IP",
-      "locked": false,
-      "domain": "",
-      "ip": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:private",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过局域网域名",
-      "locked": false,
-      "domain": "geosite:private",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": true
-     },
-     {
-      "remarks": "绕过中国公共DNSIP",
-      "locked": false,
-      "domain": "",
-      "ip": "223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国公共DNS域名",
-      "locked": false,
-      "domain": "domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国IP",
-      "locked": false,
-      "domain": "",
-      "ip": "geoip:cn",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "绕过中国域名",
-      "locked": false,
-      "domain": "geosite:cn",
-      "ip": "",
-      "port": "",
-      "protocol": "",
-      "network": "",
-      "outboundTag": "direct",
-      "enabled": false
-     },
-     {
-      "remarks": "阻断udp443",
-      "locked": false,
-      "domain": "",
-      "ip": "",
-      "port": "443",
-      "protocol": "",
-      "network": "udp",
-      "outboundTag": "block",
-      "enabled": true
-     }
-    ],
+    "routingRules": null,
     "lang": "vi"
    },
    "isLangOnly": true,
@@ -3792,11 +3048,11 @@
    },
    "expected": {
     "ret": true,
-    "advJson": "{\"loglevel\":\"debug\",\"sniffing\":false,\"routeOnly\":false,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv4\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":false,\"mux_connections\":8,\"fragment\":false,\"fragment_packets\":\"\",\"fragment_length\":\"50-100\",\"fragment_interval\":\"10-20\",\"fragment_maxsplit\":\"\",\"auto_spoof_sni\":false,\"tcpFastOpen\":false,\"mtu\":1350,\"exposeSocks\":false,\"exposeSocksPort\":10808,\"exposeSocksAuth\":false,\"exposeSocksUser\":\"\",\"exposeSocksPass\":\"\",\"dnsViaProxy\":false,\"hijackDns\":false,\"dnsDisableCache\":false,\"dnsServeStale\":false,\"dnsServeExpiredTTL\":0,\"dnsDisableFallback\":false,\"dnsDisableFallbackIfMatch\":false,\"dnsParallelQuery\":false,\"dnsUseSystemHosts\":false,\"dnsSystemResolveOutbound\":false,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":false,\"fakeDnsLocal\":false,\"proMode\":false,\"dnsPreset\":\"\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":[{\"remarks\":\"block exclude apps\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"\",\"sourceIP\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10\",\"sourcePort\":\"\",\"process\":\"__unknown_apps__\",\"protocol\":\"\",\"outboundTag\":\"block\",\"enabled\":false},{\"remarks\":\"代理Google\",\"locked\":false,\"domain\":\"geosite:google\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"proxy\",\"enabled\":true},{\"remarks\":\"Gateway Magic domain\",\"locked\":false,\"domain\":\"domain:gateway-magic.huskydg.dpdns.org\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"Gateway Magic IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:private\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过局域网域名\",\"locked\":false,\"domain\":\"geosite:private\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":true},{\"remarks\":\"绕过中国公共DNSIP\",\"locked\":false,\"domain\":\"\",\"ip\":\"223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国公共DNS域名\",\"locked\":false,\"domain\":\"domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国IP\",\"locked\":false,\"domain\":\"\",\"ip\":\"geoip:cn\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"绕过中国域名\",\"locked\":false,\"domain\":\"geosite:cn\",\"ip\":\"\",\"port\":\"\",\"protocol\":\"\",\"network\":\"\",\"outboundTag\":\"direct\",\"enabled\":false},{\"remarks\":\"阻断udp443\",\"locked\":false,\"domain\":\"\",\"ip\":\"\",\"port\":\"443\",\"protocol\":\"\",\"network\":\"udp\",\"outboundTag\":\"block\",\"enabled\":true}],\"lang\":\"vi\"}",
+    "advJson": "{\"loglevel\":\"debug\",\"sniffing\":false,\"routeOnly\":false,\"domainStrategy\":\"AsIs\",\"enableIPv6\":false,\"enableIPv6ULA\":false,\"queryStrategy\":\"UseIPv4\",\"networkMode\":0,\"allowTether\":true,\"rootEngine\":\"tun\",\"bpfToken\":\"\",\"shizukuShareWifi\":true,\"shizukuShareUsb\":false,\"shizukuShareAuto\":false,\"bypassVpnService\":true,\"upstreamIface\":\"auto\",\"lanProxyCidrs\":\"\",\"excludeApps\":false,\"excludeAutoApply\":false,\"mux\":false,\"mux_connections\":8,\"fragment\":false,\"fragment_packets\":\"\",\"fragment_length\":\"50-100\",\"fragment_interval\":\"10-20\",\"fragment_maxsplit\":\"\",\"auto_spoof_sni\":false,\"tcpFastOpen\":false,\"mtu\":1350,\"exposeSocks\":false,\"exposeSocksPort\":10808,\"exposeSocksAuth\":false,\"exposeSocksUser\":\"\",\"exposeSocksPass\":\"\",\"dnsViaProxy\":false,\"hijackDns\":false,\"dnsDisableCache\":false,\"dnsServeStale\":false,\"dnsServeExpiredTTL\":0,\"dnsDisableFallback\":false,\"dnsDisableFallbackIfMatch\":false,\"dnsParallelQuery\":false,\"dnsUseSystemHosts\":false,\"dnsSystemResolveOutbound\":false,\"dnsOutboundDomain\":\"localdns, https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"localDns\":false,\"fakeDnsLocal\":false,\"proMode\":false,\"dnsPreset\":\"\",\"foreignDns\":\"https://one.one.one.one/dns-query, https://dns.google/dns-query\",\"directDns\":\"quic+local://223.5.5.5\",\"directDnsDomains\":\"geosite:cn, geosite:private\",\"customHosts\":\"\",\"policyGroups\":[],\"routingRules\":null,\"lang\":\"vi\"}",
     "writes": [
      {
       "path": "/data/adb/magic_v2ray/settings.base64",
-      "text": "eyJsb2dsZXZlbCI6ImRlYnVnIiwic25pZmZpbmciOmZhbHNlLCJyb3V0ZU9ubHkiOmZhbHNlLCJkb21haW5TdHJhdGVneSI6IkFzSXMiLCJlbmFibGVJUHY2IjpmYWxzZSwiZW5hYmxlSVB2NlVMQSI6ZmFsc2UsInF1ZXJ5U3RyYXRlZ3kiOiJVc2VJUHY0IiwibmV0d29ya01vZGUiOjAsImFsbG93VGV0aGVyIjp0cnVlLCJyb290RW5naW5lIjoidHVuIiwiYnBmVG9rZW4iOiIiLCJzaGl6dWt1U2hhcmVXaWZpIjp0cnVlLCJzaGl6dWt1U2hhcmVVc2IiOmZhbHNlLCJzaGl6dWt1U2hhcmVBdXRvIjpmYWxzZSwiYnlwYXNzVnBuU2VydmljZSI6dHJ1ZSwidXBzdHJlYW1JZmFjZSI6ImF1dG8iLCJsYW5Qcm94eUNpZHJzIjoiIiwiZXhjbHVkZUFwcHMiOmZhbHNlLCJleGNsdWRlQXV0b0FwcGx5IjpmYWxzZSwibXV4IjpmYWxzZSwibXV4X2Nvbm5lY3Rpb25zIjo4LCJmcmFnbWVudCI6ZmFsc2UsImZyYWdtZW50X3BhY2tldHMiOiIiLCJmcmFnbWVudF9sZW5ndGgiOiI1MC0xMDAiLCJmcmFnbWVudF9pbnRlcnZhbCI6IjEwLTIwIiwiZnJhZ21lbnRfbWF4c3BsaXQiOiIiLCJhdXRvX3Nwb29mX3NuaSI6ZmFsc2UsInRjcEZhc3RPcGVuIjpmYWxzZSwibXR1IjoxMzUwLCJleHBvc2VTb2NrcyI6ZmFsc2UsImV4cG9zZVNvY2tzUG9ydCI6MTA4MDgsImV4cG9zZVNvY2tzQXV0aCI6ZmFsc2UsImV4cG9zZVNvY2tzVXNlciI6IiIsImV4cG9zZVNvY2tzUGFzcyI6IiIsImRuc1ZpYVByb3h5IjpmYWxzZSwiaGlqYWNrRG5zIjpmYWxzZSwiZG5zRGlzYWJsZUNhY2hlIjpmYWxzZSwiZG5zU2VydmVTdGFsZSI6ZmFsc2UsImRuc1NlcnZlRXhwaXJlZFRUTCI6MCwiZG5zRGlzYWJsZUZhbGxiYWNrIjpmYWxzZSwiZG5zRGlzYWJsZUZhbGxiYWNrSWZNYXRjaCI6ZmFsc2UsImRuc1BhcmFsbGVsUXVlcnkiOmZhbHNlLCJkbnNVc2VTeXN0ZW1Ib3N0cyI6ZmFsc2UsImRuc1N5c3RlbVJlc29sdmVPdXRib3VuZCI6ZmFsc2UsImRuc091dGJvdW5kRG9tYWluIjoibG9jYWxkbnMsIGh0dHBzOi8vb25lLm9uZS5vbmUub25lL2Rucy1xdWVyeSwgaHR0cHM6Ly9kbnMuZ29vZ2xlL2Rucy1xdWVyeSIsImxvY2FsRG5zIjpmYWxzZSwiZmFrZURuc0xvY2FsIjpmYWxzZSwicHJvTW9kZSI6ZmFsc2UsImRuc1ByZXNldCI6IiIsImZvcmVpZ25EbnMiOiJodHRwczovL29uZS5vbmUub25lLm9uZS9kbnMtcXVlcnksIGh0dHBzOi8vZG5zLmdvb2dsZS9kbnMtcXVlcnkiLCJkaXJlY3REbnMiOiJxdWljK2xvY2FsOi8vMjIzLjUuNS41IiwiZGlyZWN0RG5zRG9tYWlucyI6Imdlb3NpdGU6Y24sIGdlb3NpdGU6cHJpdmF0ZSIsImN1c3RvbUhvc3RzIjoiIiwicG9saWN5R3JvdXBzIjpbXSwicm91dGluZ1J1bGVzIjpbeyJyZW1hcmtzIjoiYmxvY2sgZXhjbHVkZSBhcHBzIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiIiwiaXAiOiIiLCJwb3J0IjoiIiwic291cmNlSVAiOiIxOTguMTguMC4xLGZkZmU6ZGNiYTo5ODc2OjoxLDIwMDE6ZGI4Ojc4NzI6NjE3OTo6MSxmZTgwOjovMTAiLCJzb3VyY2VQb3J0IjoiIiwicHJvY2VzcyI6Il9fdW5rbm93bl9hcHBzX18iLCJwcm90b2NvbCI6IiIsIm91dGJvdW5kVGFnIjoiYmxvY2siLCJlbmFibGVkIjpmYWxzZX0seyJyZW1hcmtzIjoi5Luj55CGR29vZ2xlIiwibG9ja2VkIjpmYWxzZSwiZG9tYWluIjoiZ2Vvc2l0ZTpnb29nbGUiLCJpcCI6IiIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6InByb3h5IiwiZW5hYmxlZCI6dHJ1ZX0seyJyZW1hcmtzIjoiR2F0ZXdheSBNYWdpYyBkb21haW4iLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiJkb21haW46Z2F0ZXdheS1tYWdpYy5odXNreWRnLmRwZG5zLm9yZyIsImlwIjoiIiwicG9ydCI6IiIsInByb3RvY29sIjoiIiwibmV0d29yayI6IiIsIm91dGJvdW5kVGFnIjoiZGlyZWN0IiwiZW5hYmxlZCI6dHJ1ZX0seyJyZW1hcmtzIjoiR2F0ZXdheSBNYWdpYyBJUCIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6IiIsImlwIjoiMTk4LjE4LjAuMSxmZGZlOmRjYmE6OTg3Njo6MSwyMDAxOmRiODo3ODcyOjYxNzk6OjEiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJkaXJlY3QiLCJlbmFibGVkIjp0cnVlfSx7InJlbWFya3MiOiLnu5Xov4flsYDln5/nvZFJUCIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6IiIsImlwIjoiZ2VvaXA6cHJpdmF0ZSIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOnRydWV9LHsicmVtYXJrcyI6Iue7lei/h+WxgOWfn+e9keWfn+WQjSIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6Imdlb3NpdGU6cHJpdmF0ZSIsImlwIjoiIiwicG9ydCI6IiIsInByb3RvY29sIjoiIiwibmV0d29yayI6IiIsIm91dGJvdW5kVGFnIjoiZGlyZWN0IiwiZW5hYmxlZCI6dHJ1ZX0seyJyZW1hcmtzIjoi57uV6L+H5Lit5Zu95YWs5YWxRE5TSVAiLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiIiLCJpcCI6IjIyMy41LjUuNSwyMjMuNi42LjYsMjQwMDozMjAwOjoxLDI0MDA6MzIwMDpiYWJhOjoxLDExOS4yOS4yOS4yOSwxLjEyLjEyLjEyLDEyMC41My41My41MywyNDAyOjRlMDA6OiwyNDAyOjRlMDA6MTo6LDE4MC43Ni43Ni43NiwyNDAwOmRhMDA6OjY2NjYsMTE0LjExNC4xMTQuMTE0LDExNC4xMTQuMTE1LjExNSwxMTQuMTE0LjExNC4xMTksMTE0LjExNC4xMTUuMTE5LDExNC4xMTQuMTE0LjExMCwxMTQuMTE0LjExNS4xMTAsMTgwLjE4NC4xLjEsMTgwLjE4NC4yLjIsMTAxLjIyNi40LjYsMjE4LjMwLjExOC42LDEyMy4xMjUuODEuNiwxNDAuMjA3LjE5OC42LDEuMi40LjgsMjEwLjIuNC44LDUyLjgwLjY2LjY2LDExNy41MC4yMi4yMiwyNDAwOjdmYzA6ODQ5ZToyMDA6OjQsMjQwNDpjMmMwOjg1ZDg6OTAxOjo0LDExNy41MC4xMC4xMCw1Mi44MC41Mi41MiwyNDAwOjdmYzA6ODQ5ZToyMDA6OjgsMjQwNDpjMmMwOjg1ZDg6OTAxOjo4LDExNy41MC42MC4zMCw1Mi44MC42MC4zMCIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOmZhbHNlfSx7InJlbWFya3MiOiLnu5Xov4fkuK3lm73lhazlhbFETlPln5/lkI0iLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiJkb21haW46YWxpZG5zLmNvbSxkb21haW46ZG9oLnB1Yixkb21haW46ZG90LnB1Yixkb21haW46MzYwLmNuLGRvbWFpbjpvbmVkbnMubmV0IiwiaXAiOiIiLCJwb3J0IjoiIiwicHJvdG9jb2wiOiIiLCJuZXR3b3JrIjoiIiwib3V0Ym91bmRUYWciOiJkaXJlY3QiLCJlbmFibGVkIjpmYWxzZX0seyJyZW1hcmtzIjoi57uV6L+H5Lit5Zu9SVAiLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiIiLCJpcCI6Imdlb2lwOmNuIiwicG9ydCI6IiIsInByb3RvY29sIjoiIiwibmV0d29yayI6IiIsIm91dGJvdW5kVGFnIjoiZGlyZWN0IiwiZW5hYmxlZCI6ZmFsc2V9LHsicmVtYXJrcyI6Iue7lei/h+S4reWbveWfn+WQjSIsImxvY2tlZCI6ZmFsc2UsImRvbWFpbiI6Imdlb3NpdGU6Y24iLCJpcCI6IiIsInBvcnQiOiIiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiIiLCJvdXRib3VuZFRhZyI6ImRpcmVjdCIsImVuYWJsZWQiOmZhbHNlfSx7InJlbWFya3MiOiLpmLvmlq11ZHA0NDMiLCJsb2NrZWQiOmZhbHNlLCJkb21haW4iOiIiLCJpcCI6IiIsInBvcnQiOiI0NDMiLCJwcm90b2NvbCI6IiIsIm5ldHdvcmsiOiJ1ZHAiLCJvdXRib3VuZFRhZyI6ImJsb2NrIiwiZW5hYmxlZCI6dHJ1ZX1dLCJsYW5nIjoidmkifQ=="
+      "text": "eyJsb2dsZXZlbCI6ImRlYnVnIiwic25pZmZpbmciOmZhbHNlLCJyb3V0ZU9ubHkiOmZhbHNlLCJkb21haW5TdHJhdGVneSI6IkFzSXMiLCJlbmFibGVJUHY2IjpmYWxzZSwiZW5hYmxlSVB2NlVMQSI6ZmFsc2UsInF1ZXJ5U3RyYXRlZ3kiOiJVc2VJUHY0IiwibmV0d29ya01vZGUiOjAsImFsbG93VGV0aGVyIjp0cnVlLCJyb290RW5naW5lIjoidHVuIiwiYnBmVG9rZW4iOiIiLCJzaGl6dWt1U2hhcmVXaWZpIjp0cnVlLCJzaGl6dWt1U2hhcmVVc2IiOmZhbHNlLCJzaGl6dWt1U2hhcmVBdXRvIjpmYWxzZSwiYnlwYXNzVnBuU2VydmljZSI6dHJ1ZSwidXBzdHJlYW1JZmFjZSI6ImF1dG8iLCJsYW5Qcm94eUNpZHJzIjoiIiwiZXhjbHVkZUFwcHMiOmZhbHNlLCJleGNsdWRlQXV0b0FwcGx5IjpmYWxzZSwibXV4IjpmYWxzZSwibXV4X2Nvbm5lY3Rpb25zIjo4LCJmcmFnbWVudCI6ZmFsc2UsImZyYWdtZW50X3BhY2tldHMiOiIiLCJmcmFnbWVudF9sZW5ndGgiOiI1MC0xMDAiLCJmcmFnbWVudF9pbnRlcnZhbCI6IjEwLTIwIiwiZnJhZ21lbnRfbWF4c3BsaXQiOiIiLCJhdXRvX3Nwb29mX3NuaSI6ZmFsc2UsInRjcEZhc3RPcGVuIjpmYWxzZSwibXR1IjoxMzUwLCJleHBvc2VTb2NrcyI6ZmFsc2UsImV4cG9zZVNvY2tzUG9ydCI6MTA4MDgsImV4cG9zZVNvY2tzQXV0aCI6ZmFsc2UsImV4cG9zZVNvY2tzVXNlciI6IiIsImV4cG9zZVNvY2tzUGFzcyI6IiIsImRuc1ZpYVByb3h5IjpmYWxzZSwiaGlqYWNrRG5zIjpmYWxzZSwiZG5zRGlzYWJsZUNhY2hlIjpmYWxzZSwiZG5zU2VydmVTdGFsZSI6ZmFsc2UsImRuc1NlcnZlRXhwaXJlZFRUTCI6MCwiZG5zRGlzYWJsZUZhbGxiYWNrIjpmYWxzZSwiZG5zRGlzYWJsZUZhbGxiYWNrSWZNYXRjaCI6ZmFsc2UsImRuc1BhcmFsbGVsUXVlcnkiOmZhbHNlLCJkbnNVc2VTeXN0ZW1Ib3N0cyI6ZmFsc2UsImRuc1N5c3RlbVJlc29sdmVPdXRib3VuZCI6ZmFsc2UsImRuc091dGJvdW5kRG9tYWluIjoibG9jYWxkbnMsIGh0dHBzOi8vb25lLm9uZS5vbmUub25lL2Rucy1xdWVyeSwgaHR0cHM6Ly9kbnMuZ29vZ2xlL2Rucy1xdWVyeSIsImxvY2FsRG5zIjpmYWxzZSwiZmFrZURuc0xvY2FsIjpmYWxzZSwicHJvTW9kZSI6ZmFsc2UsImRuc1ByZXNldCI6IiIsImZvcmVpZ25EbnMiOiJodHRwczovL29uZS5vbmUub25lLm9uZS9kbnMtcXVlcnksIGh0dHBzOi8vZG5zLmdvb2dsZS9kbnMtcXVlcnkiLCJkaXJlY3REbnMiOiJxdWljK2xvY2FsOi8vMjIzLjUuNS41IiwiZGlyZWN0RG5zRG9tYWlucyI6Imdlb3NpdGU6Y24sIGdlb3NpdGU6cHJpdmF0ZSIsImN1c3RvbUhvc3RzIjoiIiwicG9saWN5R3JvdXBzIjpbXSwicm91dGluZ1J1bGVzIjpudWxsLCJsYW5nIjoidmkifQ=="
      }
     ],
     "toasts": [],
@@ -3965,21 +3221,21 @@
    "uri": "vless://11111111-2222-3333-4444-555555555555@example.com:443?encryption=none&security=tls&type=tcp&sni=example.com#T",
    "expected": {
     "ok": true,
-    "config": "{\n  \"log\": {\n    \"loglevel\": \"info\"\n  },\n  \"dns\": {\n    \"hosts\": {\n      \"localhost\": [\n        \"127.0.0.1\",\n        \"::1\"\n      ],\n      \"ip6-localhost\": [\n        \"::1\"\n      ],\n      \"domain:gateway-magic.huskydg.dpdns.org\": [\n        \"198.18.0.1\",\n        \"fdfe:dcba:9876::1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"domain:googleapis.cn\": \"googleapis.com\",\n      \"gateway.local\": \"gateway.magicv2ray.huskydg.internal\",\n      \"hakumaworld.dpdns.org\": [\n        \"198.18.0.1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"dns.alidns.com\": [\n        \"223.5.5.5\",\n        \"223.6.6.6\",\n        \"2400:3200::1\",\n        \"2400:3200:baba::1\"\n      ],\n      \"dns.sse.cisco.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"dns.umbrella.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"one.one.one.one\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"1dot1dot1dot1.cloudflare-dns.com\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"dns.cloudflare.com\": [\n        \"162.159.61.8\",\n        \"172.64.41.8\",\n        \"2a06:98c1:52::8\",\n        \"2803:f800:53::8\"\n      ],\n      \"cloudflare-dns.com\": [\n        \"104.16.248.249\",\n        \"104.16.249.249\",\n        \"2606:4700::6810:f8f9\",\n        \"2606:4700::6810:f9f9\"\n      ],\n      \"engage.cloudflareclient.com\": [\n        \"162.159.192.1\",\n        \"2606:4700:d0::a29f:c001\"\n      ],\n      \"doh.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dot.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dns.google\": [\n        \"8.8.8.8\",\n        \"8.8.4.4\",\n        \"2001:4860:4860::8888\",\n        \"2001:4860:4860::8844\"\n      ],\n      \"dns.quad9.net\": [\n        \"9.9.9.9\",\n        \"149.112.112.112\",\n        \"2620:fe::fe\",\n        \"2620:fe::9\"\n      ],\n      \"dns.sb\": [\n        \"45.11.45.11\",\n        \"185.222.222.222\",\n        \"2a09::\",\n        \"2a11::\"\n      ],\n      \"common.dot.dns.yandex.net\": [\n        \"77.88.8.8\",\n        \"77.88.8.1\",\n        \"2a02:6b8::feed:0ff\",\n        \"2a02:6b8:0:1::feed:0ff\"\n      ]\n    },\n    \"servers\": [\n      {\n        \"id\": \"outbound-dns-1\",\n        \"tag\": \"outbound-dns-1\",\n        \"address\": \"localdns\",\n        \"purpose\": [\n          \"outbound\"\n        ],\n        \"timeoutMs\": 3000,\n        \"skipFallback\": true\n      },\n      \"https://one.one.one.one/dns-query\",\n      \"https://dns.google/dns-query\"\n    ],\n    \"queryStrategy\": \"UseIPv4\",\n    \"tag\": \"dns_out\"\n  },\n  \"inbounds\": [\n    {\n      \"tag\": \"socks-test-in\",\n      \"port\": 808,\n      \"listen\": \"127.17.1.3\",\n      \"protocol\": \"socks\",\n      \"settings\": {\n        \"auth\": \"noauth\",\n        \"udp\": true\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    },\n    {\n      \"tag\": \"tun-in\",\n      \"protocol\": \"tun\",\n      \"settings\": {\n        \"name\": \"xraytun0\",\n        \"mtu\": 1350\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"proxy\",\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"address\": \"example.com\",\n        \"port\": 443,\n        \"id\": \"11111111-2222-3333-4444-555555555555\",\n        \"encryption\": \"none\"\n      },\n      \"streamSettings\": {\n        \"network\": \"tcp\",\n        \"security\": \"tls\",\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        },\n        \"tlsSettings\": {\n          \"serverName\": \"example.com\"\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"direct\",\n      \"streamSettings\": {\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"block\",\n      \"settings\": {\n        \"firewall\": [\n          {\n            \"action\": \"block\",\n            \"delay\": 0,\n            \"logLevel\": \"none\",\n            \"reply\": {\n              \"type\": \"http\"\n            }\n          }\n        ]\n      }\n    },\n    {\n      \"protocol\": \"dns\",\n      \"tag\": \"dns-out\"\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"AsIs\",\n    \"rules\": [\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"port\": 53,\n        \"outboundTag\": \"dns-out\"\n      },\n      {\n        \"type\": \"field\",\n        \"domain\": [\n          \"geosite:google\"\n        ],\n        \"outboundTag\": \"proxy\"\n      },\n      {\n        \"type\": \"field\",\n        \"domain\": [\n          \"domain:gateway-magic.huskydg.dpdns.org\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"198.18.0.1\",\n          \"fdfe:dcba:9876::1\",\n          \"2001:db8:7872:6179::1\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"geoip:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"domain\": [\n          \"geosite:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"port\": \"443\",\n        \"network\": \"udp\",\n        \"outboundTag\": \"block\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"geoip:private\"\n        ],\n        \"domain\": [\n          \"geosite:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"outbound-dns-1\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"port\": 53,\n        \"outboundTag\": \"proxy\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"network\": \"tcp,udp\",\n        \"outboundTag\": \"proxy\"\n      }\n    ]\n  }\n}"
+    "config": "{\n  \"log\": {\n    \"loglevel\": \"info\"\n  },\n  \"dns\": {\n    \"hosts\": {\n      \"localhost\": [\n        \"127.0.0.1\",\n        \"::1\"\n      ],\n      \"ip6-localhost\": [\n        \"::1\"\n      ],\n      \"domain:gateway-magic.huskydg.dpdns.org\": [\n        \"198.18.0.1\",\n        \"fdfe:dcba:9876::1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"domain:googleapis.cn\": \"googleapis.com\",\n      \"gateway.local\": \"gateway.magicv2ray.huskydg.internal\",\n      \"hakumaworld.dpdns.org\": [\n        \"198.18.0.1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"dns.alidns.com\": [\n        \"223.5.5.5\",\n        \"223.6.6.6\",\n        \"2400:3200::1\",\n        \"2400:3200:baba::1\"\n      ],\n      \"dns.sse.cisco.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"dns.umbrella.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"one.one.one.one\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"1dot1dot1dot1.cloudflare-dns.com\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"dns.cloudflare.com\": [\n        \"162.159.61.8\",\n        \"172.64.41.8\",\n        \"2a06:98c1:52::8\",\n        \"2803:f800:53::8\"\n      ],\n      \"cloudflare-dns.com\": [\n        \"104.16.248.249\",\n        \"104.16.249.249\",\n        \"2606:4700::6810:f8f9\",\n        \"2606:4700::6810:f9f9\"\n      ],\n      \"engage.cloudflareclient.com\": [\n        \"162.159.192.1\",\n        \"2606:4700:d0::a29f:c001\"\n      ],\n      \"doh.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dot.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dns.google\": [\n        \"8.8.8.8\",\n        \"8.8.4.4\",\n        \"2001:4860:4860::8888\",\n        \"2001:4860:4860::8844\"\n      ],\n      \"dns.quad9.net\": [\n        \"9.9.9.9\",\n        \"149.112.112.112\",\n        \"2620:fe::fe\",\n        \"2620:fe::9\"\n      ],\n      \"dns.sb\": [\n        \"45.11.45.11\",\n        \"185.222.222.222\",\n        \"2a09::\",\n        \"2a11::\"\n      ],\n      \"common.dot.dns.yandex.net\": [\n        \"77.88.8.8\",\n        \"77.88.8.1\",\n        \"2a02:6b8::feed:0ff\",\n        \"2a02:6b8:0:1::feed:0ff\"\n      ]\n    },\n    \"servers\": [\n      {\n        \"id\": \"outbound-dns-1\",\n        \"tag\": \"outbound-dns-1\",\n        \"address\": \"localdns\",\n        \"purpose\": [\n          \"outbound\"\n        ],\n        \"timeoutMs\": 3000,\n        \"skipFallback\": true\n      },\n      \"https://one.one.one.one/dns-query\",\n      \"https://dns.google/dns-query\"\n    ],\n    \"queryStrategy\": \"UseIPv4\",\n    \"tag\": \"dns_out\"\n  },\n  \"inbounds\": [\n    {\n      \"tag\": \"socks-test-in\",\n      \"port\": 808,\n      \"listen\": \"127.17.1.3\",\n      \"protocol\": \"socks\",\n      \"settings\": {\n        \"auth\": \"noauth\",\n        \"udp\": true\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    },\n    {\n      \"tag\": \"tun-in\",\n      \"protocol\": \"tun\",\n      \"settings\": {\n        \"name\": \"xraytun0\",\n        \"mtu\": 1350\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"proxy\",\n      \"protocol\": \"vless\",\n      \"settings\": {\n        \"address\": \"example.com\",\n        \"port\": 443,\n        \"id\": \"11111111-2222-3333-4444-555555555555\",\n        \"encryption\": \"none\"\n      },\n      \"streamSettings\": {\n        \"network\": \"tcp\",\n        \"security\": \"tls\",\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        },\n        \"tlsSettings\": {\n          \"serverName\": \"example.com\"\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"direct\",\n      \"streamSettings\": {\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"block\",\n      \"settings\": {\n        \"firewall\": [\n          {\n            \"action\": \"block\",\n            \"delay\": 0,\n            \"logLevel\": \"none\",\n            \"reply\": {\n              \"type\": \"http\"\n            }\n          }\n        ]\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"drop\",\n      \"settings\": {\n        \"firewall\": [\n          {\n            \"action\": \"block\",\n            \"delay\": 0,\n            \"logLevel\": \"none\"\n          }\n        ]\n      }\n    },\n    {\n      \"protocol\": \"dns\",\n      \"tag\": \"dns-out\"\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"AsIs\",\n    \"rules\": [\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"port\": 53,\n        \"outboundTag\": \"dns-out\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"geoip:private\"\n        ],\n        \"domain\": [\n          \"geosite:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"outbound-dns-1\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"port\": 53,\n        \"outboundTag\": \"proxy\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"network\": \"tcp,udp\",\n        \"outboundTag\": \"proxy\"\n      }\n    ]\n  }\n}"
    }
   },
   {
    "uri": "trojan://pass@t.example.com:443?security=tls&type=ws&host=cdn.example.com&path=%2Fws#W",
    "expected": {
     "ok": true,
-    "config": "{\n  \"log\": {\n    \"loglevel\": \"info\"\n  },\n  \"dns\": {\n    \"hosts\": {\n      \"localhost\": [\n        \"127.0.0.1\",\n        \"::1\"\n      ],\n      \"ip6-localhost\": [\n        \"::1\"\n      ],\n      \"domain:gateway-magic.huskydg.dpdns.org\": [\n        \"198.18.0.1\",\n        \"fdfe:dcba:9876::1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"domain:googleapis.cn\": \"googleapis.com\",\n      \"gateway.local\": \"gateway.magicv2ray.huskydg.internal\",\n      \"hakumaworld.dpdns.org\": [\n        \"198.18.0.1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"dns.alidns.com\": [\n        \"223.5.5.5\",\n        \"223.6.6.6\",\n        \"2400:3200::1\",\n        \"2400:3200:baba::1\"\n      ],\n      \"dns.sse.cisco.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"dns.umbrella.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"one.one.one.one\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"1dot1dot1dot1.cloudflare-dns.com\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"dns.cloudflare.com\": [\n        \"162.159.61.8\",\n        \"172.64.41.8\",\n        \"2a06:98c1:52::8\",\n        \"2803:f800:53::8\"\n      ],\n      \"cloudflare-dns.com\": [\n        \"104.16.248.249\",\n        \"104.16.249.249\",\n        \"2606:4700::6810:f8f9\",\n        \"2606:4700::6810:f9f9\"\n      ],\n      \"engage.cloudflareclient.com\": [\n        \"162.159.192.1\",\n        \"2606:4700:d0::a29f:c001\"\n      ],\n      \"doh.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dot.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dns.google\": [\n        \"8.8.8.8\",\n        \"8.8.4.4\",\n        \"2001:4860:4860::8888\",\n        \"2001:4860:4860::8844\"\n      ],\n      \"dns.quad9.net\": [\n        \"9.9.9.9\",\n        \"149.112.112.112\",\n        \"2620:fe::fe\",\n        \"2620:fe::9\"\n      ],\n      \"dns.sb\": [\n        \"45.11.45.11\",\n        \"185.222.222.222\",\n        \"2a09::\",\n        \"2a11::\"\n      ],\n      \"common.dot.dns.yandex.net\": [\n        \"77.88.8.8\",\n        \"77.88.8.1\",\n        \"2a02:6b8::feed:0ff\",\n        \"2a02:6b8:0:1::feed:0ff\"\n      ]\n    },\n    \"servers\": [\n      {\n        \"id\": \"outbound-dns-1\",\n        \"tag\": \"outbound-dns-1\",\n        \"address\": \"localdns\",\n        \"purpose\": [\n          \"outbound\"\n        ],\n        \"timeoutMs\": 3000,\n        \"skipFallback\": true\n      },\n      \"https://one.one.one.one/dns-query\",\n      \"https://dns.google/dns-query\"\n    ],\n    \"queryStrategy\": \"UseIPv4\",\n    \"tag\": \"dns_out\"\n  },\n  \"inbounds\": [\n    {\n      \"tag\": \"socks-test-in\",\n      \"port\": 808,\n      \"listen\": \"127.17.1.3\",\n      \"protocol\": \"socks\",\n      \"settings\": {\n        \"auth\": \"noauth\",\n        \"udp\": true\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    },\n    {\n      \"tag\": \"tun-in\",\n      \"protocol\": \"tun\",\n      \"settings\": {\n        \"name\": \"xraytun0\",\n        \"mtu\": 1350\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"proxy\",\n      \"protocol\": \"trojan\",\n      \"settings\": {\n        \"address\": \"t.example.com\",\n        \"port\": 443,\n        \"password\": \"pass\"\n      },\n      \"streamSettings\": {\n        \"network\": \"ws\",\n        \"security\": \"tls\",\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        },\n        \"tlsSettings\": {\n          \"serverName\": \"\"\n        },\n        \"wsSettings\": {\n          \"path\": \"/ws\",\n          \"host\": \"cdn.example.com\",\n          \"heartbeatPeriod\": 30\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"direct\",\n      \"streamSettings\": {\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"block\",\n      \"settings\": {\n        \"firewall\": [\n          {\n            \"action\": \"block\",\n            \"delay\": 0,\n            \"logLevel\": \"none\",\n            \"reply\": {\n              \"type\": \"http\"\n            }\n          }\n        ]\n      }\n    },\n    {\n      \"protocol\": \"dns\",\n      \"tag\": \"dns-out\"\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"AsIs\",\n    \"rules\": [\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"port\": 53,\n        \"outboundTag\": \"dns-out\"\n      },\n      {\n        \"type\": \"field\",\n        \"domain\": [\n          \"geosite:google\"\n        ],\n        \"outboundTag\": \"proxy\"\n      },\n      {\n        \"type\": \"field\",\n        \"domain\": [\n          \"domain:gateway-magic.huskydg.dpdns.org\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"198.18.0.1\",\n          \"fdfe:dcba:9876::1\",\n          \"2001:db8:7872:6179::1\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"geoip:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"domain\": [\n          \"geosite:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"port\": \"443\",\n        \"network\": \"udp\",\n        \"outboundTag\": \"block\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"geoip:private\"\n        ],\n        \"domain\": [\n          \"geosite:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"outbound-dns-1\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"port\": 53,\n        \"outboundTag\": \"proxy\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"network\": \"tcp,udp\",\n        \"outboundTag\": \"proxy\"\n      }\n    ]\n  }\n}"
+    "config": "{\n  \"log\": {\n    \"loglevel\": \"info\"\n  },\n  \"dns\": {\n    \"hosts\": {\n      \"localhost\": [\n        \"127.0.0.1\",\n        \"::1\"\n      ],\n      \"ip6-localhost\": [\n        \"::1\"\n      ],\n      \"domain:gateway-magic.huskydg.dpdns.org\": [\n        \"198.18.0.1\",\n        \"fdfe:dcba:9876::1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"domain:googleapis.cn\": \"googleapis.com\",\n      \"gateway.local\": \"gateway.magicv2ray.huskydg.internal\",\n      \"hakumaworld.dpdns.org\": [\n        \"198.18.0.1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"dns.alidns.com\": [\n        \"223.5.5.5\",\n        \"223.6.6.6\",\n        \"2400:3200::1\",\n        \"2400:3200:baba::1\"\n      ],\n      \"dns.sse.cisco.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"dns.umbrella.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"one.one.one.one\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"1dot1dot1dot1.cloudflare-dns.com\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"dns.cloudflare.com\": [\n        \"162.159.61.8\",\n        \"172.64.41.8\",\n        \"2a06:98c1:52::8\",\n        \"2803:f800:53::8\"\n      ],\n      \"cloudflare-dns.com\": [\n        \"104.16.248.249\",\n        \"104.16.249.249\",\n        \"2606:4700::6810:f8f9\",\n        \"2606:4700::6810:f9f9\"\n      ],\n      \"engage.cloudflareclient.com\": [\n        \"162.159.192.1\",\n        \"2606:4700:d0::a29f:c001\"\n      ],\n      \"doh.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dot.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dns.google\": [\n        \"8.8.8.8\",\n        \"8.8.4.4\",\n        \"2001:4860:4860::8888\",\n        \"2001:4860:4860::8844\"\n      ],\n      \"dns.quad9.net\": [\n        \"9.9.9.9\",\n        \"149.112.112.112\",\n        \"2620:fe::fe\",\n        \"2620:fe::9\"\n      ],\n      \"dns.sb\": [\n        \"45.11.45.11\",\n        \"185.222.222.222\",\n        \"2a09::\",\n        \"2a11::\"\n      ],\n      \"common.dot.dns.yandex.net\": [\n        \"77.88.8.8\",\n        \"77.88.8.1\",\n        \"2a02:6b8::feed:0ff\",\n        \"2a02:6b8:0:1::feed:0ff\"\n      ]\n    },\n    \"servers\": [\n      {\n        \"id\": \"outbound-dns-1\",\n        \"tag\": \"outbound-dns-1\",\n        \"address\": \"localdns\",\n        \"purpose\": [\n          \"outbound\"\n        ],\n        \"timeoutMs\": 3000,\n        \"skipFallback\": true\n      },\n      \"https://one.one.one.one/dns-query\",\n      \"https://dns.google/dns-query\"\n    ],\n    \"queryStrategy\": \"UseIPv4\",\n    \"tag\": \"dns_out\"\n  },\n  \"inbounds\": [\n    {\n      \"tag\": \"socks-test-in\",\n      \"port\": 808,\n      \"listen\": \"127.17.1.3\",\n      \"protocol\": \"socks\",\n      \"settings\": {\n        \"auth\": \"noauth\",\n        \"udp\": true\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    },\n    {\n      \"tag\": \"tun-in\",\n      \"protocol\": \"tun\",\n      \"settings\": {\n        \"name\": \"xraytun0\",\n        \"mtu\": 1350\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"proxy\",\n      \"protocol\": \"trojan\",\n      \"settings\": {\n        \"address\": \"t.example.com\",\n        \"port\": 443,\n        \"password\": \"pass\"\n      },\n      \"streamSettings\": {\n        \"network\": \"ws\",\n        \"security\": \"tls\",\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        },\n        \"tlsSettings\": {\n          \"serverName\": \"\"\n        },\n        \"wsSettings\": {\n          \"path\": \"/ws\",\n          \"host\": \"cdn.example.com\",\n          \"heartbeatPeriod\": 30\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"direct\",\n      \"streamSettings\": {\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"block\",\n      \"settings\": {\n        \"firewall\": [\n          {\n            \"action\": \"block\",\n            \"delay\": 0,\n            \"logLevel\": \"none\",\n            \"reply\": {\n              \"type\": \"http\"\n            }\n          }\n        ]\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"drop\",\n      \"settings\": {\n        \"firewall\": [\n          {\n            \"action\": \"block\",\n            \"delay\": 0,\n            \"logLevel\": \"none\"\n          }\n        ]\n      }\n    },\n    {\n      \"protocol\": \"dns\",\n      \"tag\": \"dns-out\"\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"AsIs\",\n    \"rules\": [\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"port\": 53,\n        \"outboundTag\": \"dns-out\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"geoip:private\"\n        ],\n        \"domain\": [\n          \"geosite:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"outbound-dns-1\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"port\": 53,\n        \"outboundTag\": \"proxy\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"network\": \"tcp,udp\",\n        \"outboundTag\": \"proxy\"\n      }\n    ]\n  }\n}"
    }
   },
   {
    "uri": "freedom://direct",
    "expected": {
     "ok": true,
-    "config": "{\n  \"log\": {\n    \"loglevel\": \"info\"\n  },\n  \"dns\": {\n    \"hosts\": {\n      \"localhost\": [\n        \"127.0.0.1\",\n        \"::1\"\n      ],\n      \"ip6-localhost\": [\n        \"::1\"\n      ],\n      \"domain:gateway-magic.huskydg.dpdns.org\": [\n        \"198.18.0.1\",\n        \"fdfe:dcba:9876::1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"domain:googleapis.cn\": \"googleapis.com\",\n      \"gateway.local\": \"gateway.magicv2ray.huskydg.internal\",\n      \"hakumaworld.dpdns.org\": [\n        \"198.18.0.1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"dns.alidns.com\": [\n        \"223.5.5.5\",\n        \"223.6.6.6\",\n        \"2400:3200::1\",\n        \"2400:3200:baba::1\"\n      ],\n      \"dns.sse.cisco.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"dns.umbrella.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"one.one.one.one\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"1dot1dot1dot1.cloudflare-dns.com\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"dns.cloudflare.com\": [\n        \"162.159.61.8\",\n        \"172.64.41.8\",\n        \"2a06:98c1:52::8\",\n        \"2803:f800:53::8\"\n      ],\n      \"cloudflare-dns.com\": [\n        \"104.16.248.249\",\n        \"104.16.249.249\",\n        \"2606:4700::6810:f8f9\",\n        \"2606:4700::6810:f9f9\"\n      ],\n      \"engage.cloudflareclient.com\": [\n        \"162.159.192.1\",\n        \"2606:4700:d0::a29f:c001\"\n      ],\n      \"doh.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dot.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dns.google\": [\n        \"8.8.8.8\",\n        \"8.8.4.4\",\n        \"2001:4860:4860::8888\",\n        \"2001:4860:4860::8844\"\n      ],\n      \"dns.quad9.net\": [\n        \"9.9.9.9\",\n        \"149.112.112.112\",\n        \"2620:fe::fe\",\n        \"2620:fe::9\"\n      ],\n      \"dns.sb\": [\n        \"45.11.45.11\",\n        \"185.222.222.222\",\n        \"2a09::\",\n        \"2a11::\"\n      ],\n      \"common.dot.dns.yandex.net\": [\n        \"77.88.8.8\",\n        \"77.88.8.1\",\n        \"2a02:6b8::feed:0ff\",\n        \"2a02:6b8:0:1::feed:0ff\"\n      ]\n    },\n    \"servers\": [\n      {\n        \"id\": \"outbound-dns-1\",\n        \"tag\": \"outbound-dns-1\",\n        \"address\": \"localdns\",\n        \"purpose\": [\n          \"outbound\"\n        ],\n        \"timeoutMs\": 3000,\n        \"skipFallback\": true\n      },\n      \"https://one.one.one.one/dns-query\",\n      \"https://dns.google/dns-query\"\n    ],\n    \"queryStrategy\": \"UseIPv4\",\n    \"tag\": \"dns_out\"\n  },\n  \"inbounds\": [\n    {\n      \"tag\": \"socks-test-in\",\n      \"port\": 808,\n      \"listen\": \"127.17.1.3\",\n      \"protocol\": \"socks\",\n      \"settings\": {\n        \"auth\": \"noauth\",\n        \"udp\": true\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    },\n    {\n      \"tag\": \"tun-in\",\n      \"protocol\": \"tun\",\n      \"settings\": {\n        \"name\": \"xraytun0\",\n        \"mtu\": 1350\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"proxy\",\n      \"protocol\": \"freedom\",\n      \"streamSettings\": {\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"direct\",\n      \"streamSettings\": {\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"block\",\n      \"settings\": {\n        \"firewall\": [\n          {\n            \"action\": \"block\",\n            \"delay\": 0,\n            \"logLevel\": \"none\",\n            \"reply\": {\n              \"type\": \"http\"\n            }\n          }\n        ]\n      }\n    },\n    {\n      \"protocol\": \"dns\",\n      \"tag\": \"dns-out\"\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"AsIs\",\n    \"rules\": [\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"port\": 53,\n        \"outboundTag\": \"dns-out\"\n      },\n      {\n        \"type\": \"field\",\n        \"domain\": [\n          \"geosite:google\"\n        ],\n        \"outboundTag\": \"proxy\"\n      },\n      {\n        \"type\": \"field\",\n        \"domain\": [\n          \"domain:gateway-magic.huskydg.dpdns.org\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"198.18.0.1\",\n          \"fdfe:dcba:9876::1\",\n          \"2001:db8:7872:6179::1\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"geoip:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"domain\": [\n          \"geosite:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"port\": \"443\",\n        \"network\": \"udp\",\n        \"outboundTag\": \"block\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"geoip:private\"\n        ],\n        \"domain\": [\n          \"geosite:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"outbound-dns-1\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"port\": 53,\n        \"outboundTag\": \"proxy\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"network\": \"tcp,udp\",\n        \"outboundTag\": \"proxy\"\n      }\n    ]\n  }\n}"
+    "config": "{\n  \"log\": {\n    \"loglevel\": \"info\"\n  },\n  \"dns\": {\n    \"hosts\": {\n      \"localhost\": [\n        \"127.0.0.1\",\n        \"::1\"\n      ],\n      \"ip6-localhost\": [\n        \"::1\"\n      ],\n      \"domain:gateway-magic.huskydg.dpdns.org\": [\n        \"198.18.0.1\",\n        \"fdfe:dcba:9876::1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"domain:googleapis.cn\": \"googleapis.com\",\n      \"gateway.local\": \"gateway.magicv2ray.huskydg.internal\",\n      \"hakumaworld.dpdns.org\": [\n        \"198.18.0.1\",\n        \"2001:db8:7872:6179::1\"\n      ],\n      \"dns.alidns.com\": [\n        \"223.5.5.5\",\n        \"223.6.6.6\",\n        \"2400:3200::1\",\n        \"2400:3200:baba::1\"\n      ],\n      \"dns.sse.cisco.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"dns.umbrella.com\": [\n        \"208.67.220.220\",\n        \"208.67.222.222\",\n        \"2620:119:35::35\",\n        \"2620:119:53::53\"\n      ],\n      \"one.one.one.one\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"1dot1dot1dot1.cloudflare-dns.com\": [\n        \"1.1.1.1\",\n        \"1.0.0.1\",\n        \"2606:4700:4700::1111\",\n        \"2606:4700:4700::1001\"\n      ],\n      \"dns.cloudflare.com\": [\n        \"162.159.61.8\",\n        \"172.64.41.8\",\n        \"2a06:98c1:52::8\",\n        \"2803:f800:53::8\"\n      ],\n      \"cloudflare-dns.com\": [\n        \"104.16.248.249\",\n        \"104.16.249.249\",\n        \"2606:4700::6810:f8f9\",\n        \"2606:4700::6810:f9f9\"\n      ],\n      \"engage.cloudflareclient.com\": [\n        \"162.159.192.1\",\n        \"2606:4700:d0::a29f:c001\"\n      ],\n      \"doh.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dot.pub\": [\n        \"1.12.12.12\",\n        \"120.53.53.53\"\n      ],\n      \"dns.google\": [\n        \"8.8.8.8\",\n        \"8.8.4.4\",\n        \"2001:4860:4860::8888\",\n        \"2001:4860:4860::8844\"\n      ],\n      \"dns.quad9.net\": [\n        \"9.9.9.9\",\n        \"149.112.112.112\",\n        \"2620:fe::fe\",\n        \"2620:fe::9\"\n      ],\n      \"dns.sb\": [\n        \"45.11.45.11\",\n        \"185.222.222.222\",\n        \"2a09::\",\n        \"2a11::\"\n      ],\n      \"common.dot.dns.yandex.net\": [\n        \"77.88.8.8\",\n        \"77.88.8.1\",\n        \"2a02:6b8::feed:0ff\",\n        \"2a02:6b8:0:1::feed:0ff\"\n      ]\n    },\n    \"servers\": [\n      {\n        \"id\": \"outbound-dns-1\",\n        \"tag\": \"outbound-dns-1\",\n        \"address\": \"localdns\",\n        \"purpose\": [\n          \"outbound\"\n        ],\n        \"timeoutMs\": 3000,\n        \"skipFallback\": true\n      },\n      \"https://one.one.one.one/dns-query\",\n      \"https://dns.google/dns-query\"\n    ],\n    \"queryStrategy\": \"UseIPv4\",\n    \"tag\": \"dns_out\"\n  },\n  \"inbounds\": [\n    {\n      \"tag\": \"socks-test-in\",\n      \"port\": 808,\n      \"listen\": \"127.17.1.3\",\n      \"protocol\": \"socks\",\n      \"settings\": {\n        \"auth\": \"noauth\",\n        \"udp\": true\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    },\n    {\n      \"tag\": \"tun-in\",\n      \"protocol\": \"tun\",\n      \"settings\": {\n        \"name\": \"xraytun0\",\n        \"mtu\": 1350\n      },\n      \"sniffing\": {\n        \"enabled\": true,\n        \"destOverride\": [\n          \"http\",\n          \"tls\",\n          \"quic\"\n        ],\n        \"routeOnly\": false\n      }\n    }\n  ],\n  \"outbounds\": [\n    {\n      \"tag\": \"proxy\",\n      \"protocol\": \"freedom\",\n      \"streamSettings\": {\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"direct\",\n      \"streamSettings\": {\n        \"sockopt\": {\n          \"domainStrategy\": \"UseIP\",\n          \"happyEyeballs\": {\n            \"interleave\": 2,\n            \"maxConcurrentTry\": 4,\n            \"tryDelayMs\": 250\n          }\n        }\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"block\",\n      \"settings\": {\n        \"firewall\": [\n          {\n            \"action\": \"block\",\n            \"delay\": 0,\n            \"logLevel\": \"none\",\n            \"reply\": {\n              \"type\": \"http\"\n            }\n          }\n        ]\n      }\n    },\n    {\n      \"protocol\": \"freedom\",\n      \"tag\": \"drop\",\n      \"settings\": {\n        \"firewall\": [\n          {\n            \"action\": \"block\",\n            \"delay\": 0,\n            \"logLevel\": \"none\"\n          }\n        ]\n      }\n    },\n    {\n      \"protocol\": \"dns\",\n      \"tag\": \"dns-out\"\n    }\n  ],\n  \"routing\": {\n    \"domainStrategy\": \"AsIs\",\n    \"rules\": [\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"port\": 53,\n        \"outboundTag\": \"dns-out\"\n      },\n      {\n        \"type\": \"field\",\n        \"ip\": [\n          \"geoip:private\"\n        ],\n        \"domain\": [\n          \"geosite:private\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"outbound-dns-1\"\n        ],\n        \"outboundTag\": \"direct\"\n      },\n      {\n        \"type\": \"field\",\n        \"port\": 53,\n        \"outboundTag\": \"proxy\"\n      },\n      {\n        \"type\": \"field\",\n        \"inboundTag\": [\n          \"socks-test-in\",\n          \"tun-in\"\n        ],\n        \"network\": \"tcp,udp\",\n        \"outboundTag\": \"proxy\"\n      }\n    ]\n  }\n}"
    }
   },
   {
@@ -4053,137 +3309,13 @@
   "localDns": false,
   "fakeDnsLocal": false,
   "proMode": false,
-  "dnsPreset": "chinese",
+  "dnsPreset": "auto",
   "foreignDns": "https://one.one.one.one/dns-query, https://dns.google/dns-query",
   "directDns": "quic+local://223.5.5.5",
   "directDnsDomains": "geosite:cn, geosite:private",
   "customHosts": "",
   "policyGroups": [],
-  "routingRules": [
-   {
-    "remarks": "block exclude apps",
-    "locked": false,
-    "domain": "",
-    "ip": "",
-    "port": "",
-    "sourceIP": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1,fe80::/10",
-    "sourcePort": "",
-    "process": "__unknown_apps__",
-    "protocol": "",
-    "outboundTag": "block",
-    "enabled": false
-   },
-   {
-    "remarks": "代理Google",
-    "locked": false,
-    "domain": "geosite:google",
-    "ip": "",
-    "port": "",
-    "protocol": "",
-    "network": "",
-    "outboundTag": "proxy",
-    "enabled": true
-   },
-   {
-    "remarks": "Gateway Magic domain",
-    "locked": false,
-    "domain": "domain:gateway-magic.huskydg.dpdns.org",
-    "ip": "",
-    "port": "",
-    "protocol": "",
-    "network": "",
-    "outboundTag": "direct",
-    "enabled": true
-   },
-   {
-    "remarks": "Gateway Magic IP",
-    "locked": false,
-    "domain": "",
-    "ip": "198.18.0.1,fdfe:dcba:9876::1,2001:db8:7872:6179::1",
-    "port": "",
-    "protocol": "",
-    "network": "",
-    "outboundTag": "direct",
-    "enabled": true
-   },
-   {
-    "remarks": "绕过局域网IP",
-    "locked": false,
-    "domain": "",
-    "ip": "geoip:private",
-    "port": "",
-    "protocol": "",
-    "network": "",
-    "outboundTag": "direct",
-    "enabled": true
-   },
-   {
-    "remarks": "绕过局域网域名",
-    "locked": false,
-    "domain": "geosite:private",
-    "ip": "",
-    "port": "",
-    "protocol": "",
-    "network": "",
-    "outboundTag": "direct",
-    "enabled": true
-   },
-   {
-    "remarks": "绕过中国公共DNSIP",
-    "locked": false,
-    "domain": "",
-    "ip": "223.5.5.5,223.6.6.6,2400:3200::1,2400:3200:baba::1,119.29.29.29,1.12.12.12,120.53.53.53,2402:4e00::,2402:4e00:1::,180.76.76.76,2400:da00::6666,114.114.114.114,114.114.115.115,114.114.114.119,114.114.115.119,114.114.114.110,114.114.115.110,180.184.1.1,180.184.2.2,101.226.4.6,218.30.118.6,123.125.81.6,140.207.198.6,1.2.4.8,210.2.4.8,52.80.66.66,117.50.22.22,2400:7fc0:849e:200::4,2404:c2c0:85d8:901::4,117.50.10.10,52.80.52.52,2400:7fc0:849e:200::8,2404:c2c0:85d8:901::8,117.50.60.30,52.80.60.30",
-    "port": "",
-    "protocol": "",
-    "network": "",
-    "outboundTag": "direct",
-    "enabled": false
-   },
-   {
-    "remarks": "绕过中国公共DNS域名",
-    "locked": false,
-    "domain": "domain:alidns.com,domain:doh.pub,domain:dot.pub,domain:360.cn,domain:onedns.net",
-    "ip": "",
-    "port": "",
-    "protocol": "",
-    "network": "",
-    "outboundTag": "direct",
-    "enabled": false
-   },
-   {
-    "remarks": "绕过中国IP",
-    "locked": false,
-    "domain": "",
-    "ip": "geoip:cn",
-    "port": "",
-    "protocol": "",
-    "network": "",
-    "outboundTag": "direct",
-    "enabled": false
-   },
-   {
-    "remarks": "绕过中国域名",
-    "locked": false,
-    "domain": "geosite:cn",
-    "ip": "",
-    "port": "",
-    "protocol": "",
-    "network": "",
-    "outboundTag": "direct",
-    "enabled": false
-   },
-   {
-    "remarks": "阻断udp443",
-    "locked": false,
-    "domain": "",
-    "ip": "",
-    "port": "443",
-    "protocol": "",
-    "network": "udp",
-    "outboundTag": "block",
-    "enabled": true
-   }
-  ]
+  "routingRules": null
  },
  "populateEdit": [
   {
@@ -4191,7 +3323,7 @@
    "protocol": "vless",
    "isNew": false,
    "node": {
-    "id": "duluq549d",
+    "id": "rmgfd86c7",
     "name": "R",
     "protocol": "vless",
     "address": "example.com",
@@ -4813,7 +3945,7 @@
    "protocol": "vmess",
    "isNew": false,
    "node": {
-    "id": "2px7bbknp",
+    "id": "egmqha9hj",
     "name": "VM",
     "protocol": "vmess",
     "address": "1.2.3.4",
@@ -5435,7 +4567,7 @@
    "protocol": "trojan",
    "isNew": false,
    "node": {
-    "id": "q65urburw",
+    "id": "sn8ntncgh",
     "name": "T",
     "protocol": "trojan",
     "address": "t.example.com",
@@ -6057,7 +5189,7 @@
    "protocol": "shadowsocks",
    "isNew": false,
    "node": {
-    "id": "aoxz9kham",
+    "id": "jcd4z9sa9",
     "name": "SS",
     "protocol": "shadowsocks",
     "address": "s.example.com",
@@ -6679,7 +5811,7 @@
    "protocol": "hysteria2",
    "isNew": false,
    "node": {
-    "id": "2re7e0i2a",
+    "id": "e8307i61d",
     "name": "HY2",
     "protocol": "hysteria2",
     "address": "hy.example.com",
@@ -7302,7 +6434,7 @@
    "protocol": "wireguard",
    "isNew": false,
    "node": {
-    "id": "hfwoz701a",
+    "id": "q4cymhlk6",
     "name": "WG",
     "protocol": "wireguard",
     "address": "wg.example.com",
@@ -7924,7 +7056,7 @@
    "protocol": "masque",
    "isNew": false,
    "node": {
-    "id": "8jk705tjg",
+    "id": "l2ahgu3he",
     "name": "MQ",
     "protocol": "masque",
     "address": "mq.example.com",
@@ -8546,7 +7678,7 @@
    "protocol": "socks",
    "isNew": false,
    "node": {
-    "id": "ncyxajse1",
+    "id": "dpnswj1ws",
     "name": "S5",
     "protocol": "socks",
     "address": "127.0.0.1",
@@ -9168,7 +8300,7 @@
    "protocol": "http",
    "isNew": false,
    "node": {
-    "id": "29kvyemjn",
+    "id": "xpokaf4jk",
     "name": "HP",
     "protocol": "http",
     "address": "proxy.example.com",
@@ -9790,7 +8922,7 @@
    "protocol": "vless",
    "isNew": false,
    "node": {
-    "id": "8dvigyo7n",
+    "id": "zf5n7z0i2",
     "name": "SP",
     "protocol": "vless",
     "address": "example.com",
@@ -10412,7 +9544,7 @@
    "protocol": "trojan",
    "isNew": false,
    "node": {
-    "id": "6bixzbm39",
+    "id": "y7inrhddh",
     "name": "SD",
     "protocol": "trojan",
     "address": "t.example.com",

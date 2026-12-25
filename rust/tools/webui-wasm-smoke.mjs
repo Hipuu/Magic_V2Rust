@@ -453,8 +453,8 @@ await new Promise((r) => setTimeout(r, 20));
 // traffic/latency monitors, proxy info, Shizuku card, deep links ----
 const batch5Fns = [
   'extractUrisFromText', 'parseSubUserinfo', 'buildNodeKey', 'parseProxyUri', 'getFullNodeDetails',
-  'serializeNodeDetailsToUri', '_normalizeFinalMask', '_nodeRemark', '_findNodeByRemark',
-  '_collectRouteNodeUris', 'dnsSettingsFor', 'dnsSetting', '_dropMark255Text', '_stripMark255',
+  'serializeNodeDetailsToUri', '_normalizeFinalMask', '_nodeRemark',
+  'dnsSettingsFor', 'dnsSetting', '_dropMark255Text', '_stripMark255',
   '_stripSockoptMarks', '_isGroupNode', '_toGroup', '_allPolicyGroups', '_findPolicyGroup',
   '_policyGroupNodes', '_enabledGroupRuleIds', '_collectPolicyGroupsResolved', '_activeIsGroup',
   '_migrateLegacyPolicyGroups', '_cyrb53', '_uniqueNodeId', '_hashNodeId', '_ruleHasProcess',

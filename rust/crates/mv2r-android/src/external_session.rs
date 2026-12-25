@@ -121,7 +121,7 @@ pub const NETWORK_KEYS: [(&str, &str); 7] = [
     ("lanProxyCidrs", "s:2000"),
 ];
 
-pub const BUILTIN_TAGS: [&str; 3] = ["proxy", "direct", "block"];
+pub const BUILTIN_TAGS: [&str; 4] = ["proxy", "direct", "block", "drop"];
 pub const IFACE_RE: &str = r"^[A-Za-z0-9_.:+-]{1,15}$";
 pub const DOMAIN_RE: &str = r"^[A-Za-z0-9*_.-]{1,253}$";
 pub const HOST_MATCHER_RE: &str = r"^(?:domain|full|keyword|geosite):[A-Za-z0-9*_.@!-]{1,240}$|^ext:[A-Za-z0-9_.-]{1,64}\.dat:[A-Za-z0-9_.@!-]{1,100}$";

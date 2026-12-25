@@ -1591,6 +1591,52 @@ pub(crate) mod web {
         js_async::spawn(refresh_proxy_info_impl());
     }
 
+    /// Real ping of the server through the running proxy (`_testServerResponse`).
+    /// `ksu.latencyProbe` (LatencyProbe.java) measures a warm connection, like
+    /// "Check HTTP"; without that bridge call (remote WebUI, older APK) it
+    /// falls back to a fresh request, which counts the handshakes.
+    /// Independent of the IP lookup, so it shows even if that fails.
+    async fn test_server_response_impl() {
+        let Some(el) = dom::el("pinfo-server") else {
+            return;
+        };
+        dom::set_class(&el, "");
+        dom::set_text(&el, &t("pinfo_server_checking"));
+        let has_bridge = dom::ksu()
+            .map(|k| dom::has_method(&k, "latencyProbe"))
+            .unwrap_or(false);
+        let ms: Option<f64> = if has_bridge {
+            // drop a connection left from an earlier node, so this measures the current one
+            if let Some(k) = dom::ksu() {
+                if dom::has_method(&k, "latencyProbeReset") {
+                    let _ = dom::call_method(&k, "latencyProbeReset", &[]);
+                }
+            }
+            match js_async::JsFuture::new(latency_probe_keep_alive_js()).await {
+                Ok(v) => v.as_f64().filter(|n| n.is_finite()),
+                Err(_) => None,
+            }
+        } else {
+            match js_async::JsFuture::new(latency_probe_fresh_js()).await {
+                Ok(v) => v.as_f64().filter(|n| n.is_finite()),
+                Err(_) => None,
+            }
+        };
+        let Some(el) = dom::el("pinfo-server") else {
+            return;
+        };
+        match ms {
+            None => {
+                dom::set_class(&el, "error");
+                dom::set_text(&el, &t("pinfo_server_failed"));
+            }
+            Some(ms) => {
+                dom::set_class(&el, "ok");
+                dom::set_text(&el, &format!("{} ms", num_js(ms.round())));
+            }
+        }
+    }
+
     pub async fn refresh_proxy_info_impl() {
         if PINFO_BUSY.with(|b| b.get()) {
             return;
@@ -1606,6 +1652,8 @@ pub(crate) mod web {
         }
         pinfo_state(&t("pinfo_checking"), "busy");
         let race = fetch_geo_race_js();
+        // Runs in parallel with the IP lookup; "Check again" stays disabled until both are done.
+        let server_test = test_server_response_impl();
         let result = match js_async::JsFuture::new(race).await {
             Ok(v) => crate::from_js(v).unwrap_or(Value::Null),
             Err(_) => Value::Null,
@@ -1632,6 +1680,7 @@ pub(crate) mod web {
             }
             pinfo_state(&t("pinfo_failed"), "error");
         }
+        server_test.await;
         PINFO_BUSY.with(|b| b.set(false));
         if let Some(b) = &btn {
             dom::set_bool_prop(b.as_ref(), "disabled", false);

@@ -1382,9 +1382,9 @@
       "disabled": false,
       "name": "Grouped",
       "meta": "process: com.a",
-      "warn": true,
-      "warn_text": "This routing rule may not work",
-      "warn_hint": "Process rules need Android 10+ and RouteOnly turned on",
+      "warn": false,
+      "warn_text": null,
+      "warn_hint": null,
       "badge": {
        "class": "routing-rule-outbound-badge tag-group",
        "text": "Auto",
@@ -1599,7 +1599,7 @@
       "meta": "process: com.a",
       "warn": true,
       "warn_text": "This routing rule may not work",
-      "warn_hint": "Process rules need Android 10+ and RouteOnly turned on",
+      "warn_hint": "Process rules need Android 10+",
       "badge": {
        "class": "routing-rule-outbound-badge tag-group",
        "text": "Auto",
@@ -2193,6 +2193,13 @@
       "pressed": false
      },
      {
+      "tag": "button",
+      "class": "btn-menu-trigger",
+      "text": "drop",
+      "type": "button",
+      "pressed": false
+     },
+     {
       "tag": "details",
       "label": "2 (1)",
       "open": false,
@@ -2275,6 +2282,14 @@
        "outboundTag": "block"
       },
       "summary": "block",
+      "pressed": true,
+      "open": false
+     },
+     {
+      "value": {
+       "outboundTag": "drop"
+      },
+      "summary": "drop",
       "pressed": true,
       "open": false
      },
@@ -2410,6 +2425,13 @@
       "pressed": false
      },
      {
+      "tag": "button",
+      "class": "btn-menu-trigger",
+      "text": "drop",
+      "type": "button",
+      "pressed": false
+     },
+     {
       "tag": "details",
       "label": "2 (1)",
       "open": false,
@@ -2492,6 +2514,14 @@
        "outboundTag": "block"
       },
       "summary": "block",
+      "pressed": true,
+      "open": false
+     },
+     {
+      "value": {
+       "outboundTag": "drop"
+      },
+      "summary": "drop",
       "pressed": true,
       "open": false
      },
@@ -2627,6 +2657,13 @@
       "pressed": true
      },
      {
+      "tag": "button",
+      "class": "btn-menu-trigger",
+      "text": "drop",
+      "type": "button",
+      "pressed": false
+     },
+     {
       "tag": "details",
       "label": "2 (1)",
       "open": false,
@@ -2709,6 +2746,14 @@
        "outboundTag": "block"
       },
       "summary": "block",
+      "pressed": true,
+      "open": false
+     },
+     {
+      "value": {
+       "outboundTag": "drop"
+      },
+      "summary": "drop",
       "pressed": true,
       "open": false
      },
@@ -2844,6 +2889,13 @@
       "pressed": false
      },
      {
+      "tag": "button",
+      "class": "btn-menu-trigger",
+      "text": "drop",
+      "type": "button",
+      "pressed": false
+     },
+     {
       "tag": "details",
       "label": "2 (1)",
       "open": false,
@@ -2926,6 +2978,14 @@
        "outboundTag": "block"
       },
       "summary": "block",
+      "pressed": true,
+      "open": false
+     },
+     {
+      "value": {
+       "outboundTag": "drop"
+      },
+      "summary": "drop",
       "pressed": true,
       "open": false
      },
@@ -3061,6 +3121,13 @@
       "pressed": false
      },
      {
+      "tag": "button",
+      "class": "btn-menu-trigger",
+      "text": "drop",
+      "type": "button",
+      "pressed": false
+     },
+     {
       "tag": "details",
       "label": "2 (1)",
       "open": false,
@@ -3143,6 +3210,14 @@
        "outboundTag": "block"
       },
       "summary": "block",
+      "pressed": true,
+      "open": false
+     },
+     {
+      "value": {
+       "outboundTag": "drop"
+      },
+      "summary": "drop",
       "pressed": true,
       "open": false
      },
@@ -3278,6 +3353,13 @@
       "pressed": false
      },
      {
+      "tag": "button",
+      "class": "btn-menu-trigger",
+      "text": "drop",
+      "type": "button",
+      "pressed": false
+     },
+     {
       "tag": "details",
       "label": "2 (1)",
       "open": false,
@@ -3360,6 +3442,14 @@
        "outboundTag": "block"
       },
       "summary": "block",
+      "pressed": true,
+      "open": false
+     },
+     {
+      "value": {
+       "outboundTag": "drop"
+      },
+      "summary": "drop",
       "pressed": true,
       "open": false
      },
@@ -3495,6 +3585,13 @@
       "pressed": false
      },
      {
+      "tag": "button",
+      "class": "btn-menu-trigger",
+      "text": "drop",
+      "type": "button",
+      "pressed": false
+     },
+     {
       "tag": "details",
       "label": "2 (1)",
       "open": false,
@@ -3577,6 +3674,14 @@
        "outboundTag": "block"
       },
       "summary": "block",
+      "pressed": true,
+      "open": false
+     },
+     {
+      "value": {
+       "outboundTag": "drop"
+      },
+      "summary": "drop",
       "pressed": true,
       "open": false
      },
@@ -3712,6 +3817,13 @@
       "pressed": false
      },
      {
+      "tag": "button",
+      "class": "btn-menu-trigger",
+      "text": "drop",
+      "type": "button",
+      "pressed": false
+     },
+     {
       "tag": "details",
       "label": "2 (1)",
       "open": true,
@@ -3794,6 +3906,14 @@
        "outboundTag": "block"
       },
       "summary": "block",
+      "pressed": true,
+      "open": false
+     },
+     {
+      "value": {
+       "outboundTag": "drop"
+      },
+      "summary": "drop",
       "pressed": true,
       "open": false
      },
@@ -3933,6 +4053,13 @@
       "pressed": false
      },
      {
+      "tag": "button",
+      "class": "btn-menu-trigger",
+      "text": "drop",
+      "type": "button",
+      "pressed": false
+     },
+     {
       "tag": "details",
       "label": "2 (1)",
       "open": false,
@@ -4020,6 +4147,14 @@
      },
      {
       "value": {
+       "outboundTag": "drop"
+      },
+      "summary": "drop",
+      "pressed": true,
+      "open": false
+     },
+     {
+      "value": {
        "outboundTag": "B",
        "subscriptionId": "s_two",
        "nodeId": "b"
@@ -4101,6 +4236,13 @@
       "text": "block",
       "type": "button",
       "pressed": false
+     },
+     {
+      "tag": "button",
+      "class": "btn-menu-trigger",
+      "text": "drop",
+      "type": "button",
+      "pressed": false
      }
     ],
     "ontoggle": true,
@@ -4126,6 +4268,14 @@
        "outboundTag": "block"
       },
       "summary": "block",
+      "pressed": true,
+      "open": false
+     },
+     {
+      "value": {
+       "outboundTag": "drop"
+      },
+      "summary": "drop",
       "pressed": true,
       "open": false
      }
@@ -4213,6 +4363,13 @@
       "pressed": false
      },
      {
+      "tag": "button",
+      "class": "btn-menu-trigger",
+      "text": "drop",
+      "type": "button",
+      "pressed": false
+     },
+     {
       "tag": "details",
       "label": "2 (1)",
       "open": false,
@@ -4295,6 +4452,14 @@
        "outboundTag": "block"
       },
       "summary": "block",
+      "pressed": true,
+      "open": false
+     },
+     {
+      "value": {
+       "outboundTag": "drop"
+      },
+      "summary": "drop",
       "pressed": true,
       "open": false
      },

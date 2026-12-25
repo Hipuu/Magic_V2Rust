@@ -28,6 +28,7 @@ function applyI18n() {
     // "auto" stays selected while no language has been chosen explicitly.
     if (select) select.value = advSettings.lang ? currentLang : 'auto';
     document.documentElement.lang = ({ 'zh': 'zh-CN', 'zh-tw': 'zh-TW' })[currentLang] || currentLang;
+    document.documentElement.dir = currentLang === 'fa' ? 'rtl' : 'ltr';
 }
 
 // Maps the system / WebView locale list (navigator.languages, most preferred
@@ -273,9 +274,10 @@ function _ensureSubscriptionIds() {
     return changed;
 }
 
-function saveProfiles() {
+// `callback` (optional) runs once the file is written; the write is asynchronous.
+function saveProfiles(callback) {
     _ensureSubscriptionIds();
-    writeFileB64(PROFILES_FILE, utoa(JSON.stringify(profiles)));
+    writeFileB64(PROFILES_FILE, utoa(JSON.stringify(profiles)), callback);
     syncAutocheckList();
     syncProviderNodesToNative();
 }
@@ -301,11 +303,11 @@ function syncProviderNodesToNative() {
     } catch (e) { /* best effort */ }
 }
 
-function saveActiveConfig() {
+function saveActiveConfig(callback) {
     if (activeConfig) {
-        writeFileB64(ACTIVE_FILE, activeConfig);
+        writeFileB64(ACTIVE_FILE, activeConfig, callback);
     } else {
-        execShell(`rm -f ${shQuote(ACTIVE_FILE)}`, () => {});
+        execShell(`rm -f ${shQuote(ACTIVE_FILE)}`, callback || (() => {}));
     }
 }
 
@@ -957,6 +959,7 @@ document.addEventListener('DOMContentLoaded', () => {
         _migrateNodeIds();
         renderProfiles();
         syncAutocheckList();
+        sioAfterReload();
         importPendingSublist();
         checkDeepLink();
         checkProviderSync();
@@ -969,6 +972,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
  
+// Turning Spoof SNI on suggests the server's own domain as the spoof domain. A value the user
+// already has is kept, and an IP address is never suggested (it is not a valid SNI).
+function onSpoofToggle() {
+    const spoof = document.getElementById('edit-spoof');
+    if (document.getElementById('edit-spoof-enabled').checked && !spoof.value.trim()) {
+        const address = document.getElementById('edit-address').value.trim();
+        if (address.includes('.') && !isIpAddr(address.replace(/^\[|\]$/g, ''))) spoof.value = address;
+    }
+    updateSpoofUi();
+}
+
 // Spoof SNI toggle of the node editor: the fields only show while it is on. Every method except
 // decoy222 needs the root engine (raw packets), so non-root mode offers decoy222 only.
 function updateSpoofUi() {
@@ -1272,6 +1286,27 @@ function _fetchGeoRace() {
     });
 }
 
+// Real ping of the server through the running proxy. ksu.latencyProbe (LatencyProbe.java) sends a warm-up
+// request and times only the second one on the same connection, like "Check HTTP", so the handshakes are not
+// counted. Without that bridge call (remote WebUI, older APK) it falls back to a fresh request, which counts them.
+// Independent of the IP lookup, so it shows even if that fails.
+async function _testServerResponse() {
+    const el = document.getElementById('pinfo-server');
+    if (!el) return;
+    el.className = '';
+    el.textContent = t('pinfo_server_checking');
+    let ms;
+    if (window.ksu && typeof ksu.latencyProbe === 'function') {
+        // drop a connection left from an earlier node, so this measures the current one
+        if (typeof ksu.latencyProbeReset === 'function') ksu.latencyProbeReset();
+        ms = await _latencyProbeKeepAlive();
+    } else {
+        ms = await _latencyProbeFresh();
+    }
+    el.className = ms === null ? 'error' : 'ok';
+    el.textContent = ms === null ? t('pinfo_server_failed') : Math.round(ms) + ' ms';
+}
+
 async function refreshProxyInfo() {
     if (_pinfoBusy) return;
     _pinfoBusy = true;
@@ -1280,6 +1315,7 @@ async function refreshProxyInfo() {
     if (btn) btn.disabled = true;
     if (panel) panel.classList.add('loading');
     _pinfoState(t('pinfo_checking'), 'busy');
+    const serverTest = _testServerResponse();
     try {
         // api.ip.sb and ipwho.is are queried in parallel; the first reply that is
         // valid AND complete wins. An incomplete reply is only used when the
@@ -1308,6 +1344,7 @@ async function refreshProxyInfo() {
         _pinfoSet('lon', d.longitude);
         _pinfoState(ms !== null ? t('pinfo_check_ok', { ms }) : '', ms !== null ? 'ok' : '');
     } finally {
+        await serverTest;   // "Check again" stays disabled until both are done
         _pinfoBusy = false;
         if (btn) btn.disabled = false;
         if (panel) panel.classList.remove('loading');
@@ -2008,7 +2045,7 @@ function parseProxyUri(uri) {
 
 // Legacy rules use the first matching remark. New selections also store the
 // subscription and node IDs; their display names need not be unique.
-const ROUTING_BUILTIN_TAGS_UI = ['proxy', 'direct', 'block'];
+const ROUTING_BUILTIN_TAGS_UI = ['proxy', 'direct', 'block', 'drop'];
 
 function _nodeRemark(node) {
     return (node && (node.name || node.address)) || '';
@@ -4715,8 +4752,13 @@ function _switchTabNow(tabId, evt) {
 let _aboutInited = false;
 
 function onAboutTabOpened() {
+    if (!_donorsLoaded) loadDonors();      // tried again on the next visit until it succeeds
     if (_aboutInited) return;
     _aboutInited = true;
+
+    document.getElementById('donate-bank-name').textContent = DONATE_BANK.bank;
+    document.getElementById('donate-bank-account').textContent = DONATE_BANK.account;
+    document.getElementById('donate-bank-holder').textContent = DONATE_BANK.holder;
 
     document.querySelectorAll('[data-about-link]').forEach(el => {
         const url = ABOUT_LINKS[el.dataset.aboutLink];
@@ -4733,6 +4775,82 @@ function onAboutTabOpened() {
         document.getElementById('about-version').textContent = version;
         document.getElementById('about-version-row').hidden = false;
     });
+}
+
+function copyDonateAccount() {
+    navigator.clipboard.writeText(DONATE_BANK.account)
+        .then(() => showToast(t('about_donate_copied'), 'success'))
+        .catch(() => showToast(t('about_donate_copy_failed'), 'error'));
+}
+
+let _donorsLoaded = false;
+let _donorsLoading = false;
+
+// Returns [{ name, amount, link }] in file order, or null when the body is not a donor list.
+function parseDonors(body) {
+    let data;
+    try { data = JSON.parse(body); } catch (e) { return null; }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    return Object.entries(data).map(([name, value]) => {
+        const info = value && typeof value === 'object' ? value : { donated: value };
+        return {
+            name,
+            amount: typeof info.donated === 'string' ? info.donated : '',
+            link: typeof info.link === 'string' && /^https?:\/\/[^\s'"]+$/i.test(info.link) ? info.link : ''
+        };
+    });
+}
+
+// The list is downloaded text: it only ever reaches the page through textContent and a checked href.
+function renderDonors(donors) {
+    const list = document.getElementById('donor-list');
+    list.textContent = '';
+    donors.forEach(donor => {
+        const row = document.createElement(donor.link ? 'a' : 'div');
+        row.className = 'about-donor';
+        if (donor.link) {
+            row.href = donor.link;
+            row.addEventListener('click', (e) => openExternalLink(e, row));
+        }
+        const name = document.createElement('span');
+        name.className = 'about-donor-name';
+        name.textContent = donor.name;
+        const amount = document.createElement('span');
+        amount.className = 'about-donor-amount';
+        amount.textContent = donor.amount;
+        row.appendChild(name);
+        row.appendChild(amount);
+        list.appendChild(row);
+    });
+}
+
+async function loadDonors() {
+    if (_donorsLoading) return;
+    _donorsLoading = true;
+    const status = document.getElementById('donor-status');
+    const retry = document.getElementById('donor-retry');
+    const say = (key) => {
+        status.hidden = !key;
+        if (!key) return;
+        status.setAttribute('data-i18n', key);     // follows a language change
+        status.textContent = t(key);
+    };
+    retry.hidden = true;
+    say('about_donors_loading');
+    try {
+        const r = await httpRequest({ url: DONATION_LIST_URL, socks: await _socksIfRunning(), maxBytes: 1024 * 1024 });
+        const donors = r.ok ? parseDonors(r.body) : null;
+        if (!donors) {
+            say('about_donors_failed');
+            retry.hidden = false;
+            return;
+        }
+        renderDonors(donors);
+        say(donors.length ? '' : 'about_donors_empty');
+        _donorsLoaded = true;
+    } finally {
+        _donorsLoading = false;
+    }
 }
 
 // WebUI WebViews don't reliably hand target=_blank links to a browser, so go
@@ -5024,7 +5142,8 @@ function updateDnsSummary() {
     if (!el) return;
     const select = document.getElementById('set-dns-preset');
     const s = applyDnsPreset(Object.assign({}, advSettings, { dnsPreset: select ? select.value : advSettings.dnsPreset }));
-    el.textContent = t('dns_summary', {
+    const auto = select && select.value === 'auto';
+    el.textContent = (auto ? t(`dns_preset_${resolveDnsPresetName('auto')}`) + ' · ' : '') + t('dns_summary', {
         direct: parseDnsEntries(s.directDns).length,
         domains: parseDnsEntries(s.directDnsDomains).length,
         proxy: parseDnsEntries(s.foreignDns).length,
@@ -5268,7 +5387,8 @@ function bindSettingsToFormView() {
     document.getElementById('set-localdns').checked = advSettings.localDns || false;
     document.getElementById('set-fakedns-local').checked = advSettings.fakeDnsLocal || false;
     document.getElementById('set-dns-preset').value =
-        Object.prototype.hasOwnProperty.call(DNS_PRESETS, advSettings.dnsPreset) ? advSettings.dnsPreset : 'custom';
+        advSettings.dnsPreset === 'auto' || Object.prototype.hasOwnProperty.call(DNS_PRESETS, advSettings.dnsPreset)
+            ? advSettings.dnsPreset : 'custom';
     syncDnsPreset();
     updateDnsGroupVisibility();
     
@@ -5306,7 +5426,9 @@ function bindSettingsToFormView() {
     migrateLanBypassSetting();
     renderLanBypassList();
 
-    if (!Array.isArray(advSettings.routingRules)) advSettings.routingRules = [];
+    // null/missing: never had rules. An empty array is the user's choice and stays.
+    if (advSettings.routingRules == null) advSettings.routingRules = buildRoutingPreset('auto');
+    else if (!Array.isArray(advSettings.routingRules)) advSettings.routingRules = [];
     renderRoutingRules();
     syncDomainStrategyForm();
 
@@ -5861,9 +5983,9 @@ function dropCategory(order) {
     renderProfiles();
 }
 
-// A rule with "process" needs Android 10+ (the owner of a connection is looked up through
-// ConnectivityManager.getConnectionOwnerUid / the socket tables) and RouteOnly: without it, sniffing
-// rewrites the destination and the lookup can no longer find the app's socket.
+// A rule with "process" needs Android 10+: the owner of a connection is looked up through
+// ConnectivityManager.getConnectionOwnerUid / the socket tables. RouteOnly is not needed: Xray looks the
+// owner up with the original target, so sniffing cannot break it (XTLS/Xray-core#7623).
 function _ruleHasProcess(rule) {
     const p = rule && rule.process;
     if (Array.isArray(p)) return p.some(x => String(x).trim());
@@ -5874,16 +5996,8 @@ function _ruleMayNotWork(rule) {
     if (!_ruleHasProcess(rule)) return false;
     const k = window.ksu;
     const sdk = (k && typeof k.sdk === 'function') ? Number(k.sdk()) : NaN;
-    if (!isNaN(sdk) && sdk < 29) return true;
-    const cb = document.getElementById('set-routeonly');
-    const routeOnly = cb ? cb.checked : !!advSettings.routeOnly;
-    return !routeOnly;
+    return !isNaN(sdk) && sdk < 29;
 }
-
-// The RouteOnly switch changes the warning of every rule at once.
-document.addEventListener('change', (e) => {
-    if (e.target && e.target.id === 'set-routeonly') renderRoutingRules();
-});
 
 function renderRoutingRules() {
     const container = document.getElementById('routing-rules-container');
@@ -6059,6 +6173,7 @@ function _populateRuleOutboundSelect(rule = {}) {
     addOption(list, t('opt_outbound_proxy'), { outboundTag: 'proxy' }, builtin === 'proxy');
     addOption(list, t('opt_outbound_direct'), { outboundTag: 'direct' }, builtin === 'direct');
     addOption(list, t('opt_outbound_block'), { outboundTag: 'block' }, builtin === 'block');
+    addOption(list, t('opt_outbound_drop'), { outboundTag: 'drop' }, builtin === 'drop');
     for (const [name, cat] of Object.entries(profiles)) {
         const count = cat?.nodes?.filter(n => !_isGroupNode(n)).length;
         if (!count) continue;
@@ -6405,9 +6520,20 @@ function persistRoutingRules() {
 // included (a deliberate reset, unlike a preset import which keeps locked
 // rules). domainStrategy is a separate setting and is left alone.
 async function resetRoutingRulesToDefault() {
-    const ok = await showConfirm(t('confirm_reset_rules'));
+    // The preset picker lives in the confirm dialog only for this question.
+    const select = document.createElement('select');
+    select.id = 'reset-rules-preset';
+    select.style.cssText = 'width:100%; margin-top:14px; padding:10px 14px; font:inherit; font-size:14px;'
+        + 'color:var(--md-on-surface); background:var(--md-surface-3); border:1px solid var(--md-outline); border-radius:var(--md-shape-md);';
+    [['auto', t('dns_preset_auto')], ['global', t('dns_preset_global')], ['china', t('dns_preset_chinese')],
+     ['russia', t('dns_preset_russian')], ['iran', t('dns_preset_iranian')]]
+        .forEach(([value, label]) => select.add(new Option(label, value)));
+    const answer = showConfirm(t('confirm_reset_rules'));
+    document.getElementById('confirm-modal-message').after(select);
+    const ok = await answer;
+    select.remove();
     if (!ok) return;
-    advSettings.routingRules = JSON.parse(ROUTING_RULES_DEFAULTS_JSON);
+    advSettings.routingRules = buildRoutingPreset(select.value);
     renderRoutingRules();
     persistRoutingRules();
     showToast(t('toast_rules_reset'), 'success');

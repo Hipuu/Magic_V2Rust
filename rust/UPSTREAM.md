@@ -13,11 +13,11 @@ reads it. Current baseline:
 | what | value |
 |---|---|
 | upstream repo | `https://github.com/vincentng295/Magic_V2Ray.git` |
-| upstream branch | `alpha` |
-| pinned commit | `5ce42ed99d5e6ef0a8bf94cccc2bb91e72c50be9` ("rounded corners", 2026-12-22) |
-| module version | `v7.1.6-alpha` / `versionCode 252` |
-| Go engine reference | `vincentng295/Xray-core` branch `huskydg/xhuskydg` @ `238bdaf4982bcd97e969b449cf40980ef09a9dc2` |
-| our engine fork | `Hipuu/xray-rust` branch `huskydg/xhuskydg` (submodule `core/xray-rs`; current commit `c1b4e464`, includes alpha port `49632b06` and spoof/decoy `8ffc9c20`) |
+| upstream branch | `alpha` (stable release tag `v8.0.1`) |
+| pinned commit | `bc2b12f4ec2a60f83e89922877c4afb698e9fa15` ("[release] v8.0.1", 2026-12-25) |
+| module version | `v8.0.1` / `versionCode 255` |
+| Go engine reference | `vincentng295/Xray-core` branch `huskydg/xhuskydg` @ `4eda90ce68488fe9f17dbabbd9328a923d6c6c17` (Xray-core v26.12.22 `cb0b20ee` + 19 fork commits) |
+| our engine fork | `Hipuu/xray-rust` branch `huskydg/xhuskydg` (submodule `core/xray-rs`; current commit `5188e05d`, includes FakeDNS persistence `f5db0cd4`, v8.0.1 engine port `ef61621c`, Android SocketAddrExt fix `4a52200c`, oracle pin `6fd0d317`, Android TPROXY fix `5188e05d`) |
 | WebUI JS reference | `rust/references/webroot/` (exported from the pinned commit) |
 
 The `upstream` git remote is expected to exist:
@@ -132,6 +132,7 @@ Other oracles kept outside the WebUI: Go desktop tests (`desktop/*_test.go`) are
 |---|---|---|
 | 2026-12-20 | base `4c566da` (v7.1.6 main) | initial Rust rewrite (U1–U17), oracle-driven |
 | 2026-12-22 -> 2026-12-23 | `4c566da` -> `5ce42ed` (alpha, 27 commits) | **completed 2026-12-23**: baseline moved to alpha; ported WebUI/core JS, static webroot/HTML/CSS/icons, Java SubUpdater/SubUpdateJobService + alpha app deltas, helper C TPROXY/routing/iface/exclude/xray changes, engine TLS SNI spoof + freedom firewall/reply, module/desktop icons, version `v7.1.6-alpha` / 252. The engine gaps first tracked in `PARITY.md` section 8 were closed in fork commits `8ffc9c20` (decoy222 + desktop spoof, AutoLowTTL for Linux/Android) and `c1b4e464` (Android raw `memfd_create` syscall); verification limits are recorded there. |
+| 2026-12-24 -> 2026-12-25 | `5ce42ed` -> `bc2b12f` (stable `v8.0.1`, 16 commits) | **completed 2026-12-25**: baseline moved to stable v8.0.1 / 255; ported WebUI/core JS (country-aware DNS+routing presets, donor page, spoof suggestion, real ping, sync restore, app-like shell, server response status, process rules without routeOnly, FakeDNS sniffing), Persian RTL i18n + `values-fa` strings, IPv6 route gating in `mv2r-android`, shim 36 classes, workspace version 8.0.1; engine reference moved to `4eda90ce` and ported in `Hipuu/xray-rust` `f5db0cd4` + `ef61621c` + `4a52200c` + `6fd0d317` + `5188e05d` (FakeDNS persistence, flow-metadata SOCKS inbound, process-identity routing, gateway host, `tls+local://`, DNS purpose wiring, two-week browser versions, MASQUE retry, header-custom UDP limits, Windows oversized-datagram skip, mKCP empty segments, Vision record boundaries, Android TPROXY); emulator-found WebUI state bridge fix (`main_shell` advSettings mirror); remaining Go-fork gaps recorded in `PARITY.md` section 9 (TURN finalmask, Chromium h2 imitation, rawpacket/fakehello, `MV_DNS_SYSTEM_FD`, reused-connection probe delay, XDNS DoH). |
 
 ## Alpha delta checklist (4c566da → 5ce42ed)
 
@@ -152,3 +153,36 @@ output is the authoritative file list; summary of areas:
   methods wrong-sequence/wrong-checksum/wrong-ack/wrong-md5/wrong-timestamp/low-ttl/decoy222, auto
   low-ttl), freedom `firewall` + `reply`, policy-group failover support (loopback), etc.
 - **Version**: `module/module.prop` → `v7.1.6-alpha` / 252; desktop icon.
+
+## Stable v8.0.1 delta checklist (5ce42ed → bc2b12f)
+
+Per-commit / per-area status is in [`PARITY.md`](PARITY.md) section 9. Summary:
+
+- **Engine Go fork** (`238bdaf` → `4eda90ce`, Xray-core v26.12.22 + 19 fork commits):
+  ported in `core/xray-rs` (`f5db0cd4`, `ef61621c`, `4a52200c`, `6fd0d317`, `5188e05d`): FakeDNS
+  persistence via `MV_FAKEDNS_MAPS_FD`, bpf2socks flow-metadata SOCKS inbound, process-identity
+  routing (Android/Linux/Windows owner lookup), dynamic gateway host, `tls://` + `tls+local://`,
+  DNS purpose routing, MASQUE establish retry, two-week Chrome/Firefox cadence + Edge UA,
+  header-custom UDP size limits, Windows oversized-datagram skip, mKCP empty segments, XTLS
+  Vision record boundaries, Android TPROXY. Open gaps recorded: finalmask TURN, Chromium h2
+  imitation, rawpacket/fakehello, `MV_DNS_SYSTEM_FD` dynamic system DNS list,
+  reused-connection probe delay, XDNS DoH.
+- **WebUI JS**: country-aware DNS/routing presets (auto/global/chinese/russian/iranian),
+  donation page, Spoof SNI server-domain suggestion, real ping, synchronous backup restore,
+  app-like shell (overflow/selection/back handling), proxy HTTP response status, process rules
+  without routeOnly, FakeDNS sniffing kept on. Emulator-found fix: `main_shell` advSettings
+  bridge now uses the app_state mirror so language choice (fa RTL), domain strategy and
+  routing-rule reorder persist.
+- **WebUI static/i18n**: shipped `index.html`/`style.css` synced, 997 i18n keys in 6 languages,
+  Persian RTL, `values-fa/strings.xml`.
+- **Android**: IPv6 route gating in `mv2r-android` (`vpn_plan`, `vpn_runtime`, `nonroot_env`,
+  `android_jni`); shim 36 classes at v8.0.1/255.
+- **Version/build**: workspace `8.0.1`, module `v8.0.1`/255, webui WASM rebuilt, xray + helper +
+  bpf2socks + busybox prebuilts rebuilt, both APKs rebuilt release-signed; the desktop zip is
+  built by the Build workflow's Windows job on the tag (no desktop source changed).
+- **Verification**: host fmt/clippy/tests green; rooted emulator x86_64 pass on 2026-12-25
+  (TUN + TPROXY traffic, bpf2socks fail-closed on the emulator kernel, gateway host DNS,
+  v8.0.1 WebUI pages incl. donation page + donors list + real ping, Persian RTL persistence).
+- **Oracles**: `tools/reality-oracle/masquerade` replaced `github.com/xtls/xray-core` with
+  `github.com/vincentng295/Xray-core @ 4eda90ce`; `scripts/verify-oracle-fixtures.py` checks the
+  per-module pin; fixtures regenerated and verify exactly. gRPC oracle keeps upstream v26.11.9.

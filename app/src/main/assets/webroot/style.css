@@ -266,6 +266,8 @@ header h1 {
     min-width: 0;
 }
 .pinfo-panel.loading .pinfo-row > b { opacity: .4; }
+.pinfo-row > b.ok { color: var(--md-success); }
+.pinfo-row > b.error { color: var(--md-error); }
 
 /* Inline loading row shown under a subscription category while it is fetched */
 .category-loading {
@@ -475,6 +477,37 @@ header h1 {
     color: var(--md-outline);
 }
 .about-link-icon { flex-shrink: 0; color: var(--md-outline); }
+
+.about-bank {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 4px;
+    padding: 12px 14px;
+    background: var(--md-surface-2);
+    border-radius: var(--md-shape-sm);
+    font-size: 14px;
+    color: var(--md-on-surface);
+}
+.about-bank b { user-select: all; }
+.about-bank .btn { flex: none; width: auto; }
+.about-donor {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 2px;
+    border-bottom: 1px solid var(--md-outline-variant);
+    font-size: 14px;
+    color: var(--md-on-surface);
+    text-decoration: none;
+}
+.about-donor:last-child { border-bottom: none; }
+a.about-donor .about-donor-name { color: var(--md-primary); }
+.about-donor-name { min-width: 0; overflow-wrap: anywhere; }
+.about-donor-amount { flex: none; color: var(--md-on-surface-variant); }
+
+#donor-retry[hidden] { display: none; }
 
 .about-license {
     margin: 12px 0 0;
@@ -3778,3 +3811,16 @@ select option {
 .exclude-cbs { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .exclude-inst { display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 72px; text-align: center; }
 .exclude-inst small { font-size: 10px; line-height: 1.1; opacity: .75; overflow-wrap: anywhere; }
+
+/* The UI behaves like an app: no text highlight or long-press callout on labels, buttons and cards.
+   Fields, logs and code blocks stay selectable so their text can be copied or pasted. */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, [contenteditable="true"],
+.log-output, .log-output *, pre, pre * { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+
+/* Right-to-left languages: addresses, URIs and code stay left-to-right. */
+[dir="rtl"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+[dir="rtl"] textarea,
+[dir="rtl"] pre,
+[dir="rtl"] code,
+[dir="rtl"] .dns-item-text { direction: ltr; text-align: left; }

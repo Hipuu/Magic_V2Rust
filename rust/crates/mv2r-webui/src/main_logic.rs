@@ -682,16 +682,14 @@ pub fn hy2_obfs_cleanup(
 // Routing / domain strategy / reorder
 // ---------------------------------------------------------------------------
 
-/// `_ruleMayNotWork(rule)`: a process rule needs Android 10+ and RouteOnly.
-/// `sdk` is `Number(ksu.sdk())` (`NaN` when the bridge is absent).
-pub fn rule_may_not_work(rule: Option<&Value>, sdk: f64, route_only: bool) -> bool {
+/// `_ruleMayNotWork(rule)`: a process rule needs Android 10+ (process rules
+/// no longer require routeOnly). `sdk` is `Number(ksu.sdk())` (`NaN` when
+/// the bridge is absent).
+pub fn rule_may_not_work(rule: Option<&Value>, sdk: f64) -> bool {
     if !mv2r_core::webui_misc::rule_has_process(rule) {
         return false;
     }
-    if !sdk.is_nan() && sdk < 29.0 {
-        return true;
-    }
-    !route_only
+    !sdk.is_nan() && sdk < 29.0
 }
 
 pub const DOMAIN_STRATEGY_VALUES: [&str; 3] = ["AsIs", "IPIfNonMatch", "IPOnDemand"];
@@ -938,6 +936,7 @@ pub fn about_link(key: &str) -> Option<&'static str> {
         "releases" => Some("https://github.com/vincentng295/Magic_V2Ray/releases/latest"),
         "issues" => Some("https://github.com/vincentng295/Magic_V2Ray/issues"),
         "website" => Some("https://magicv2ray.duckdns.org/"),
+        "paypal" => Some("https://paypal.me/huskydg"),
         "xray" => Some("https://github.com/XTLS/Xray-core"),
         "openxtun" => Some("https://github.com/vincentng295/openxtun"),
         "curl" => Some("https://github.com/vvb2060/curl-android"),
@@ -975,6 +974,66 @@ pub fn is_valid_external_url(url: &str) -> bool {
         && !rest
             .chars()
             .any(|c| is_js_whitespace(c) || c == '\'' || c == '"')
+}
+
+/// `parseDonors(body)`: the donation JSON object as `[{name, amount, link}]`
+/// in file order (`{ "name": "amount" }` or `{ "name": { donated, link } }`),
+/// or `None` when the body is not a JSON object. `link` is kept only for
+/// valid external URLs.
+pub fn parse_donors(body: &str) -> Option<Vec<Value>> {
+    let data: Value = serde_json::from_str(body).ok()?;
+    let map = data.as_object()?;
+    let mut out = Vec::with_capacity(map.len());
+    for (name, value) in map {
+        let info = match value {
+            Value::Object(_) => value.clone(),
+            other => {
+                let mut m = serde_json::Map::new();
+                m.insert("donated".into(), other.clone());
+                Value::Object(m)
+            }
+        };
+        let amount = match info.get("donated") {
+            Some(Value::String(s)) => s.clone(),
+            _ => String::new(),
+        };
+        let link = match info.get("link") {
+            Some(Value::String(s)) if is_valid_external_url(s) => s.clone(),
+            _ => String::new(),
+        };
+        out.push(json!({
+            "name": name,
+            "amount": amount,
+            "link": link,
+        }));
+    }
+    Some(out)
+}
+
+/// `onSpoofToggle()`: when Spoof SNI is switched on and the spoof field is
+/// empty, suggests the server's own domain (anything with a dot that is not
+/// an IP address; surrounding `[` `]` are stripped before the IP check).
+/// Returns the value to put in `#edit-spoof`, or `None` to keep it.
+pub fn spoof_toggle_suggestion(
+    enabled: bool,
+    spoof_value: &str,
+    address_value: &str,
+) -> Option<String> {
+    if !enabled || !js_trim(spoof_value).is_empty() {
+        return None;
+    }
+    let address = js_trim(address_value);
+    if !address.contains('.') {
+        return None;
+    }
+    let stripped = address
+        .strip_prefix('[')
+        .map(|s| s.strip_suffix(']').unwrap_or(s))
+        .unwrap_or_else(|| address.strip_suffix(']').unwrap_or(address));
+    if is_ip_addr(stripped) {
+        return None;
+    }
+    Some(address.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -1437,15 +1496,7 @@ pub fn rule_may_not_work_js(rule: JsValue) -> bool {
             },
             _ => f64::NAN,
         };
-        let route_only = if let Some(cb) = dom::el("set-routeonly") {
-            dom::get_prop(&cb, "checked").is_truthy()
-        } else {
-            page_adv_settings()
-                .get("routeOnly")
-                .map(|v| truthy(Some(v)))
-                .unwrap_or(false)
-        };
-        rule_may_not_work(rule_val.as_ref(), sdk, route_only)
+        rule_may_not_work(rule_val.as_ref(), sdk)
     }
     #[cfg(not(target_arch = "wasm32"))]
     {

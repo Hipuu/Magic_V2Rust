@@ -812,7 +812,14 @@ pub fn prepare_settings_for_form(adv: &Value) -> Value {
         map.shift_remove("preferIpv6");
     }
     settings_migrate::migrate_lan_bypass_setting(&mut a);
-    if !matches!(a.get("routingRules"), Some(Value::Array(_))) {
+    // null/missing: never had rules (built from the country preset). An empty
+    // array is the user's choice and stays.
+    if a.get("routingRules").map(|v| v.is_null()).unwrap_or(true) {
+        let preset = mv2r_core::settings::build_routing_preset("auto", None);
+        if let Some(map) = a.as_object_mut() {
+            map.insert("routingRules".into(), preset);
+        }
+    } else if !matches!(a.get("routingRules"), Some(Value::Array(_))) {
         if let Some(map) = a.as_object_mut() {
             map.insert("routingRules".into(), Value::Array(vec![]));
         }
@@ -918,9 +925,11 @@ pub fn load_state_js(callback: JsValue) {
 // ---- profiles / active config persistence --------------------------------
 
 #[wasm_bindgen(js_name = saveProfiles)]
-pub fn save_profiles_js() {
+pub fn save_profiles_js(callback: JsValue) {
     #[cfg(target_arch = "wasm32")]
-    web::save_profiles();
+    web::save_profiles_cb(callback);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = callback;
 }
 
 #[wasm_bindgen(js_name = syncProviderNodesToNative)]
@@ -962,9 +971,11 @@ pub fn provider_node_list_js(cat: JsValue) -> JsValue {
 }
 
 #[wasm_bindgen(js_name = saveActiveConfig)]
-pub fn save_active_config_js() {
+pub fn save_active_config_js(callback: JsValue) {
     #[cfg(target_arch = "wasm32")]
-    web::save_active_config();
+    web::save_active_config_cb(callback);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = callback;
 }
 
 #[wasm_bindgen(js_name = resolveXrayConfigChecked)]
@@ -1781,13 +1792,19 @@ pub(crate) mod web {
     }
 
     pub fn save_profiles() {
+        save_profiles_cb(JsValue::UNDEFINED);
+    }
+
+    /// `saveProfiles(callback)`: `callback` (optional) runs once the file is
+    /// written; the write is asynchronous.
+    pub fn save_profiles_cb(callback: JsValue) {
         let mut profiles = st::profiles();
         if core_profiles::ensure_subscription_ids(&mut profiles) {
             st::set_profiles(&profiles);
         }
         let b64 = crate::utoa_js(&to_js_json(&profiles));
         let paths = run_paths();
-        shell::write_file_b64_global(&paths.profiles_file, &b64, JsValue::UNDEFINED);
+        shell::write_file_b64_global(&paths.profiles_file, &b64, callback);
         sync_autocheck_list();
         sync_provider_nodes_to_native();
     }
@@ -1817,14 +1834,25 @@ pub(crate) mod web {
     }
 
     pub fn save_active_config() {
+        save_active_config_cb(JsValue::UNDEFINED);
+    }
+
+    /// `saveActiveConfig(callback)`: writes `activeConfig` or removes the file
+    /// when it is empty; `callback` runs once done.
+    pub fn save_active_config_cb(callback: JsValue) {
         let paths = run_paths();
         match st::active_config() {
             Some(ac) => {
-                shell::write_file_b64_global(&paths.active_file, &ac, JsValue::UNDEFINED);
+                shell::write_file_b64_global(&paths.active_file, &ac, callback);
             }
             None => {
                 let cmd = format!("rm -f {}", sh_quote(&paths.active_file));
-                shell::exec_shell_impl(&cmd, JsValue::UNDEFINED);
+                let cb = if callback.is_undefined() || callback.is_null() {
+                    Closure::once_into_js(|| {})
+                } else {
+                    callback
+                };
+                shell::exec_shell_impl(&cmd, cb);
             }
         }
     }
@@ -3453,7 +3481,16 @@ pub(crate) mod web {
                 .len()
                 .to_string()
         };
-        let msg = crate::i18n::tr(
+        let auto = dom::el("set-dns-preset")
+            .map(|e| dom::get_value(&e) == "auto")
+            .unwrap_or(false);
+        let mut msg = String::new();
+        if auto {
+            let resolved = mv2r_core::dns::resolve_dns_preset_name("auto", None);
+            msg.push_str(&crate::i18n::tr(&format!("dns_preset_{resolved}"), &[]));
+            msg.push_str(" \u{00b7} ");
+        }
+        msg.push_str(&crate::i18n::tr(
             "dns_summary",
             &[
                 ("direct", &count("directDns")),
@@ -3461,7 +3498,7 @@ pub(crate) mod web {
                 ("proxy", &count("foreignDns")),
                 ("outbound", &count("dnsOutboundDomain")),
             ],
-        );
+        ));
         dom::set_text(&el, &msg);
     }
 
@@ -3668,7 +3705,7 @@ pub(crate) mod web {
         set_c("set-localdns", truthy_key("localDns"));
         set_c("set-fakedns-local", truthy_key("fakeDnsLocal"));
         let preset_val = match adv.get("dnsPreset").and_then(Value::as_str) {
-            Some(p) if mv2r_core::dns::has_dns_preset(p) => p.to_string(),
+            Some(p) if p == "auto" || mv2r_core::dns::has_dns_preset(p) => p.to_string(),
             _ => "custom".to_string(),
         };
         set_v("set-dns-preset", &preset_val);
@@ -3772,6 +3809,7 @@ pub(crate) mod web {
         migrate_node_ids();
         crate::dashboard::web::render_profiles_impl();
         sync_autocheck_list();
+        st::call_or("sioAfterReload", &[], || {});
         st::call_or("importPendingSublist", &[], || {});
         st::call_or("checkDeepLink", &[], || {});
         st::call_or("checkProviderSync", &[], || {});
@@ -4086,7 +4124,19 @@ mod tests {
         assert_eq!(prepared["queryStrategy"], "UseIPv6");
         assert!(prepared.get("preferIpv6").is_none());
         assert!(prepared.get("includeLan").is_none());
-        assert_eq!(prepared["routingRules"], json!([]));
+        // null/missing routingRules: built from the auto country preset; [] stays [].
+        assert_eq!(
+            prepared["routingRules"],
+            mv2r_core::settings::build_routing_preset("auto", None)
+        );
+        assert!(prepared["routingRules"].as_array().unwrap().len() >= 7);
+        let empty = json!({"routingRules": []});
+        assert_eq!(prepare_settings_for_form(&empty)["routingRules"], json!([]));
+        let custom = json!({"routingRules": "bad"});
+        assert_eq!(
+            prepare_settings_for_form(&custom)["routingRules"],
+            json!([])
+        );
         // non-localDns keeps DNS settings at defaults for the config
         let adv2 = json!({"localDns": false, "directDns": "9.9.9.9"});
         let prepared2 = prepare_settings_for_form(&adv2);

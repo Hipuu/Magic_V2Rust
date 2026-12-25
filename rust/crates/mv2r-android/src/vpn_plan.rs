@@ -195,11 +195,12 @@ pub fn build_tun_plan(
         routes.push(("0.0.0.0".to_string(), 0));
         dns_servers.push(DNS_V4[0].to_string());
         dns_servers.push(DNS_V4[1].to_string());
-        // IPv6 always enters the tunnel while routed: with IPv6 off it must
-        // not leak out of the physical interface, so it is captured and
-        // dropped by xray (config.nonroot.json drops `::/0`).
-        routes.push(("::".to_string(), 0));
+        // "Enable IPv6" off: the Builder gets no IPv6 address, route or DNS server (and no
+        // allowFamily(AF_INET6)), so Android adds an unreachable ::/0 route to the VPN network
+        // and IPv6 fails at once with ENETUNREACH, neither entering the tunnel nor leaving
+        // through the physical interface. Do not call allowBypass().
         if v6 {
+            routes.push(("::".to_string(), 0));
             dns_servers.push(DNS_V6.to_string());
         }
     }
@@ -881,10 +882,8 @@ mod tests {
         assert_eq!(plan.session, "Magic V2Ray");
         assert_eq!(plan.mtu, 1400);
         assert_eq!(plan.addresses, vec![("198.18.0.1".to_string(), 16)]);
-        assert_eq!(
-            plan.routes,
-            vec![("0.0.0.0".to_string(), 0), ("::".to_string(), 0)]
-        );
+        // "Enable IPv6" off: no IPv6 route at all (Android adds an unreachable ::/0 route).
+        assert_eq!(plan.routes, vec![("0.0.0.0".to_string(), 0)]);
         assert_eq!(plan.dns_servers, vec!["1.1.1.1", "1.0.0.1"]);
         assert_eq!(plan.metered, Some(false)); // sdk 30 >= 29
                                                // API 30 < 33: no excludeRoute for LAN bypass.
@@ -956,14 +955,12 @@ mod tests {
             .exclude_routes
             .contains(&("::ffff:0:0".parse::<IpAddr>().unwrap(), 96)));
 
-        // IPv6 off, API 33: IPv6 LAN ranges skipped, IPv4 kept; ::/0 route still present.
+        // IPv6 off, API 33: IPv6 LAN ranges skipped, IPv4 kept; no ::/0 route (Android adds an
+        // unreachable ::/0 route to the VPN network when the builder has no IPv6 address).
         let plan = build_tun_plan(&json!({}), true, 33, "pkg", &[]);
         assert_eq!(plan.addresses, vec![("198.18.0.1".to_string(), 16)]);
         assert_eq!(plan.dns_servers, vec!["1.1.1.1", "1.0.0.1"]);
-        assert_eq!(
-            plan.routes,
-            vec![("0.0.0.0".to_string(), 0), ("::".to_string(), 0)]
-        );
+        assert_eq!(plan.routes, vec![("0.0.0.0".to_string(), 0)]);
         assert_eq!(plan.exclude_routes.len(), 13); // 13 IPv4 LAN CIDRs in LAN_CIDRS
         assert!(plan.exclude_routes.iter().all(|(ip, _)| ip.is_ipv4()));
 

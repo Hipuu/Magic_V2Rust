@@ -2146,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "mv2r-android"
-version = "7.1.6"
+version = "8.0.1"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -2168,7 +2168,7 @@ dependencies = [
 
 [[package]]
 name = "mv2r-busybox"
-version = "7.1.6"
+version = "8.0.1"
 dependencies = [
  "base64 0.22.1",
  "libc",
@@ -2178,12 +2178,13 @@ dependencies = [
 
 [[package]]
 name = "mv2r-core"
-version = "7.1.6"
+version = "8.0.1"
 dependencies = [
  "base64 0.22.1",
  "fancy-regex",
  "getrandom 0.3.4",
  "indexmap",
+ "js-sys",
  "regex",
  "serde",
  "serde_json",
@@ -2192,7 +2193,7 @@ dependencies = [
 
 [[package]]
 name = "mv2r-desktop"
-version = "7.1.6"
+version = "8.0.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2221,7 +2222,7 @@ dependencies = [
 
 [[package]]
 name = "mv2r-helper"
-version = "7.1.6"
+version = "8.0.1"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -2235,7 +2236,7 @@ dependencies = [
 
 [[package]]
 name = "mv2r-webui"
-version = "7.1.6"
+version = "8.0.1"
 dependencies = [
  "base64 0.22.1",
  "fancy-regex",
@@ -4712,7 +4713,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "7.1.6"
+version = "8.0.1"
 dependencies = [
  "base64 0.22.1",
  "serde_json",

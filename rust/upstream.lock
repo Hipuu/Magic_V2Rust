@@ -1,16 +1,16 @@
 {
   "repo": "https://github.com/vincentng295/Magic_V2Ray.git",
   "branch": "alpha",
-  "commit": "5ce42ed99d5e6ef0a8bf94cccc2bb91e72c50be9",
-  "version": "v7.1.6-alpha",
-  "version_code": 252,
+  "commit": "bc2b12f4ec2a60f83e89922877c4afb698e9fa15",
+  "version": "v8.0.1",
+  "version_code": 255,
   "engine": {
     "repo": "https://github.com/vincentng295/Xray-core.git",
     "branch": "huskydg/xhuskydg",
-    "commit": "238bdaf4982bcd97e969b449cf40980ef09a9dc2",
+    "commit": "4eda90ce68488fe9f17dbabbd9328a923d6c6c17",
     "rust_fork": "https://github.com/Hipuu/xray-rust.git",
     "rust_branch": "huskydg/xhuskydg"
   },
   "reference_webroot": "rust/references/webroot",
-  "synced_at": "2026-12-22"
+  "synced_at": "2026-12-24"
 }

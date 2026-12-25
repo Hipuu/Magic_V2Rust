@@ -17,3 +17,6 @@ url.workspace = true
 regex.workspace = true
 fancy-regex.workspace = true
 getrandom.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"

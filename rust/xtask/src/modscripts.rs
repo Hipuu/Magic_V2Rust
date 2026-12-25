@@ -24,8 +24,8 @@ use std::path::{Path, PathBuf};
 
 pub const MODULE_ID: &str = "magic_v2ray";
 pub const MODULE_NAME: &str = "Magic V2Ray";
-pub const MODULE_VERSION: &str = "v7.1.6-alpha";
-pub const MODULE_VERSION_CODE: u32 = 252;
+pub const MODULE_VERSION: &str = "v8.0.1";
+pub const MODULE_VERSION_CODE: u32 = 255;
 pub const MODULE_AUTHOR: &str = "HuskyDG @vincentng295";
 pub const MODULE_DESCRIPTION: &str =
     "A system-level transparent proxy routing engine using Xray-core";
@@ -805,8 +805,8 @@ mod tests {
         for line in [
             "id=magic_v2ray",
             "name=Magic V2Ray",
-            "version=v7.1.6-alpha",
-            "versionCode=252",
+            "version=v8.0.1",
+            "versionCode=255",
             "author=HuskyDG @vincentng295",
             "updateJson=https://vincentng295.github.io/magic-v2ray-site/update.json",
             "debug=0",
@@ -909,7 +909,7 @@ mod tests {
         fs::create_dir_all(repo.join("module/META-INF/com/google/android")).unwrap();
         fs::write(
             repo.join("module/module.prop"),
-            render_module_prop().replace("version=v7.1.6-alpha", "version=v9.9.9"),
+            render_module_prop().replace("version=v8.0.1", "version=v9.9.9"),
         )
         .unwrap();
         fs::write(
@@ -953,7 +953,7 @@ mod tests {
                 .unwrap();
         }
         assert!(action.contains("VERSION=\"v9.9.9\""));
-        assert!(action.contains("VERSION_CODE=\"252\""));
+        assert!(action.contains("VERSION_CODE=\"255\""));
         assert!(
             action.contains("BASE_URL=\"https://github.com/owner/repo/releases/download/v9.9.9\"")
         );

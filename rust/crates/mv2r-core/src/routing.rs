@@ -10,7 +10,7 @@ use regex::Regex;
 use serde_json::Value;
 use std::sync::OnceLock;
 
-pub const ROUTING_BUILTIN_TAGS: [&str; 3] = ["proxy", "direct", "block"];
+pub const ROUTING_BUILTIN_TAGS: [&str; 4] = ["proxy", "direct", "block", "drop"];
 pub const ROUTING_PROCESS_UNKNOWN: &str = "__unknown_apps__";
 pub const ANDROID_PER_USER_RANGE: i64 = 100_000;
 pub const EXT_OUTBOUND_PREFIX: &str = "ext:";

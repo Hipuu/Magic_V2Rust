@@ -3,7 +3,7 @@
 //!
 //! The tables are extracted from the reference `i18n.js` by
 //! `rust/tools/dump-i18n.mjs` into `data/i18n.json` and embedded at compile
-//! time. All five languages (en, zh, zh-tw, vi, ru; 959 keys each) are present.
+//! time. All six languages (en, zh, zh-tw, vi, ru, fa; 997 keys each) are present.
 //!
 //! Globals exported to the page (same names as the original JS):
 //! * `t(key, variables)` — translation lookup + `{var}` interpolation with JS
@@ -26,7 +26,7 @@ use wasm_bindgen::prelude::*;
 const I18N_JSON: &str = include_str!("../data/i18n.json");
 
 /// Languages in the order they appear in `i18n.js`.
-pub const LANGUAGES: [&str; 5] = ["en", "zh", "zh-tw", "vi", "ru"];
+pub const LANGUAGES: [&str; 6] = ["en", "zh", "zh-tw", "vi", "ru", "fa"];
 pub const DEFAULT_LANG: &str = "en";
 
 fn tables() -> &'static Value {
@@ -458,7 +458,7 @@ mod tests {
     #[test]
     fn all_tables_are_embedded_with_the_same_keys() {
         let en = keys("en");
-        assert_eq!(en.len(), 979);
+        assert_eq!(en.len(), 997);
         let mut en_sorted = en.clone();
         en_sorted.sort();
         for lang in LANGUAGES {

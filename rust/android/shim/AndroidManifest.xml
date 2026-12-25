@@ -5,8 +5,8 @@
      (rikka.shizuku.ShizukuProvider) is omitted because the Shizuku library is not bundled. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.huskydg.magicv2ray"
-    android:versionCode="252"
-    android:versionName="v7.1.6-alpha">
+    android:versionCode="255"
+    android:versionName="v8.0.1">
 
     <uses-sdk
         android:minSdkVersion="26"
@@ -29,6 +29,7 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <application
+        android:supportsRtl="true"
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
