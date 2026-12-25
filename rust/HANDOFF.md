@@ -545,8 +545,10 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   selection (Persian RTL, `"lang":"fa"` saved, survives restart), domain strategy and
   routing-rule reorder work. Prebuilts rebuilt for both ABIs (xray `4e0ca613...` arm64 /
   `0197a9d2...` x86_64; helper `83ad8a1a...` / `2e3b5e3b...`; bpf2socks, busybox), both
-  APKs rebuilt release-signed (`7645b9e7...`, v8.0.1/255); desktop zip is built by the
-  Build workflow's Windows job on the tag. Host checks: rust workspace fmt/clippy clean,
+  APKs rebuilt release-signed (`7645b9e7...`, v8.0.1/255); desktop zip rebuilt locally
+  (`magic_v2rust-pc-x86_64-pc-windows-msvc.zip`, 29,076,031 B, 268 entries, sha256
+  `b235244e...`, fresh release engine `xray-rust.exe` 28,543,488 B passes `config check`) and
+  by the Build workflow's Windows job. Host checks: rust workspace fmt/clippy clean,
   `cargo test --workspace` green, engine suites green (with the same 10 environment-caused
   Windows failures listed in PARITY section 9), masquerade oracle fixtures 9/9 exact, gRPC
   fixtures JSON-equal, wasm smoke OK. Rooted emulator x86_64 pass on 2026-12-25 (release

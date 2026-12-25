@@ -178,8 +178,8 @@ Per-commit / per-area status is in [`PARITY.md`](PARITY.md) section 9. Summary:
 - **Android**: IPv6 route gating in `mv2r-android` (`vpn_plan`, `vpn_runtime`, `nonroot_env`,
   `android_jni`); shim 36 classes at v8.0.1/255.
 - **Version/build**: workspace `8.0.1`, module `v8.0.1`/255, webui WASM rebuilt, xray + helper +
-  bpf2socks + busybox prebuilts rebuilt, both APKs rebuilt release-signed; the desktop zip is
-  built by the Build workflow's Windows job on the tag (no desktop source changed).
+  bpf2socks + busybox prebuilts rebuilt, both APKs rebuilt release-signed; desktop zip rebuilt
+  locally (268 entries, 29,076,031 B) and by the Build workflow's Windows job.
 - **Verification**: host fmt/clippy/tests green; rooted emulator x86_64 pass on 2026-12-25
   (TUN + TPROXY traffic, bpf2socks fail-closed on the emulator kernel, gateway host DNS,
   v8.0.1 WebUI pages incl. donation page + donors list + real ping, Persian RTL persistence).

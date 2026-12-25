@@ -742,9 +742,11 @@ Upstream delta `5ce42ed -> bc2b12f` (per-commit review):
       oracle fixtures 9/9 masquerade exact + gRPC JSON-equal; wasm smoke OK.
       Prebuilts rebuilt: xray arm64 `4e0ca613…` / x86_64 `0197a9d2…`; helper arm64
       `83ad8a1a…` / x86_64 `2e3b5e3b…`; bpf2socks + busybox rebuilt; both APKs rebuilt
-      release-signed (`7645b9e7…`, v8.0.1/255). The desktop zip is built by the Build
-      workflow's Windows job on the tag (no desktop source changed; `mv2r-desktop` tests
-      pass in the workspace run).
+      release-signed (`7645b9e7…`, v8.0.1/255); desktop zip rebuilt locally
+      (`rust/dist/magic_v2rust-pc-x86_64-pc-windows-msvc.zip`, 29,076,031 B, 268 entries,
+      sha256 `b235244e…`, fresh release `xray-rust.exe` 28,543,488 B accepted a
+      `socks-direct` example via `config check`; bundled webroot `index.html`/`style.css` and
+      WASM pkg match the v8.0.1 tree) and also built by the Build workflow's Windows job.
 - [x] **Rooted emulator pass 2026-12-25 (AVD `morphx`, android-34 x86_64 userdebug,
       release-signed `magic_v2rust-x86_64.apk`, module installed with the bootstrap helper):**
       TUN mode `running`, `xraytun0` MTU 1350, gstatic generate_204 → 204 through the tun,
