@@ -110,5 +110,6 @@ Stable v8.0.1 deltas mapped to Rust targets (authoritative file-to-target map: `
 | `app/src/main/assets/webroot/{index.html,style.css}` | shipped `app/src/main/assets/webroot` (WASM shell kept) |
 | `app/src/main/res/values-fa/strings.xml`, `app/src/main/AndroidManifest.xml` | `rust/android` shim resources + manifest generator (`xtask/src/android/shim.rs`) |
 | `app/src/main/java/**` (`MagicVpnService`, `NonRootEnv`, `ExternalApi`, `ExternalSession`) IPv6 gating | `mv2r-android` (`vpn_plan`, `vpn_runtime`, `nonroot_env`, `android_jni`) |
-| `core/xray-core` `4eda90ce` (Xray-core v26.12.22 + fork commits) | `core/xray-rs` (`xray-config`, `xray-transport`, `xray-proxy`, `xray-core-rs`; fork commits `f5db0cd4`, `ef61621c`, `4a52200c`, `6fd0d317`) |
+| `core/xray-core` `4eda90ce` (Xray-core v26.12.22 + fork commits) | `core/xray-rs` (`xray-config`, `xray-transport`, `xray-proxy`, `xray-core-rs`; fork commits `f5db0cd4`, `ef61621c`, `4a52200c`, `6fd0d317`, `5188e05d`) |
+| Emulator-found fixes (not in upstream) | `core/xray-rs` `5188e05d` Android TPROXY gate; `mv2r-webui` `main_shell.rs` advSettings bridge via `app_state` |
 | `module/module.prop` | `xtask/src/modscripts.rs` (`MODULE_VERSION` `v8.0.1`, code 255), workspace `Cargo.toml` `8.0.1` |
