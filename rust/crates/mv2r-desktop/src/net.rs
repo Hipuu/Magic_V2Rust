@@ -127,7 +127,10 @@ pub struct IfaceEntry {
 pub fn format_iface_names(entries: &[IfaceEntry]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for e in entries {
-        if !e.up || e.loopback || e.name == TUN_NAME || !is_global_unicast(e.ip) {
+        // `if_addrs` only reports per-address loopback, while Linux's `lo`
+        // can also carry a non-loopback address (WSL mirrored networking adds
+        // 10.255.255.254/32); Go excludes the loopback interface itself.
+        if !e.up || e.loopback || e.name == "lo" || e.name == TUN_NAME || !is_global_unicast(e.ip) {
             continue;
         }
         if !names.iter().any(|n| n == &e.name) {
@@ -478,6 +481,7 @@ mod tests {
         };
         let entries = vec![
             e("lo", true, true, "127.0.0.1"),
+            e("lo", true, false, "10.255.255.254"),
             e("eth0", true, false, "fe80::1"),
             e("eth0", true, false, "192.168.1.5"),
             e("eth0", true, false, "2001:db8::5"),
