@@ -387,7 +387,7 @@ pub fn toggle_category_expand_js(event: JsValue, category: JsValue) {
 #[wasm_bindgen(js_name = toggleCategoryMenu)]
 pub fn toggle_category_menu_js(event: JsValue, button: JsValue) {
     #[cfg(target_arch = "wasm32")]
-    web::toggle_menu(&event, &button);
+    web::toggle_category_menu(&event, &button);
     #[cfg(not(target_arch = "wasm32"))]
     let _ = (event, button);
 }
@@ -395,7 +395,7 @@ pub fn toggle_category_menu_js(event: JsValue, button: JsValue) {
 #[wasm_bindgen(js_name = toggleNodeMenu)]
 pub fn toggle_node_menu_js(event: JsValue, button: JsValue) {
     #[cfg(target_arch = "wasm32")]
-    web::toggle_menu(&event, &button);
+    web::toggle_node_menu(&event, &button);
     #[cfg(not(target_arch = "wasm32"))]
     let _ = (event, button);
 }
@@ -1220,7 +1220,8 @@ pub(crate) mod web {
     }
 
     pub fn render_profiles_impl() {
-        // _migrateLegacyPolicyGroups()
+        crate::main_shell::web::close_action_menu(); // its [⋮] button is about to be rebuilt
+                                                     // _migrateLegacyPolicyGroups()
         let mut adv = st::adv();
         let mut profiles = st::profiles();
         if routing_ui::migrate_legacy_policy_groups(&mut adv, &mut profiles) {
@@ -1365,7 +1366,7 @@ pub(crate) mod web {
                 let btn_c = k.clone();
                 dom::on_event(k, "click", move |e: web_sys::Event| {
                     let ev = event_js(&e);
-                    toggle_menu(&ev, &btn_c.clone().into());
+                    toggle_category_menu(&ev, &btn_c.clone().into());
                 });
             }
 
@@ -1487,7 +1488,7 @@ pub(crate) mod web {
                                 let btn_c = nk.clone();
                                 dom::on_event(nk, "click", move |e: web_sys::Event| {
                                     let ev = event_js(&e);
-                                    toggle_menu(&ev, &btn_c.clone().into());
+                                    toggle_node_menu(&ev, &btn_c.clone().into());
                                 });
                             }
                             if let Some(nk) = &node_kebab {
@@ -1537,19 +1538,42 @@ pub(crate) mod web {
         render_profiles_impl();
     }
 
-    pub fn toggle_menu(evt: &JsValue, button: &JsValue) {
+    pub fn toggle_category_menu(evt: &JsValue, button: &JsValue) {
         stop_prop(evt);
         let current = dom::get_prop(button, "nextElementSibling");
+        crate::main_shell::web::close_all_menus();
         if !current.is_truthy() {
             return;
         }
-        let cl = dom::get_prop(&current, "classList");
-        let is_open = dom::call_method(&cl, "contains", &[JsValue::from_str("show")])
-            .map(|v| v.is_truthy())
-            .unwrap_or(false);
+        let title = dom::call_method(button, "closest", &[JsValue::from_str(".category-group")])
+            .filter(|g| g.is_truthy())
+            .map(|g| dom::string_prop(&dom::get_prop(&g, "dataset"), "category"))
+            .unwrap_or_default();
+        if let Ok(menu) = current.dyn_into::<web_sys::Element>() {
+            crate::main_shell::web::open_action_menu(&menu, &title);
+        }
+    }
+
+    pub fn toggle_node_menu(evt: &JsValue, button: &JsValue) {
+        stop_prop(evt);
+        let current = dom::get_prop(button, "nextElementSibling");
         crate::main_shell::web::close_all_menus();
-        if !is_open {
-            let _ = dom::call_method(&cl, "add", &[JsValue::from_str("show")]);
+        if !current.is_truthy() {
+            return;
+        }
+        let title = dom::call_method(button, "closest", &[JsValue::from_str(".config-item")])
+            .filter(|item| item.is_truthy())
+            .and_then(|item| {
+                dom::call_method(&item, "querySelector", &[JsValue::from_str(".config-name")])
+            })
+            .filter(|name| name.is_truthy())
+            .and_then(|name| {
+                let text = dom::get_prop(&name, "textContent");
+                text.as_string()
+            })
+            .unwrap_or_default();
+        if let Ok(menu) = current.dyn_into::<web_sys::Element>() {
+            crate::main_shell::web::open_action_menu(&menu, &title);
         }
     }
 

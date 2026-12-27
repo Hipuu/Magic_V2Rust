@@ -114,40 +114,6 @@ fn object_keys_len(v: &Value) -> usize {
     }
 }
 
-/// JS `outbound.settings.servers[0]` with the exact TypeError text for each
-/// missing step; `empty_prop` is the property the caller reads next from the
-/// server object ("method" for Shadowsocks, "address" for SOCKS/HTTP).
-fn first_server<'a>(outbound: &'a Value, empty_prop: &str) -> Result<&'a Value, String> {
-    let servers = match get(outbound, "settings") {
-        None => return Err("Cannot read properties of undefined (reading 'servers')".into()),
-        Some(Value::Null) => {
-            return Err("Cannot read properties of null (reading 'servers')".into())
-        }
-        Some(s) => match get(s, "servers") {
-            None => return Err("Cannot read properties of undefined (reading '0')".into()),
-            Some(Value::Null) => return Err("Cannot read properties of null (reading '0')".into()),
-            Some(v) => v,
-        },
-    };
-    if let Some(first) = servers.as_array().and_then(|a| a.first()) {
-        return Ok(first);
-    }
-    if truthy(Some(servers)) {
-        // Truthy non-array (string): servers[0] is its first character.
-        if let Value::String(s) = servers {
-            if let Some(ch) = s.chars().next() {
-                // Cannot return a reference to a temporary; callers only use
-                // this for array-shaped server lists, so fall through.
-                let _ = ch;
-            }
-        }
-    }
-    Err(format!(
-        "Cannot read properties of undefined (reading '{}')",
-        empty_prop
-    ))
-}
-
 fn query_builder(q: &[(String, String)]) -> String {
     q.iter()
         .filter(|(_, v)| !v.is_empty())
@@ -307,7 +273,22 @@ pub fn flat_outbound_settings(outbound: &Value) -> Value {
     }
     if let Some(servers) = get(&s, "servers").and_then(Value::as_array) {
         if let Some(srv) = servers.first().filter(|v| truthy(Some(v))) {
-            return srv.clone();
+            let mut flat = match srv.as_object() {
+                Some(o) => o.clone(),
+                None => return srv.clone(),
+            };
+            if let Some(u) = get(srv, "users")
+                .and_then(Value::as_array)
+                .and_then(|a| a.first())
+                .filter(|u| truthy(Some(u)))
+                .and_then(Value::as_object)
+            {
+                for (k, val) in u {
+                    flat.insert(k.clone(), val.clone());
+                }
+            }
+            flat.shift_remove("users");
+            return Value::Object(flat);
         }
     }
     s
@@ -696,7 +677,8 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
         }
 
         if proto == "shadowsocks" {
-            let srv = first_server(outbound, "method")?;
+            let srv = flat_outbound_settings(outbound);
+            let srv = &srv;
             let method = s_undef(get(srv, "method"));
             let password = s_undef(get(srv, "password"));
             let user_info = btoa_js(&format!("{}:{}", method, password))?;
@@ -1229,19 +1211,20 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
         }
 
         if proto == "socks" {
-            let srv = first_server(outbound, "address")?;
+            let srv = flat_outbound_settings(outbound);
+            let srv = &srv;
             let node_tag = "SOCKS Node";
             let socks_host = bracket_value(get(srv, "address"));
-            if matches!(get(srv, "users"), Some(Value::Array(a)) if !a.is_empty()) {
-                let u = get(srv, "users")
-                    .and_then(Value::as_array)
-                    .and_then(|a| a.first())
-                    .cloned()
-                    .unwrap_or_else(obj_empty);
+            if truthy(get(srv, "user")) {
+                let empty = sv("");
+                let pass = match get(srv, "pass") {
+                    Some(v) if truthy(Some(v)) => v,
+                    _ => &empty,
+                };
                 return Ok(format!(
                     "socks://{}:{}@{}:{}#{}",
-                    pct(get(&u, "user")),
-                    pct(get(&u, "pass")),
+                    pct(get(srv, "user")),
+                    pct(Some(pass)),
                     socks_host,
                     s_undef(get(srv, "port")),
                     pct_str(node_tag)
@@ -1256,21 +1239,22 @@ pub fn convert_outbound_to_uri(outbound: &Value) -> String {
         }
 
         if proto == "http" {
-            let srv = first_server(outbound, "address")?;
+            let srv = flat_outbound_settings(outbound);
+            let srv = &srv;
             let scheme = if sec == "tls" { "https" } else { "http" };
             let node_tag = "HTTP Node";
             let http_host = bracket_value(get(srv, "address"));
-            if matches!(get(srv, "users"), Some(Value::Array(a)) if !a.is_empty()) {
-                let u = get(srv, "users")
-                    .and_then(Value::as_array)
-                    .and_then(|a| a.first())
-                    .cloned()
-                    .unwrap_or_else(obj_empty);
+            if truthy(get(srv, "user")) {
+                let empty = sv("");
+                let pass = match get(srv, "pass") {
+                    Some(v) if truthy(Some(v)) => v,
+                    _ => &empty,
+                };
                 return Ok(format!(
                     "{}://{}:{}@{}:{}#{}",
                     scheme,
-                    pct(get(&u, "user")),
-                    pct(get(&u, "pass")),
+                    pct(get(srv, "user")),
+                    pct(Some(pass)),
                     http_host,
                     s_undef(get(srv, "port")),
                     pct_str(node_tag)

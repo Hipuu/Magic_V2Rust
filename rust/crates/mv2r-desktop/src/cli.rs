@@ -7,8 +7,9 @@ use crate::json::go_quote;
 use crate::paths;
 use std::path::PathBuf;
 
-/// Version reported by `/api/info` and by `-version`.
-pub const VERSION: &str = "pc-0.1";
+/// Version reported by `/api/info` and by `-version` (module.prop version,
+/// injected into the Go build with `-X main.version`).
+pub const VERSION: &str = "v8.1.3";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
@@ -19,6 +20,16 @@ pub struct Options {
     /// True when `-port` appeared on the command line (explicitly selecting
     /// the loopback WebUI host on Windows, see `ui::select_mode`).
     pub port_explicit: bool,
+    /// WebUI listen address (`-listen`, default `127.0.0.1`).
+    pub listen: String,
+    /// TLS certificate file (`-cert`); plain HTTP unless both `-cert` and
+    /// `-key` are set.
+    pub cert: String,
+    /// TLS key file (`-key`).
+    pub key: String,
+    /// `-set-password <user>`: set the login user, read the password from
+    /// stdin, and exit.
+    pub set_password: String,
     pub no_browser: bool,
     pub tray: bool,
     pub version: bool,
@@ -52,6 +63,10 @@ impl Options {
             xray_bin: d.xray_bin.clone(),
             port: d.port,
             port_explicit: false,
+            listen: "127.0.0.1".to_string(),
+            cert: String::new(),
+            key: String::new(),
+            set_password: String::new(),
             no_browser: false,
             tray: false,
             version: false,
@@ -59,8 +74,9 @@ impl Options {
         }
     }
 
+    /// `net.JoinHostPort(listen, port)`.
     pub fn host_port(&self) -> String {
-        format!("127.0.0.1:{}", self.port)
+        crate::net::join_host_port(&self.listen, &self.port.to_string())
     }
 }
 
@@ -81,15 +97,25 @@ pub fn version_line() -> String {
 pub fn usage(prog: &str, defaults: &Defaults) -> String {
     let mut out = String::new();
     out.push_str(&format!("Usage of {prog}:\n"));
+    out.push_str(
+        "  -cert string\n    \tTLS certificate file (plain HTTP without -cert and -key)\n",
+    );
     out.push_str(&format!(
         "  -data string\n    \tdata directory (default {})\n",
         go_quote(&defaults.data_dir.to_string_lossy())
     ));
+    out.push_str("  -key string\n    \tTLS key file\n");
+    out.push_str(
+        "  -listen string\n    \tWebUI address; anything but loopback needs a password (default \"127.0.0.1\")\n",
+    );
     out.push_str("  -no-browser\n    \tdo not open the browser\n");
     out.push_str(&format!(
-        "  -port int\n    \tWebUI port on 127.0.0.1 (default {})\n",
+        "  -port int\n    \tWebUI port (default {})\n",
         defaults.port
     ));
+    out.push_str(
+        "  -set-password user\n    \tset the login user, read the password from stdin, and exit\n",
+    );
     out.push_str("  -tray\n    \tstart hidden in the tray and reconnect\n");
     out.push_str("  -v\n    \tprint version and exit\n");
     out.push_str("  -version\n    \tprint version and exit\n");
@@ -167,7 +193,7 @@ pub fn parse(args: &[String], defaults: &Defaults, prog: &str) -> Result<Options
                     opts.tray = value;
                 }
             }
-            "webroot" | "data" | "xray" | "port" => {
+            "webroot" | "data" | "xray" | "port" | "listen" | "cert" | "key" | "set-password" => {
                 let value = match inline_value {
                     Some(v) => v,
                     None => {
@@ -181,8 +207,8 @@ pub fn parse(args: &[String], defaults: &Defaults, prog: &str) -> Result<Options
                         args[i].clone()
                     }
                 };
-                if name == "port" {
-                    match parse_go_int_base0(&value) {
+                match name {
+                    "port" => match parse_go_int_base0(&value) {
                         Some(v) => {
                             opts.port = v;
                             opts.port_explicit = true;
@@ -193,14 +219,14 @@ pub fn parse(args: &[String], defaults: &Defaults, prog: &str) -> Result<Options
                                 usage(prog, defaults)
                             )));
                         }
-                    }
-                } else {
-                    let p = PathBuf::from(value);
-                    match name {
-                        "webroot" => opts.webroot = p,
-                        "data" => opts.data_dir = p,
-                        _ => opts.xray_bin = p,
-                    }
+                    },
+                    "webroot" => opts.webroot = PathBuf::from(value),
+                    "data" => opts.data_dir = PathBuf::from(value),
+                    "xray" => opts.xray_bin = PathBuf::from(value),
+                    "listen" => opts.listen = value,
+                    "cert" => opts.cert = value,
+                    "key" => opts.key = value,
+                    _ => opts.set_password = value,
                 }
             }
             _ => {
@@ -293,9 +319,50 @@ mod tests {
         assert_eq!(o.xray_bin, PathBuf::from("/opt/mv/xray-rs"));
         assert_eq!(o.port, 8970);
         assert!(!o.port_explicit);
+        assert_eq!(o.listen, "127.0.0.1");
+        assert_eq!(o.cert, "");
+        assert_eq!(o.key, "");
+        assert_eq!(o.set_password, "");
         assert!(!o.no_browser);
         assert!(!o.tray);
         assert_eq!(o.host_port(), "127.0.0.1:8970");
+    }
+
+    #[test]
+    fn server_flags_and_ipv6_host_port() {
+        let o = parse(
+            &args(&[
+                "-listen",
+                "::1",
+                "--cert=/c.pem",
+                "-key",
+                "/k.pem",
+                "-set-password",
+                "alice",
+                "-port",
+                "9443",
+            ]),
+            &defaults(),
+            "prog",
+        )
+        .unwrap();
+        assert_eq!(o.listen, "::1");
+        assert_eq!(o.cert, "/c.pem");
+        assert_eq!(o.key, "/k.pem");
+        assert_eq!(o.set_password, "alice");
+        assert_eq!(o.port, 9443);
+        assert_eq!(o.host_port(), "[::1]:9443");
+        let text = usage("prog", &defaults());
+        for needle in [
+            "  -cert string\n    \tTLS certificate file (plain HTTP without -cert and -key)\n",
+            "  -key string\n    \tTLS key file\n",
+            "  -listen string\n    \tWebUI address; anything but loopback needs a password (default \"127.0.0.1\")\n",
+            "  -port int\n    \tWebUI port (default 8970)\n",
+            "  -set-password user\n    \tset the login user, read the password from stdin, and exit\n",
+        ] {
+            assert!(text.contains(needle), "missing {needle:?} in:\n{text}");
+        }
+        assert!(!text.contains("WebUI port on 127.0.0.1"));
     }
 
     #[test]
@@ -396,6 +463,7 @@ mod tests {
             assert!(o.version, "{flag}");
         }
         assert!(version_line().contains(VERSION));
+        assert_eq!(version_line(), "magicv2ray-pc v8.1.3");
     }
 
     #[test]

@@ -576,12 +576,6 @@ public final class NativeBridge {
                 }
                 break;
             }
-            case "vpnResume":
-                if (MagicVpnService.instance != null) MagicVpnService.instance.resumeNetwork();
-                break;
-            case "vpnSuspend":
-                if (MagicVpnService.instance != null) MagicVpnService.instance.suspendNetwork();
-                break;
             case "closeTun":
                 if (MagicVpnService.instance != null) MagicVpnService.instance.closeTun();
                 break;

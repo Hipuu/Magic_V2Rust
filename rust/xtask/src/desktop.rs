@@ -37,6 +37,9 @@ options:
   --rebuild-engine      rebuild the engine even when a cached binary exists
                         (also enabled by MV2R_REBUILD_ENGINE=1)
   --zip                 also write rust/dist/magic_v2rust-pc-<host-triple>.zip
+  --target <triple>     build for a cargo target triple (default: host)
+  --linux-tar           package the Linux server tarball instead of the PC zip:
+                        rust/dist/magic_v2rust-linux-<arch>.tar.gz (top-level magicv2ray/)
   --dist <dir>          output directory (default: rust/dist)
   -h, --help            show this help
 
@@ -68,6 +71,8 @@ pub struct DesktopOptions {
     pub rebuild_engine: bool,
     pub zip: bool,
     pub dist: Option<PathBuf>,
+    pub target: Option<String>,
+    pub linux_tar: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +90,8 @@ impl Default for DesktopOptions {
             rebuild_engine: false,
             zip: false,
             dist: None,
+            target: None,
+            linux_tar: false,
         }
     }
 }
@@ -101,6 +108,28 @@ pub fn parse_args(args: &[String]) -> Result<DesktopInvocation, String> {
             "--skip-webui" => opts.skip_webui = true,
             "--rebuild-engine" => opts.rebuild_engine = true,
             "--zip" => opts.zip = true,
+            "--linux-tar" => opts.linux_tar = true,
+            "--target" => {
+                i += 1;
+                let value = args.get(i).ok_or_else(|| {
+                    format!("desktop: `--target` needs a value\n\n{DESKTOP_USAGE}")
+                })?;
+                if value.is_empty() {
+                    return Err(format!(
+                        "desktop: `--target` needs a non-empty value\n\n{DESKTOP_USAGE}"
+                    ));
+                }
+                opts.target = Some(value.clone());
+            }
+            other if other.starts_with("--target=") => {
+                let value = &other["--target=".len()..];
+                if value.is_empty() {
+                    return Err(format!(
+                        "desktop: `--target` needs a non-empty value\n\n{DESKTOP_USAGE}"
+                    ));
+                }
+                opts.target = Some(value.to_string());
+            }
             "--dist" => {
                 i += 1;
                 let value = args
@@ -231,21 +260,31 @@ fn run_command(mut command: Command, what: &str) -> Result<(), String> {
     }
 }
 
-fn build_desktop(root: &Path, release: bool) -> Result<PathBuf, String> {
+fn build_desktop(
+    root: &Path,
+    release: bool,
+    target: Option<&str>,
+    windows: bool,
+) -> Result<PathBuf, String> {
     let cargo = cargo_exe();
     let mut cmd = Command::new(&cargo);
     cmd.current_dir(root).args(["build", "-p", "mv2r-desktop"]);
     if release {
         cmd.arg("--release");
     }
+    if let Some(triple) = target {
+        cmd.args(["--target", triple]);
+    }
     cmd.env_remove("RUSTUP_TOOLCHAIN");
     run_command(cmd, "build mv2r-desktop")?;
-    let exe = if cfg!(windows) {
-        "mv2r-desktop.exe"
-    } else {
-        "mv2r-desktop"
+    let exe = host_exe_name("mv2r-desktop", windows);
+    let artifact = match target {
+        Some(triple) => target_dir(root)
+            .join(triple)
+            .join(profile_dir(release))
+            .join(exe),
+        None => target_dir(root).join(profile_dir(release)).join(exe),
     };
-    let artifact = target_dir(root).join(profile_dir(release)).join(exe);
     if artifact.is_file() {
         Ok(artifact)
     } else {
@@ -256,18 +295,29 @@ fn build_desktop(root: &Path, release: bool) -> Result<PathBuf, String> {
     }
 }
 
-fn xray_engine_binary(xray_root: &Path, windows: bool, release: bool) -> PathBuf {
-    target_dir(xray_root)
-        .join(profile_dir(release))
+fn xray_engine_binary(
+    xray_root: &Path,
+    windows: bool,
+    release: bool,
+    target: Option<&str>,
+) -> PathBuf {
+    let base = match target {
+        Some(triple) => target_dir(xray_root).join(triple),
+        None => target_dir(xray_root),
+    };
+    base.join(profile_dir(release))
         .join(host_exe_name("xray-rust", windows))
 }
 
-fn build_xray_engine(xray_root: &Path, release: bool) -> Result<(), String> {
+fn build_xray_engine(xray_root: &Path, release: bool, target: Option<&str>) -> Result<(), String> {
     let cargo = cargo_exe();
     let mut cmd = Command::new(&cargo);
     cmd.current_dir(xray_root).args(["build", "-p", "xray-cli"]);
     if release {
         cmd.arg("--release");
+    }
+    if let Some(triple) = target {
+        cmd.args(["--target", triple]);
     }
     // Drop the outer toolchain override so core/xray-rs's rust-toolchain.toml
     // (1.96.0) is honored.
@@ -275,7 +325,10 @@ fn build_xray_engine(xray_root: &Path, release: bool) -> Result<(), String> {
     let profile = if release { "release" } else { "dev" };
     run_command(
         cmd,
-        &format!("build xray-rust ({profile}; core/xray-rs pins Rust 1.96.0)"),
+        &format!(
+            "build xray-rust ({profile}{}; core/xray-rs pins Rust 1.96.0)",
+            target.map(|t| format!(", target {t}")).unwrap_or_default()
+        ),
     )
 }
 
@@ -301,6 +354,7 @@ fn prepare_engine(
     release: bool,
     skip_engine: bool,
     rebuild: bool,
+    target: Option<&str>,
 ) -> Option<PathBuf> {
     let Some(xray_root) = xray_root else {
         println!(
@@ -309,7 +363,7 @@ fn prepare_engine(
         println!("xtask: {}", engine_hint(release, None));
         return None;
     };
-    let artifact = xray_engine_binary(xray_root, windows, release);
+    let artifact = xray_engine_binary(xray_root, windows, release, target);
 
     if skip_engine {
         if artifact.is_file() {
@@ -341,7 +395,7 @@ fn prepare_engine(
         return Some(artifact);
     }
 
-    match build_xray_engine(xray_root, release) {
+    match build_xray_engine(xray_root, release, target) {
         Ok(()) if artifact.is_file() => Some(artifact),
         Ok(()) => {
             println!(
@@ -699,15 +753,29 @@ pub fn cmd_desktop(args: &[String]) -> Result<(), String> {
         .ok_or_else(|| "cannot locate repository root".to_string())?
         .to_path_buf();
     let host = host_triple();
-    let windows = host.contains("windows") || cfg!(windows);
+    let target = opts.target.clone();
+    let triple = target.clone().unwrap_or_else(|| host.clone());
+    let windows = triple.contains("windows");
     let dist = opts.dist.clone().unwrap_or_else(|| root.join("dist"));
-    let package_name = format!("magic_v2rust-pc-{host}");
-    let out_dir = dist.join(&package_name);
-    let zip_path = if opts.zip {
+    let linux_arch = if opts.linux_tar {
+        Some(linux_arch_for_triple(&triple)?)
+    } else {
+        None
+    };
+    let package_name = match linux_arch {
+        Some(arch) => format!("linux-{arch}"),
+        None => format!("magic_v2rust-pc-{host}"),
+    };
+    let out_dir = match linux_arch {
+        Some(_) => dist.join(&package_name).join("magicv2ray"),
+        None => dist.join(&package_name),
+    };
+    let zip_path = if linux_arch.is_none() && opts.zip {
         Some(dist.join(format!("{package_name}.zip")))
     } else {
         None
     };
+    let tar_path = linux_arch.map(|arch| dist.join(format!("magic_v2rust-linux-{arch}.tar.gz")));
     println!(
         "==> desktop package {package_name} ({})",
         if opts.release { "release" } else { "debug" }
@@ -715,7 +783,7 @@ pub fn cmd_desktop(args: &[String]) -> Result<(), String> {
     println!("    output: {}", out_dir.display());
 
     println!("==> [1/4] build mv2r-desktop");
-    let desktop_binary = build_desktop(&root, opts.release)?;
+    let desktop_binary = build_desktop(&root, opts.release, target.as_deref(), windows)?;
 
     println!("==> [2/4] webui bundle");
     let pkg_dir = root.join("crates").join("mv2r-webui").join("pkg");
@@ -744,7 +812,14 @@ pub fn cmd_desktop(args: &[String]) -> Result<(), String> {
         );
     }
     let engine_binary = if opts.skip_engine {
-        prepare_engine(xray_root.as_deref(), windows, opts.release, true, false)
+        prepare_engine(
+            xray_root.as_deref(),
+            windows,
+            opts.release,
+            true,
+            false,
+            target.as_deref(),
+        )
     } else {
         prepare_engine(
             xray_root.as_deref(),
@@ -752,11 +827,12 @@ pub fn cmd_desktop(args: &[String]) -> Result<(), String> {
             opts.release,
             false,
             opts.rebuild_engine,
+            target.as_deref(),
         )
     };
 
     println!("==> [4/4] assemble portable directory");
-    let support_sources = vec![
+    let mut support_sources = vec![
         (
             repo.join("module").join("bin").join("geoip.dat"),
             "geoip.dat".to_string(),
@@ -779,6 +855,9 @@ pub fn cmd_desktop(args: &[String]) -> Result<(), String> {
             "README.md".to_string(),
         ),
     ];
+    if linux_arch.is_some() {
+        support_sources.push((repo.join("install.sh"), "install.sh".to_string()));
+    }
     let report = assemble_portable(&AssembleInput {
         out_dir: out_dir.clone(),
         windows,
@@ -802,12 +881,80 @@ pub fn cmd_desktop(args: &[String]) -> Result<(), String> {
     if let Some((zip, size)) = &report.zip {
         println!("xtask: zip {} ({size} bytes)", zip.display());
     }
+    if let Some(tar) = &tar_path {
+        let parent = dist.join(&package_name);
+        let size = write_tar_gz(&parent, "magicv2ray", tar)?;
+        println!("xtask: tar {} ({size} bytes)", tar.display());
+        #[cfg(unix)]
+        write_sha256_file(&dist, tar)?;
+    }
     if !report.engine_included {
         println!(
             "xtask: warning: package has no engine binary; the UI starts but the proxy needs xray-rs/xray-rust next to the exe"
         );
     }
     Ok(())
+}
+
+/// Linux release asset arch name (`amd64` / `arm64`) for a target triple.
+fn linux_arch_for_triple(triple: &str) -> Result<&'static str, String> {
+    if !triple.contains("linux") {
+        return Err(format!(
+            "desktop: --linux-tar needs a Linux target (got {triple})"
+        ));
+    }
+    if triple.starts_with("x86_64-") {
+        Ok("amd64")
+    } else if triple.starts_with("aarch64-") {
+        Ok("arm64")
+    } else {
+        Err(format!(
+            "desktop: --linux-tar supports x86_64-* and aarch64-* Linux targets (got {triple})"
+        ))
+    }
+}
+
+/// `tar -C <parent> -czf <tar_path> <entry>`: the Linux server tarball keeps
+/// the top-level `magicv2ray/` directory install.sh extracts into /usr/local.
+fn write_tar_gz(parent: &Path, entry: &str, tar_path: &Path) -> Result<u64, String> {
+    if let Some(dir) = tar_path.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+    let _ = fs::remove_file(tar_path);
+    let status = Command::new("tar")
+        .arg("-C")
+        .arg(parent)
+        .arg("-czf")
+        .arg(tar_path)
+        .arg(entry)
+        .status()
+        .map_err(|e| format!("cannot run tar: {e}"))?;
+    if !status.success() {
+        return Err(format!("tar failed with {status}"));
+    }
+    fs::metadata(tar_path)
+        .map(|m| m.len())
+        .map_err(|e| format!("cannot stat {}: {e}", tar_path.display()))
+}
+
+/// Writes `<file name>.sha256` with `sha256sum`'s `<hash>  <name>` line.
+#[cfg(unix)]
+fn write_sha256_file(dist: &Path, tar_path: &Path) -> Result<(), String> {
+    let name = tar_path
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let out = Command::new("sha256sum")
+        .current_dir(dist)
+        .arg(&name)
+        .output()
+        .map_err(|e| format!("cannot run sha256sum: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("sha256sum failed with {}", out.status));
+    }
+    let sha_path = dist.join(format!("{name}.sha256"));
+    fs::write(&sha_path, out.stdout)
+        .map_err(|e| format!("cannot write {}: {e}", sha_path.display()))
 }
 
 #[cfg(test)]
@@ -853,6 +1000,7 @@ mod tests {
         assert!(defaults.release);
         assert!(!defaults.skip_engine && !defaults.skip_webui && !defaults.zip);
         assert!(defaults.dist.is_none());
+        assert!(defaults.target.is_none() && !defaults.linux_tar);
 
         let DesktopInvocation::Run(o) =
             parse_args(&args(&["--debug", "--skip-engine", "--zip"])).unwrap()
@@ -887,6 +1035,42 @@ mod tests {
         };
         assert_eq!(o.dist, Some(PathBuf::from("custom/dir")));
         assert!(!o.release);
+
+        let DesktopInvocation::Run(o) = parse_args(&args(&[
+            "--linux-tar",
+            "--target",
+            "aarch64-unknown-linux-gnu",
+        ]))
+        .unwrap() else {
+            panic!("expected run");
+        };
+        assert!(o.linux_tar);
+        assert_eq!(o.target.as_deref(), Some("aarch64-unknown-linux-gnu"));
+        let DesktopInvocation::Run(o) =
+            parse_args(&args(&["--target=x86_64-unknown-linux-gnu"])).unwrap()
+        else {
+            panic!("expected run");
+        };
+        assert_eq!(o.target.as_deref(), Some("x86_64-unknown-linux-gnu"));
+        assert!(!o.linux_tar);
+    }
+
+    #[test]
+    fn linux_tar_arch_names() {
+        assert_eq!(
+            linux_arch_for_triple("x86_64-unknown-linux-gnu").unwrap(),
+            "amd64"
+        );
+        assert_eq!(
+            linux_arch_for_triple("aarch64-unknown-linux-gnu").unwrap(),
+            "arm64"
+        );
+        assert_eq!(
+            linux_arch_for_triple("x86_64-unknown-linux-musl").unwrap(),
+            "amd64"
+        );
+        assert!(linux_arch_for_triple("x86_64-pc-windows-msvc").is_err());
+        assert!(linux_arch_for_triple("i686-unknown-linux-gnu").is_err());
     }
 
     #[test]

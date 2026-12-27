@@ -484,6 +484,13 @@ mod tests {
         assert_eq!(pj["start"]["tunSock"], "mv-tun-123-999");
     }
 
+    fn pj_start(plan: &NonRootBringUp) -> String {
+        bring_up_plan_json(plan)["start"]["tunSock"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
     #[test]
     fn plan_bring_up_network_mode_and_invalid_inputs() {
         let e = env();
@@ -507,7 +514,9 @@ mod tests {
         assert!(plan.tun.routes.is_empty());
         assert!(plan.tun.dns_servers.is_empty());
         assert_eq!(plan.tun.addresses.len(), 3); // IPv6 on
-                                                 // blockIpv6 false with enableIPv6 true -> no ::/0 drop rule.
+                                                 // xray still starts on an unselected network (standby).
+        assert_eq!(pj_start(&plan), plan.start.tun_sock);
+        // blockIpv6 false with enableIPv6 true -> no ::/0 drop rule.
         assert!(!plan.runtime_config_text.contains("\"::/0\""));
 
         // Unknown kind keeps routed=true.
@@ -650,6 +659,12 @@ mod tests {
         assert!(cfg.contains("\"port\":45678"));
         assert!(cfg.contains("\"mtu\":1500"));
         assert!(cfg.contains("\"inboundTag\":[\"tun-in\"]"));
+        // The bridge's socks outbound uses the flat `server` settings object.
+        let v: Value = serde_json::from_str(&cfg).unwrap();
+        assert_eq!(
+            v["outbounds"][0]["settings"],
+            json!({"address": "127.9.8.7", "port": 45678})
+        );
     }
 
     #[test]

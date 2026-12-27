@@ -7,6 +7,7 @@
 //! and subscription auto-update. Per ADR-002 the default engine binary is
 //! `xray-rs` (`--xray` overrides it).
 
+pub mod auth;
 pub mod cli;
 pub mod engine;
 pub mod geo;
@@ -14,6 +15,7 @@ pub mod json;
 pub mod net;
 pub mod obs;
 pub mod paths;
+pub mod protect;
 pub mod ring;
 pub mod server;
 pub mod subupdate;

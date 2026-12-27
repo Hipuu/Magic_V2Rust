@@ -26,7 +26,10 @@ async fn session_info_and_proxy_basic_routes() {
     assert_eq!(r.status, 200);
     assert_eq!(
         r.text,
-        "{\"datadir\":\"/mv/data\",\"moddir\":\"/mv/mod\",\"mode\":\"nonroot\",\"ok\":true,\"platform\":\"pc\",\"socks\":\"127.17.1.3:808\",\"stubdir\":\"/mv/stubs\",\"version\":\"pc-0.1\"}\n"
+        format!(
+            "{{\"auth\":false,\"datadir\":\"/mv/data\",\"moddir\":\"/mv/mod\",\"mode\":\"nonroot\",\"ok\":true,\"os\":\"{}\",\"platform\":\"pc\",\"socks\":\"127.17.1.3:808\",\"stubdir\":\"/mv/stubs\",\"version\":\"v8.1.3\"}}\n",
+            mv2r_desktop::server::go_os()
+        )
     );
 
     let r = send(&router, request("GET", "/api/proxy/status")).await;
@@ -316,6 +319,7 @@ async fn open_apps_latency_addr_and_traffic_hooks() {
         hooks.addr_text = Arc::new(|| "1: lo    inet 127.0.0.1/8 scope host\n".to_string());
         hooks.tun_counters = Arc::new(|| (10, 20, true));
         hooks.process_names = Arc::new(|| vec!["a.exe".to_string(), "b.exe".to_string()]);
+        hooks.iface_names = Arc::new(|| vec!["eth0".to_string(), "wlan0".to_string()]);
         hooks.open_browser =
             Arc::new(move |url| opened_for_hook.lock().unwrap().push(url.to_string()));
     }
@@ -340,6 +344,10 @@ async fn open_apps_latency_addr_and_traffic_hooks() {
         r.text,
         "{\"ok\":true,\"text\":\"1: lo    inet 127.0.0.1/8 scope host\\n\"}\n"
     );
+
+    let r = send(&router, request("GET", "/api/net/ifaces")).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.text, "{\"ok\":true,\"text\":\"eth0\\nwlan0\"}\n");
 
     let r = send(&router, request("GET", "/api/traffic/host")).await;
     assert_eq!(r.status, 200);
@@ -390,6 +398,13 @@ async fn open_apps_latency_addr_and_traffic_hooks() {
     let router3 = env3.app_router();
     let r = send(&router3, request("GET", "/api/apps")).await;
     assert_eq!(r.text, "{\"apps\":[],\"ok\":true}\n");
+
+    // No upstream interfaces -> empty text (not null).
+    let mut env4 = TestEnv::new();
+    env4.hooks_mut().iface_names = Arc::new(Vec::new);
+    let router4 = env4.app_router();
+    let r = send(&router4, request("GET", "/api/net/ifaces")).await;
+    assert_eq!(r.text, "{\"ok\":true,\"text\":\"\"}\n");
 }
 
 #[tokio::test]
@@ -981,7 +996,8 @@ async fn obsolete_and_failing_spawn_paths_clean_up_obs_files() {
             Command::new("mv2r-definitely-missing-engine-binary")
         })),
         iface_provider: Some(Arc::new(|| "eth9".to_string())),
-        ipv6_provider: Some(Arc::new(|| false)),
+        protect_on: Some(Arc::new(|| Ok(()))),
+        protect_off: Some(Arc::new(|| {})),
     };
     let env = TestEnv::with_options(Some(options));
     std::fs::create_dir_all(env.paths.geo_dir()).unwrap();
@@ -1059,9 +1075,14 @@ async fn config_building_uses_settings_and_writes_private_run_file() {
     let run: serde_json::Value =
         serde_json::from_slice(&std::fs::read(env.paths.config_run()).unwrap()).unwrap();
     let rules = run["routing"]["rules"].as_array().unwrap();
-    assert_eq!(rules.len(), 3);
-    assert_eq!(rules[1]["outboundTag"], "direct");
-    assert_eq!(rules[1]["process"], json!(["game.exe", "other.exe"]));
+    // No enableIPv6 in settings -> IPv6 off -> drop rule prepended first.
+    assert_eq!(rules.len(), 4);
+    assert_eq!(rules[0]["outboundTag"], "drop");
+    assert_eq!(rules[0]["ip"], json!(["::/0"]));
+    assert_eq!(rules[0]["inboundTag"], json!(["tun-in"]));
+    assert_eq!(rules[2]["outboundTag"], "direct");
+    assert_eq!(rules[2]["process"], json!(["game.exe", "other.exe"]));
+    assert_eq!(run["outbounds"][0]["tag"], "drop");
     assert_eq!(run["inbounds"][0]["settings"]["name"], "xraytun0");
     assert_eq!(run["inbounds"][0]["settings"]["mtu"], 1350);
     // The marker is written only after a successful start() (early exit -> no marker).

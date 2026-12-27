@@ -420,6 +420,7 @@ pub struct Workers {
     pub webui: Option<Worker>,
     pub tether: Option<Worker>,
     pub tp_mon: Option<Worker>,
+    pub radvd: Option<Worker>,
     pub sysdns: Option<Worker>,
     pub sysdns_xray_fd: Option<i32>,
     pub sysdns_app: Option<AppProc>,
@@ -442,6 +443,8 @@ pub struct Daemon {
     pub tp: Mutex<crate::service::tproxy::TproxyState>,
     /// Upstream on-link bypass state (`g_up_*` in routing.c).
     pub up: Mutex<crate::service::routing::UpstreamState>,
+    /// Router Advertisement state (`g_if` / `g_bypass` in radvd.c).
+    pub radvd: Mutex<crate::service::radvd::RadvdState>,
     /// Serialises network/xray changes when not driven by the control core's
     /// own lock (monitor threads).
     pub lock: Mutex<()>,
@@ -477,6 +480,7 @@ impl Daemon {
             workers: Mutex::new(Workers::default()),
             tp: Mutex::new(crate::service::tproxy::TproxyState::default()),
             up: Mutex::new(crate::service::routing::UpstreamState::default()),
+            radvd: Mutex::new(crate::service::radvd::RadvdState::default()),
             lock: Mutex::new(()),
             self_exe,
             control_submit: Mutex::new(None),

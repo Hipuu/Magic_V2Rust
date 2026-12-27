@@ -45,6 +45,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * VpnService.Builder, hands the tun fd to `xhuskydg_helper vpnrun` over an
  * abstract socket (SCM_RIGHTS), pumps xray's log and forwards lifecycle,
  * log, exit and network callbacks to Rust.
+ *
+ * "Apply proxy on" (networkMode 1 = WiFi/Ethernet only, 2 = mobile data only)
+ * keeps the tunnel up without routes on the unselected network; xray keeps
+ * running there (its local inbounds stay usable), and each switch restarts it
+ * because the new interface comes with a new tun fd.
  */
 public class MagicVpnService extends VpnService {
     /** ACTION_START (must match vpn_plan::ACTION_START). */
@@ -64,7 +69,7 @@ public class MagicVpnService extends VpnService {
     private Process xray;
     private volatile boolean closing;
     private volatile boolean starting;
-    private volatile boolean standby;
+    private volatile boolean standby;             // VPN up, no routes; xray keeps running
     private volatile int netMode;
     private volatile int netKind = NET_UNKNOWN;
     private volatile Network netCur;
@@ -77,7 +82,7 @@ public class MagicVpnService extends VpnService {
         return p != null && p.isAlive();
     }
 
-    /** Engine healthy: xray alive, or deliberately idle on an unselected network. */
+    /** The engine is healthy: xray is alive, or it is being restarted on an unselected network. */
     boolean engineUp() {
         return standby || xrayAlive();
     }
@@ -138,12 +143,10 @@ public class MagicVpnService extends VpnService {
                 netMode = p.optInt("netMode", 0);
                 boolean routed = p.optBoolean("routed", true);
                 openTun(p.optJSONObject("tun"));
-                if (routed) {
-                    startXray(p.optJSONObject("start"));
-                } else {
-                    standby = true;
-                    refreshNotification();
-                }
+                // xray runs on every network; "standby" only means the tunnel captures nothing
+                standby = !routed;
+                startXray(p.optJSONObject("start"));
+                if (standby) refreshNotification();
                 starting = false;
                 lastUpdate = "running";
                 NativeBridge.executePlan(this, null, NativeBridge.vpnSetServiceState(true, "running", ""));
@@ -179,7 +182,6 @@ public class MagicVpnService extends VpnService {
     String reloadXray() {
         synchronized (lock) {
             if (tun == null) return "VPN is not established";
-            if (standby) return null;        // idle on this network: read when it comes back
             try {
                 killXray();
                 String raw = NativeBridge.vpnPrepareXray();
@@ -341,54 +343,33 @@ public class MagicVpnService extends VpnService {
     private void applyNetwork() {
         synchronized (lock) {
             if (tun == null || closing) return;
-            String raw = NativeBridge.vpnApplyNetwork();
-            NativeBridge.executePlan(this, null, raw);
-        }
-    }
-
-    void suspendNetwork() {
-        synchronized (lock) {
-            if (tun == null || closing) return;
-            closing = true;
             try {
-                String raw = NativeBridge.vpnSuspendPlan();
+                String raw = NativeBridge.vpnApplyNetwork();
                 JSONObject p = NativeBridge.parse(raw);
                 if (p == null || !p.optBoolean("ok", false)) {
-                    throw new IOException(p == null ? "cannot build tun plan" : p.optString("error", "cannot build tun plan"));
+                    throw new IOException(p == null ? "cannot apply the network change" : p.optString("error", "cannot apply the network change"));
                 }
-                openTun(p.optJSONObject("tun"));
-                killXray();
-                standby = true;
-                refreshNotification();
-            } catch (Exception e) {
-                String msg = String.valueOf(e.getMessage());
-                lastUpdate = "failed:" + msg;
-                NativeBridge.executePlan(this, null, NativeBridge.vpnSetServiceState(true, "failed", msg));
-                teardownLocked();
-                stopSelf();
-            } finally {
-                closing = false;
-            }
-        }
-    }
-
-    void resumeNetwork() {
-        synchronized (lock) {
-            if (tun == null || closing) return;
-            try {
-                String raw = NativeBridge.vpnPrepareResume();
-                JSONObject p = NativeBridge.parse(raw);
-                if (p == null || !p.optBoolean("ok", false)) {
-                    throw new IOException(p == null ? "cannot prepare the VPN" : p.optString("error", "cannot prepare the VPN"));
+                String action = p.optString("action", "none");
+                if (!"resume".equals(action) && !"suspend".equals(action)) return;
+                boolean want = "resume".equals(action);
+                if (!want) standby = true;  // keeps engineUp() true while xray restarts
+                String prepRaw = want ? NativeBridge.vpnPrepareResume() : NativeBridge.vpnSuspendPlan();
+                JSONObject plan = NativeBridge.parse(prepRaw);
+                if (plan == null || !plan.optBoolean("ok", false)) {
+                    throw new IOException(plan == null ? "cannot prepare the VPN" : plan.optString("error", "cannot prepare the VPN"));
                 }
-                boolean routed = p.optBoolean("routed", true);
-                openTun(p.optJSONObject("tun"));
-                if (routed) {
-                    startXray(p.optJSONObject("start"));
-                    standby = false;
-                } else {
-                    standby = true;
+                // The new interface has a new fd, so xray has to be restarted on it. The interface goes
+                // first: routes appear (or disappear) at once. "closing" keeps the watcher quiet if the
+                // old xray exits because its tun fd died.
+                closing = true;
+                try {
+                    openTun(plan.optJSONObject("tun"));
+                    killXray();
+                } finally {
+                    closing = false;
                 }
+                startXray(plan.optJSONObject("start"));
+                standby = !want;
                 refreshNotification();
             } catch (Exception e) {
                 String msg = String.valueOf(e.getMessage());

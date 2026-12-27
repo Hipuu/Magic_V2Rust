@@ -13,7 +13,7 @@
 use wasm_bindgen::prelude::*;
 
 /// Overlays closed by calling a global function.
-pub const CLOSE_FN: [(&str, &str); 13] = [
+pub const CLOSE_FN: [(&str, &str); 14] = [
     ("edit-node-modal", "closeEditNodeModal"),
     ("proxy-chain-modal", "closeProxyChainModal"),
     ("import-routing-modal", "closeImportRoutingModal"),
@@ -27,6 +27,7 @@ pub const CLOSE_FN: [(&str, &str); 13] = [
     ("policy-group-modal", "closePolicyGroupModal"),
     ("sio-modal", "closeSettingsIoModal"),
     ("geo-download-modal", "geoCloseDownload"),
+    ("action-menu-overlay", "closeActionMenu"),
 ];
 
 /// Overlays closed by clicking a cancel/close button.

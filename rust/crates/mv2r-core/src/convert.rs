@@ -800,17 +800,12 @@ fn parse_shadowsocks(uri: &str) -> Result<Value, String> {
         ss_query_str = query.to_string();
     }
 
-    let mut s = obj(vec![("servers", arr(vec![]))]);
-    set(
-        &mut s,
-        "servers",
-        arr(vec![obj(vec![
-            ("address", sv(ss_host.clone())),
-            ("port", number_value(ss_port)),
-            ("method", sv(method)),
-            ("password", sv(password)),
-        ])]),
-    );
+    let s = obj(vec![
+        ("address", sv(ss_host.clone())),
+        ("port", number_value(ss_port)),
+        ("method", sv(method)),
+        ("password", sv(password)),
+    ]);
     let mut ss = obj(vec![("network", sv("tcp")), ("sockopt", direct_sockopt())]);
 
     if !ss_query_str.is_empty() {
@@ -987,10 +982,14 @@ fn parse_hysteria2(uri: &str) -> Result<Value, String> {
         ("address", sv(hy_host.clone())),
         ("port", port),
     ]);
-    let mut hy_settings = obj(vec![
-        ("version", num(2)),
-        ("auth", sv(decode_uri_component(u.username())?)),
-    ]);
+    let auth = {
+        let user = decode_uri_component(u.username())?;
+        match u.password() {
+            Some(pw) if !pw.is_empty() => format!("{user}:{}", decode_uri_component(pw)?),
+            _ => user,
+        }
+    };
+    let mut hy_settings = obj(vec![("version", num(2)), ("auth", sv(auth))]);
     if let Some(raw_timeout) = qstr(&p, "udpIdleTimeout") {
         if let Some(n) = parse_int_str(raw_timeout) {
             if n != 0.0 && !n.is_nan() {
@@ -1008,7 +1007,6 @@ fn parse_hysteria2(uri: &str) -> Result<Value, String> {
         },
     };
     let mut tls = obj(vec![
-        ("allowInsecure", Value::Bool(insecure)),
         ("serverName", sv(server_name)),
         ("alpn", arr(vec![sv("h3")])),
     ]);
@@ -1040,6 +1038,13 @@ fn parse_hysteria2(uri: &str) -> Result<Value, String> {
     }
     if !pin.is_empty() {
         set(&mut tls, "pinnedPeerCertSha256", sv(pin));
+    } else if insecure {
+        // Xray removed allowInsecure; without a pin the user needs to know why
+        // a self-signed server cannot work.
+        return Err(
+            "Xray no longer supports insecure=1. Add pinSHA256 (certificate SHA-256) to the link."
+                .to_string(),
+        );
     }
 
     let mut ss = obj(vec![
@@ -1251,16 +1256,13 @@ fn parse_socks(uri: &str) -> Result<Value, String> {
     if !u.username().is_empty() {
         let user = decode_uri_component(u.username())?;
         let pass = decode_uri_component(u.password().unwrap_or(""))?;
-        set(
-            &mut server,
-            "users",
-            arr(vec![obj(vec![("user", sv(user)), ("pass", sv(pass))])]),
-        );
+        set(&mut server, "user", sv(user));
+        set(&mut server, "pass", sv(pass));
     }
     Ok(obj(vec![
         ("tag", sv("proxy")),
         ("protocol", sv("socks")),
-        ("settings", obj(vec![("servers", arr(vec![server]))])),
+        ("settings", server),
         (
             "streamSettings",
             obj(vec![("network", sv("tcp")), ("sockopt", direct_sockopt())]),
@@ -1277,11 +1279,8 @@ fn parse_http(uri: &str) -> Result<Value, String> {
     if !u.username().is_empty() {
         let user = decode_uri_component(u.username())?;
         let pass = decode_uri_component(u.password().unwrap_or(""))?;
-        set(
-            &mut server,
-            "users",
-            arr(vec![obj(vec![("user", sv(user)), ("pass", sv(pass))])]),
-        );
+        set(&mut server, "user", sv(user));
+        set(&mut server, "pass", sv(pass));
     }
     let mut ss = obj(vec![
         ("network", sv("tcp")),
@@ -1294,7 +1293,7 @@ fn parse_http(uri: &str) -> Result<Value, String> {
     Ok(obj(vec![
         ("tag", sv("proxy")),
         ("protocol", sv("http")),
-        ("settings", obj(vec![("servers", arr(vec![server]))])),
+        ("settings", server),
         ("streamSettings", ss),
     ]))
 }

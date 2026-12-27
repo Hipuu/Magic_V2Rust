@@ -497,7 +497,7 @@ pub fn parse_local_addrs_js(raw: JsValue) -> JsValue {
 #[wasm_bindgen(js_name = sanitizeUpstreamIface)]
 pub fn sanitize_upstream_iface_js(raw: JsValue) -> String {
     let v = crate::from_js(raw);
-    webui_misc::sanitize_upstream_iface(v.as_ref())
+    webui_misc::sanitize_upstream_iface_mode(v.as_ref(), crate::pc_backend())
 }
 
 /// `sanitizeBypassIfaceList(raw)`.

@@ -1081,6 +1081,7 @@ pub mod web {
         set_display_by_id("exclude-apply-bar", if auto_apply { "none" } else { "" });
         if let Some(btn) = dom::el("btn-exclude-apply") {
             dom::set_bool_prop(&btn, "disabled", !dirty);
+            dom::set_style(&btn, "display", if auto_apply { "none" } else { "" });
         }
         if let Some(p) = dom::el("exclude-pending-text") {
             dom::set_style(&p, "visibility", if dirty { "visible" } else { "hidden" });

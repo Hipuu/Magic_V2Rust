@@ -13,6 +13,7 @@ pub mod latency;
 pub mod log;
 pub mod privdrop;
 pub mod proc_track;
+pub mod radvd;
 pub mod real_ops;
 pub mod routing;
 pub mod runtime;

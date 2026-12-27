@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::oneshot;
@@ -30,6 +31,27 @@ pub const MAX_BODY: usize = 8 << 20;
 pub const PROBE_START_DELAY: Duration = Duration::from_millis(500);
 const PROBE_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
+/// `passwordMode`: set when the panel has a login (`/api/info` reports it as
+/// `auth`).
+static PASSWORD_MODE: AtomicBool = AtomicBool::new(false);
+
+pub fn password_mode() -> bool {
+    PASSWORD_MODE.load(Ordering::SeqCst)
+}
+
+pub fn set_password_mode(on: bool) {
+    PASSWORD_MODE.store(on, Ordering::SeqCst);
+}
+
+/// Go's `runtime.GOOS` value (`darwin` instead of Rust's `macos`).
+pub fn go_os() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        std::env::consts::OS
+    }
+}
+
 /// Route hooks that tests can replace so no real network / browser / process
 /// enumeration is needed.
 #[derive(Clone)]
@@ -37,6 +59,7 @@ pub struct Hooks {
     pub addr_text: Arc<dyn Fn() -> String + Send + Sync>,
     pub tun_counters: Arc<dyn Fn() -> (u64, u64, bool) + Send + Sync>,
     pub process_names: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
+    pub iface_names: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
     pub open_browser: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
@@ -46,6 +69,7 @@ impl Default for Hooks {
             addr_text: Arc::new(crate::net::addr_text),
             tun_counters: Arc::new(crate::net::tun_counters),
             process_names: Arc::new(crate::net::process_names),
+            iface_names: Arc::new(crate::net::iface_names),
             open_browser: Arc::new(crate::net::open_browser),
         }
     }
@@ -111,7 +135,7 @@ async fn handle_guarded(AxumState(g): AxumState<GuardedState>, req: Request) -> 
     finish_head(&method, res)
 }
 
-fn finish_head(method: &Method, mut res: Response) -> Response {
+pub(crate) fn finish_head(method: &Method, mut res: Response) -> Response {
     if method == Method::HEAD {
         *res.body_mut() = Body::empty();
     }
@@ -161,7 +185,7 @@ fn request_host(req: &Request) -> String {
     String::new()
 }
 
-fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     for hv in headers.get_all(header::COOKIE).iter() {
         let Ok(s) = hv.to_str() else {
             continue;
@@ -192,7 +216,7 @@ fn find_query_param(query: Option<&str>, key: &str) -> Option<String> {
         .map(|(_, v)| v.into_owned())
 }
 
-fn json_reply(status: u16, value: &Value) -> Response {
+pub(crate) fn json_reply(status: u16, value: &Value) -> Response {
     let body = format!("{}\n", go_marshal_compact(value));
     let len = body.len();
     let mut res = Response::new(Body::from(body));
@@ -217,7 +241,7 @@ fn ok_empty() -> Response {
     ok_reply(Map::new())
 }
 
-fn http_error(msg: &str, code: u16) -> Response {
+pub(crate) fn http_error(msg: &str, code: u16) -> Response {
     let body = format!("{msg}\n");
     let len = body.len();
     let mut res = Response::new(Body::from(body));
@@ -264,7 +288,7 @@ fn html_escape(s: &str) -> String {
 }
 
 /// Go's `http.Redirect(w, r, url, code)`.
-fn http_redirect(method: &Method, location: &str, code: u16) -> Response {
+pub(crate) fn http_redirect(method: &Method, location: &str, code: u16) -> Response {
     let is_get = *method == Method::GET;
     let is_head = *method == Method::HEAD;
     let body = if is_get {
@@ -351,7 +375,7 @@ fn path_segments(raw_path: &str) -> Vec<String> {
         .collect()
 }
 
-async fn dispatch_app(state: &Arc<AppState>, req: Request) -> Response {
+pub(crate) async fn dispatch_app(state: &Arc<AppState>, req: Request) -> Response {
     let method = req.method().clone();
     let raw_path = req.uri().path().to_string();
     let query = req.uri().query().unwrap_or("").to_string();
@@ -371,6 +395,9 @@ async fn dispatch_app(state: &Arc<AppState>, req: Request) -> Response {
             [a, b] if a == "api" && b == "apps" => return handle_apps(state),
             [a, b] if a == "api" && b == "latency" => return handle_latency(state),
             [a, b, c] if a == "api" && b == "net" && c == "addr" => return handle_net_addr(state),
+            [a, b, c] if a == "api" && b == "net" && c == "ifaces" => {
+                return handle_net_ifaces(state)
+            }
             [a, b, c] if a == "api" && b == "traffic" && c == "host" => {
                 return handle_traffic_host(state)
             }
@@ -472,7 +499,12 @@ fn handle_info() -> Response {
     ok_reply(Map::from_iter([
         ("mode".to_string(), Value::String("nonroot".to_string())),
         ("platform".to_string(), Value::String("pc".to_string())),
-        ("version".to_string(), Value::String("pc-0.1".to_string())),
+        ("os".to_string(), Value::String(go_os().to_string())),
+        ("auth".to_string(), Value::Bool(password_mode())),
+        (
+            "version".to_string(),
+            Value::String(crate::cli::VERSION.to_string()),
+        ),
         ("moddir".to_string(), Value::String("/mv/mod".to_string())),
         ("datadir".to_string(), Value::String("/mv/data".to_string())),
         (
@@ -727,6 +759,11 @@ fn handle_net_addr(state: &Arc<AppState>) -> Response {
         "text".to_string(),
         Value::String((state.hooks.addr_text)()),
     )]))
+}
+
+fn handle_net_ifaces(state: &Arc<AppState>) -> Response {
+    let text = (state.hooks.iface_names)().join("\n");
+    ok_reply(Map::from_iter([("text".to_string(), Value::String(text))]))
 }
 
 fn handle_traffic_host(state: &Arc<AppState>) -> Response {

@@ -4618,11 +4618,12 @@
   {
    "input": null,
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4633,11 +4634,12 @@
   {
    "input": null,
    "undefinedInput": true,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4648,11 +4650,12 @@
   {
    "input": {},
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4663,11 +4666,12 @@
   {
    "input": "x",
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4678,11 +4682,12 @@
   {
    "input": 5,
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4693,11 +4698,12 @@
   {
    "input": [],
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4710,11 +4716,12 @@
     "theme": "dark"
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"dark\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"dark\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "dark",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4728,11 +4735,12 @@
     "seed": "#a1b2c3"
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"custom\",\"seed\":\"#A1B2C3\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"custom\",\"seed\":\"#A1B2C3\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "custom",
     "seed": "#A1B2C3",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4752,11 +4760,12 @@
     "bgDim": 79.5
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"dark\",\"color\":\"custom\",\"seed\":\"#A1B2C3\",\"bg\":true,\"bgTheme\":false,\"bgSeed\":\"#D4E5F6\",\"dpi\":140,\"bgDim\":80}",
+   "expectedJson": "{\"theme\":\"dark\",\"color\":\"custom\",\"seed\":\"#A1B2C3\",\"testLog\":false,\"bg\":true,\"bgTheme\":false,\"bgSeed\":\"#D4E5F6\",\"dpi\":140,\"bgDim\":80}",
    "expected": {
     "theme": "dark",
     "color": "custom",
     "seed": "#A1B2C3",
+    "testLog": false,
     "bg": true,
     "bgTheme": false,
     "bgSeed": "#D4E5F6",
@@ -4776,11 +4785,12 @@
     "bgDim": -1
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":true,\"bgTheme\":true,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":true,\"bgTheme\":true,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": true,
     "bgTheme": true,
     "bgSeed": "",
@@ -4793,11 +4803,12 @@
     "dpi": 60.4
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":60,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":60,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4810,11 +4821,12 @@
     "dpi": 60.5
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":61,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":61,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4827,11 +4839,12 @@
     "dpi": 59.6
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4844,11 +4857,12 @@
     "dpi": 500
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":200,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":200,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4861,11 +4875,12 @@
     "dpi": "abc"
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4878,11 +4893,12 @@
     "dpi": null
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4895,11 +4911,12 @@
     "dpi": true
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4912,11 +4929,12 @@
     "dpi": false
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4929,11 +4947,12 @@
     "dpi": "0x64"
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4948,11 +4967,12 @@
     ]
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":120,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":120,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4965,11 +4985,12 @@
     "dpi": ""
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4982,11 +5003,12 @@
     "dpi": -100
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -4999,11 +5021,12 @@
     "dpi": 199.5
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":200,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":200,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5016,11 +5039,12 @@
     "dpi": 200.4
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":200,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":200,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5033,11 +5057,12 @@
     "bgDim": 0
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":0}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":0}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5050,11 +5075,12 @@
     "bgDim": 0.4
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":0}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":0}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5067,11 +5093,12 @@
     "bgDim": -0.4
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5084,11 +5111,12 @@
     "bgDim": 100
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":80}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":80}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5101,11 +5129,12 @@
     "bgDim": null
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":0}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":0}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5118,11 +5147,12 @@
     "bgDim": "12.5"
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":13}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":13}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5137,11 +5167,12 @@
     ]
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":8}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":8}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5154,11 +5185,12 @@
     "bgDim": true
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":1}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":1}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5169,11 +5201,12 @@
   {
    "input": {},
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5186,11 +5219,12 @@
     "bgDim": 0.5
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":1}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":1}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5203,11 +5237,12 @@
     "bgDim": 80.5
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":80}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":80}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5223,11 +5258,12 @@
     "color": "system"
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"light\",\"color\":\"system\",\"seed\":\"#ABCDEF\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"#ABCDEF\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"light\",\"color\":\"system\",\"seed\":\"#ABCDEF\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"#ABCDEF\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "light",
     "color": "system",
     "seed": "#ABCDEF",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "#ABCDEF",
@@ -5241,11 +5277,12 @@
     "bgSeed": 654321
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5258,11 +5295,12 @@
     "seed": " #112233 "
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": false,
     "bgSeed": "",
@@ -5276,11 +5314,12 @@
     "bgTheme": true
    },
    "undefinedInput": false,
-   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":true,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
+   "expectedJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":true,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}",
    "expected": {
     "theme": "system",
     "color": "default",
     "seed": "#006E1C",
+    "testLog": false,
     "bg": false,
     "bgTheme": true,
     "bgSeed": "",
@@ -5547,5 +5586,5 @@
    "expectedJson": "{\"dark\":false,\"scheme\":{\"--md-primary\":\"#664CB5\",\"--md-on-primary\":\"#FFFFFF\",\"--md-primary-container\":\"#E9DDFF\",\"--md-on-primary-container\":\"#040766\",\"--md-secondary\":\"#635A72\",\"--md-on-secondary\":\"#FFFFFF\",\"--md-secondary-container\":\"#E8DEFA\",\"--md-on-secondary-container\":\"#1E182C\",\"--md-tertiary\":\"#894C5B\",\"--md-on-tertiary\":\"#FFFFFF\",\"--md-tertiary-container\":\"#FFD9E1\",\"--md-on-tertiary-container\":\"#3C0419\",\"--md-error\":\"#BA1A1A\",\"--md-on-error\":\"#FFFFFF\",\"--md-error-container\":\"#FFDAD6\",\"--md-on-error-container\":\"#410002\",\"--md-success\":\"#1E7A3C\",\"--md-success-container\":\"#C9F0D3\",\"--md-on-success-container\":\"#0A3818\",\"--md-warning\":\"#8A5100\",\"--blue\":\"#1C5DB5\",\"--md-surface\":\"#FAF8FE\",\"--md-surface-1\":\"#F5F3F8\",\"--md-surface-2\":\"#EFEDF2\",\"--md-surface-3\":\"#E9E7ED\",\"--md-surface-4\":\"#E6E4EA\",\"--md-surface-5\":\"#E4E1E7\",\"--md-on-surface\":\"#1C1B1F\",\"--md-on-surface-variant\":\"#494550\",\"--md-outline\":\"#797581\",\"--md-outline-variant\":\"#C9C4D1\",\"--md-primary-rgb\":\"102, 76, 181\",\"--md-on-surface-rgb\":\"28, 27, 31\",\"--md-error-rgb\":\"186, 26, 26\",\"--md-success-rgb\":\"30, 122, 60\"}}"
   }
  ],
- "defaultGetJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}"
+ "defaultGetJson": "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}"
 }

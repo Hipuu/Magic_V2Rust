@@ -433,6 +433,22 @@ pub fn notif_content_with_ops(
 
 // ------------------------------------------------------------------ Engine
 
+/// How [`Engine::prepare_nonroot`] updates the cached VPN network-switch state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PrepareState {
+    /// `bringUp`: fresh settings and a fresh network-switch state.
+    BringUp,
+    /// `applyNetwork` back on the selected network: keep the tracked network
+    /// kind and tun state, clear standby.
+    Resume,
+    /// `applyNetwork` leaving the selected network: keep the tracked network
+    /// kind and tun state, enter standby (xray keeps running).
+    Suspend,
+    /// `reloadXray`: regenerate config/start plan without touching the
+    /// network-switch state (xray restarts in standby too).
+    Reload,
+}
+
 /// Persistent Rust-side state of the generated Android shim.
 pub struct Engine {
     pub env: AppEnv,
@@ -774,6 +790,7 @@ impl Engine {
         self.state.vpn.starting = false;
         self.state.vpn.tun_present = false;
         self.state.vpn.standby = false;
+        self.state.vpn.switch = None;
         plan(ops, json!({"present": true}))
     }
 
@@ -854,6 +871,7 @@ impl Engine {
         self.state.vpn.engine_up = false;
         self.state.vpn.starting = false;
         self.state.vpn.standby = false;
+        self.state.vpn.switch = None;
         self.state.vpn.service_present = false;
         ops.action(json!({"op": "closeTun"}));
         plan(
@@ -872,6 +890,7 @@ impl Engine {
         self.state.vpn.starting = false;
         self.state.vpn.tun_present = false;
         self.state.vpn.standby = false;
+        self.state.vpn.switch = None;
         ops.action(json!({"op": "closeTun"}));
         plan(ops, json!({"present": false}))
     }
@@ -890,6 +909,10 @@ impl Engine {
             "running" => {
                 self.state.vpn.engine_up = true;
                 self.state.vpn.starting = false;
+                self.state.vpn.tun_present = true;
+                if let Some(sw) = self.state.vpn.switch.as_mut() {
+                    sw.tun_present = true;
+                }
                 self.state.vpn.pending_update = Some(ServiceUpdate::Running);
                 {
                     let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
@@ -900,6 +923,12 @@ impl Engine {
             "failed" => {
                 self.state.vpn.engine_up = false;
                 self.state.vpn.starting = false;
+                self.state.vpn.tun_present = false;
+                self.state.vpn.standby = false;
+                if let Some(sw) = self.state.vpn.switch.as_mut() {
+                    sw.tun_present = false;
+                    sw.standby = false;
+                }
                 self.state.vpn.pending_update = Some(ServiceUpdate::Failed(detail.to_string()));
                 {
                     let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
@@ -909,6 +938,12 @@ impl Engine {
             "stopped" => {
                 self.state.vpn.engine_up = false;
                 self.state.vpn.starting = false;
+                self.state.vpn.tun_present = false;
+                self.state.vpn.standby = false;
+                if let Some(sw) = self.state.vpn.switch.as_mut() {
+                    sw.tun_present = false;
+                    sw.standby = false;
+                }
                 self.state.vpn.pending_update = Some(ServiceUpdate::Stopped);
                 {
                     let mut host = AndroidVpnHost::new(ops, &mut self.state.vpn);
@@ -1043,12 +1078,10 @@ impl Engine {
             ApplyAction::None => "none",
             ApplyAction::Resume => {
                 self.state.vpn.standby = false;
-                ops.action(json!({"op": "vpnResume"}));
                 "resume"
             }
             ApplyAction::Suspend => {
                 self.state.vpn.standby = true;
-                ops.action(json!({"op": "vpnSuspend"}));
                 "suspend"
             }
         };
@@ -1157,11 +1190,14 @@ impl Engine {
     /// (session override aware), computes the runtime config, tun plan and
     /// xray start plan, writes `config.nonroot.json` and (on a fresh start)
     /// truncates `stubs/logs/xray.log`.
+    #[allow(clippy::too_many_arguments)]
     fn prepare_nonroot(
         &mut self,
         ops: &mut dyn PlatformOps,
         reset_log: bool,
         refresh_dns: Option<&str>,
+        routed_override: Option<bool>,
+        state: PrepareState,
     ) -> Result<(vpn_runtime::NonRootBringUp, i32), String> {
         // NonRootEnv.ensure (Java: dirs, symlinks, bundled geo extraction).
         let ensured = ops.call("nonroot.ensure", &json!({}));
@@ -1253,7 +1289,19 @@ impl Engine {
             nano_time,
             current_kind,
         };
-        let bring_up = vpn_runtime::plan_bring_up(&inputs)?;
+        let mut bring_up = vpn_runtime::plan_bring_up(&inputs)?;
+        if let Some(want) = routed_override {
+            if bring_up.routed != want {
+                bring_up.routed = want;
+                bring_up.tun = vpn_plan::build_tun_plan(
+                    &settings_json,
+                    want,
+                    env.sdk,
+                    &env.package_name,
+                    &excluded,
+                );
+            }
+        }
         let net_mode = bring_up.settings.network_mode;
         // Write config.nonroot.json (atomic replace).
         let cfg_dst = std::path::Path::new(&bring_up.runtime_config_path);
@@ -1290,11 +1338,29 @@ impl Engine {
             }
         }
         self.state.vpn.settings = bring_up.settings.clone();
-        self.state.vpn.switch = Some(vpn_plan::NetworkSwitch::from_settings(
-            &bring_up.settings,
-            current_kind,
-        ));
-        self.state.vpn.standby = !bring_up.routed;
+        match state {
+            PrepareState::BringUp => {
+                let mut sw =
+                    vpn_plan::NetworkSwitch::from_settings(&bring_up.settings, current_kind);
+                sw.standby = !bring_up.routed;
+                sw.tun_present = self.state.vpn.tun_present;
+                self.state.vpn.switch = Some(sw);
+                self.state.vpn.standby = !bring_up.routed;
+            }
+            PrepareState::Resume => {
+                self.state.vpn.standby = false;
+                if let Some(sw) = self.state.vpn.switch.as_mut() {
+                    sw.standby = false;
+                }
+            }
+            PrepareState::Suspend => {
+                self.state.vpn.standby = true;
+                if let Some(sw) = self.state.vpn.switch.as_mut() {
+                    sw.standby = true;
+                }
+            }
+            PrepareState::Reload => {}
+        }
         Ok((bring_up, net_mode))
     }
 
@@ -1329,27 +1395,36 @@ impl Engine {
 
     /// `MagicVpnService.bringUp` preparation: returns `{ok, routed, netMode,
     /// tun: {...}, start: {...}, configPath, logFile}` or `{ok:false,error}`.
+    /// xray starts on every network; `routed == false` only makes the tunnel
+    /// route-less (standby).
     pub fn vpn_prepare_bring_up(&mut self, ops: &mut dyn PlatformOps) -> String {
-        match self.prepare_nonroot(ops, true, Some("start")) {
+        match self.prepare_nonroot(ops, true, Some("start"), None, PrepareState::BringUp) {
             Ok((bring_up, _mode)) => plan(ops, vpn_runtime::bring_up_plan_json(&bring_up)),
             Err(e) => error_plan(&e, ops),
         }
     }
 
     /// `MagicVpnService.applyNetwork` resume ("back on the selected
-    /// network"): like bring-up (tun plan + DNS refresh) but keeps the xray
-    /// log.
+    /// network"): like bring-up (tun plan + DNS refresh + xray start plan)
+    /// but keeps the xray log.
     pub fn vpn_prepare_resume(&mut self, ops: &mut dyn PlatformOps) -> String {
-        match self.prepare_nonroot(ops, false, Some("back on the selected network")) {
+        match self.prepare_nonroot(
+            ops,
+            false,
+            Some("back on the selected network"),
+            Some(true),
+            PrepareState::Resume,
+        ) {
             Ok((bring_up, _mode)) => plan(ops, vpn_runtime::bring_up_plan_json(&bring_up)),
             Err(e) => error_plan(&e, ops),
         }
     }
 
     /// `MagicVpnService.reloadXray`: regenerates `config.nonroot.json` and
-    /// returns the start plan (no tun plan needed by the caller).
+    /// returns the start plan (no tun plan needed by the caller). Works in
+    /// standby too; the cached network-switch state/standby flag is unchanged.
     pub fn vpn_prepare_xray(&mut self, ops: &mut dyn PlatformOps) -> String {
-        match self.prepare_nonroot(ops, false, None) {
+        match self.prepare_nonroot(ops, false, None, None, PrepareState::Reload) {
             Ok((bring_up, _)) => plan(
                 ops,
                 json!({
@@ -1363,37 +1438,20 @@ impl Engine {
         }
     }
 
-    /// `MagicVpnService.applyNetwork` suspend: a route-less tun plan computed
-    /// from the current settings (`openTun(st, false)`).
+    /// `MagicVpnService.applyNetwork` suspend ("leaving the selected
+    /// network"): route-less tun plan, refreshed DNS config/runtime config
+    /// and the xray start plan for the standby tunnel (xray keeps running).
     pub fn vpn_suspend_plan(&mut self, ops: &mut dyn PlatformOps) -> String {
-        let env = ops.env();
-        let layout = env.layout();
-        let session_active = self.session_is_active(ops);
-        let (override_active, override_dir, _) = vpn_runtime::work_dirs(&env, session_active);
-        let settings_path = layout.settings_file(override_active, &override_dir);
-        let raw_settings = std::fs::read_to_string(&settings_path).unwrap_or_default();
-        let settings_json = nonroot_env::parse_settings_base64(&raw_settings);
-        let exclude_text =
-            std::fs::read_to_string(layout.exclude_list_file(override_active, &override_dir)).ok();
-        let session_exclude_text =
-            std::fs::read_to_string(override_dir.join(nonroot_env::SESSION_EXCLUDE_FILE)).ok();
-        let excluded = nonroot_env::excluded_apps(
-            &settings_json,
-            session_active,
-            exclude_text.as_deref(),
-            session_exclude_text.as_deref(),
-        );
-        let tun =
-            vpn_plan::build_tun_plan(&settings_json, false, env.sdk, &env.package_name, &excluded);
-        self.state.vpn.settings = vpn_plan::VpnSettings::from_json(&settings_json);
-        self.state.vpn.standby = true;
-        plan(
+        match self.prepare_nonroot(
             ops,
-            json!({
-                "routed": false,
-                "tun": vpn_runtime::tun_plan_json(&tun),
-            }),
-        )
+            false,
+            Some("leaving the selected network"),
+            Some(false),
+            PrepareState::Suspend,
+        ) {
+            Ok((bring_up, _mode)) => plan(ops, vpn_runtime::bring_up_plan_json(&bring_up)),
+            Err(e) => error_plan(&e, ops),
+        }
     }
 
     /// `KsuBridge` `exec` interception of `xhuskydg_helper proxy_control
@@ -3502,16 +3560,18 @@ mod tests {
         let out = engine.vpn_apply_network(&mut ops);
         let v = crate::remote_json::parse(&out).unwrap();
         assert_eq!(v["action"], "suspend");
-        assert!(v["actions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|a| a["op"] == "vpnSuspend"));
+        // The Java shim performs the unified switch (openTun, killXray,
+        // refresh config, startXray, standby = !want, refreshNotification).
+        assert!(v["actions"].as_array().unwrap().is_empty());
+        assert!(engine.state.vpn.standby);
+        assert!(engine.state.vpn.switch.as_ref().unwrap().standby);
         let out = engine.vpn_on_network_kind(&mut ops, vpn_plan::NET_OTHER);
         let v = crate::remote_json::parse(&out).unwrap();
         assert_eq!(v["change"], "applyNow");
         let out = engine.vpn_apply_network(&mut ops);
         assert_eq!(crate::remote_json::parse(&out).unwrap()["action"], "resume");
+        assert!(!engine.state.vpn.standby);
+        assert!(!engine.state.vpn.switch.as_ref().unwrap().standby);
     }
 
     #[test]
@@ -4511,13 +4571,35 @@ mod tests {
             "kept\n"
         );
 
-        // Suspend plan: route-less interface from current settings.
+        // Suspend plan: route-less interface plus xray start plan (xray keeps
+        // running on the unselected network) and DNS config refresh line.
+        std::fs::write(logs.join("xray.log"), "kept\n").unwrap();
         let out = engine.vpn_suspend_plan(&mut ops);
         let v = crate::remote_json::parse(&out).unwrap();
-        assert_eq!(v["ok"], true);
+        assert_eq!(v["ok"], true, "{out}");
         assert_eq!(v["routed"], false);
         assert!(v["tun"]["routes"].as_array().unwrap().is_empty());
         assert!(v["tun"]["dnsServers"].as_array().unwrap().is_empty());
+        assert!(v["start"]["argv"].as_array().is_some());
+        assert!(v["start"]["tunSock"]
+            .as_str()
+            .unwrap()
+            .starts_with("mv-tun-"));
+        let log_text = std::fs::read_to_string(logs.join("xray.log")).unwrap();
+        assert!(log_text.contains(
+            "[dns-refresh] config before leaving the selected network: skipped: no dynamic DNS meta\n"
+        ));
+        assert!(engine.state.vpn.standby);
+        assert!(engine.state.vpn.switch.as_ref().unwrap().standby);
+
+        // Reload works in standby too and leaves the standby/switch state alone.
+        let out = engine.vpn_prepare_xray(&mut ops);
+        let v = crate::remote_json::parse(&out).unwrap();
+        assert_eq!(v["ok"], true);
+        assert!(v["start"]["argv"].as_array().is_some());
+        assert!(engine.state.vpn.standby);
+        assert!(engine.state.vpn.switch.as_ref().unwrap().standby);
+        assert!(!engine.state.vpn.switch.as_ref().unwrap().tun_present);
 
         // Missing config -> error plan.
         std::fs::remove_file(data.join("config.v3.json")).unwrap();

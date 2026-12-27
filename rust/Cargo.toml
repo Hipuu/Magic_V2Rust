@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/mv2r-core", "crates/mv2r-helper", "crates/mv2r-busybox", "crates/mv2r-webui", "crates/mv2r-desktop", "crates/mv2r-android", "xtask"]
 
 [workspace.package]
-version = "8.0.1"
+version = "8.1.3"
 edition = "2021"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
@@ -19,6 +19,11 @@ url = "2"
 regex = "1"
 fancy-regex = "0.16"
 getrandom = { version = "0.3", features = ["wasm_js"] }
+
+# PBKDF2 (600k HMAC-SHA256 iterations for the desktop login) runs inside ring;
+# keep it optimized in dev/test builds so login and its tests stay fast.
+[profile.dev.package.ring]
+opt-level = 3
 
 [profile.release]
 opt-level = "s"

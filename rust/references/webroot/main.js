@@ -1048,8 +1048,12 @@ function applyRunModeUi() {
         nmDesc.setAttribute('data-i18n', 'desc_networkmode_nonroot');
         nmDesc.textContent = t('desc_networkmode_nonroot');
     }
+    // The PC backend implements the upstream interface, and tethering on Linux.
+    const pc = pcBackend();
     ['set-upstreamiface', 'set-enableipv6ula', 'set-allowtether',
-     'set-bypassvpn', 'set-bypassiface', 'set-bypassiface-list'].forEach(id => {
+     'set-bypassvpn', 'set-bypassiface', 'set-bypassiface-list']
+    .filter(id => !(pc && (id === 'set-upstreamiface' || (id === 'set-allowtether' && pc.os === 'linux'))))
+    .forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
         el.disabled = true;
@@ -2329,6 +2333,7 @@ function renderProfiles() {
     _migrateLegacyPolicyGroups();
     const container = document.getElementById('profiles-container');
     _initLongPressSort(container);
+    closeActionMenu();   // its [⋮] button is about to be rebuilt
     container.innerHTML = "";
     container.appendChild(_mkDirectNodeItem());
     const categories = Object.keys(profiles).filter(c => profiles[c]?.nodes?.length > 0 || profiles[c]?.custom || _subFetching.has(c));
@@ -2570,21 +2575,48 @@ function toggleCategoryExpand(event, category) {
 function toggleCategoryMenu(event, button) {
     event.stopPropagation();
     const currentMenu = button.nextElementSibling;
-    const isOpen = currentMenu.classList.contains('show');
     closeAllMenus();
-    if (!isOpen) {
-        currentMenu.classList.add('show');
-    }
+    if (currentMenu) openActionMenu(currentMenu, button.closest('.category-group')?.dataset.category);
 }
+
+// Category and node menus are moved into a full-screen overlay while open, and
+// put back next to its [⋮] button when it closes.
+let _actionMenu = null;   // { menu, home, heading }
+
+function openActionMenu(menu, title) {
+    const overlay = document.getElementById('action-menu-overlay');
+    const heading = document.createElement('div');
+    heading.className = 'action-menu-title';
+    heading.textContent = title || '';
+    if (title) menu.prepend(heading);   // e.g. the Routing [⋮] menu has no name to show
+    _actionMenu = { menu, home: menu.parentNode, heading };
+    // A tap on the title or padding must not reach the document handler that closes menus.
+    menu.onclick = (e) => { if (!e.target.closest('button')) e.stopPropagation(); };
+    overlay.appendChild(menu);
+    menu.classList.add('show');
+    menu.scrollTop = 0;
+    overlay.style.display = 'flex';
+}
+
+function closeActionMenu() {
+    if (!_actionMenu) return;
+    const { menu, home, heading } = _actionMenu;
+    _actionMenu = null;
+    menu.classList.remove('show');
+    heading.remove();
+    home.appendChild(menu);   // `home` may be detached after a re-render; then both are simply dropped
+    document.getElementById('action-menu-overlay').style.display = 'none';
+}
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeActionMenu();
+});
 
 function toggleNodeMenu(event, button) {
     event.stopPropagation();
     const currentMenu = button.nextElementSibling;
-    const isOpen = currentMenu.classList.contains('show');
     closeAllMenus();
-    if (!isOpen) {
-        currentMenu.classList.add('show');
-    }
+    if (currentMenu) openActionMenu(currentMenu, button.closest('.config-item')?.querySelector('.config-name')?.textContent);
 }
 
 async function deleteNode(event, category, id) {
@@ -4148,6 +4180,7 @@ function deduplicateCategory(category) {
 }
 
 function closeAllMenus() {
+    closeActionMenu();
     document.querySelectorAll('.category-dropdown-menu').forEach(menu => menu.classList.remove('show'));
     document.querySelectorAll('.node-dropdown-menu').forEach(menu => menu.classList.remove('show'));
     closeImportAddMenu();
@@ -5551,10 +5584,21 @@ function saveNetworkSettingsForm() {
 // ("auto") or to that interface's routing table. IFNAMSIZ is 16 incl. NUL,
 // so a name is at most 15 chars; the charset matches the native check.
 // "auto_workaround" (the removed "Auto (Workaround)" option) is now plain "auto".
+// Info of the desktop (Linux / Windows) backend, or null everywhere else.
+function pcBackend() {
+    const info = window.MV_REMOTE && window.MV_REMOTE.info;
+    return info && info.platform === 'pc' ? info : null;
+}
+
+// Windows names have spaces and non-Latin letters ("Ethernet 2"); the PC backend only compares them.
+function isIfaceName(v) {
+    return pcBackend() ? v.length > 0 && v.length <= 256 : /^[A-Za-z0-9_.-]{1,15}$/.test(v);
+}
+
 function sanitizeUpstreamIface(raw) {
     const v = String(raw || '').trim();
     if (!v || v.toLowerCase() === 'auto' || v === 'auto_workaround') return 'auto';
-    return /^[A-Za-z0-9_.-]{1,15}$/.test(v) ? v : 'auto';
+    return isIfaceName(v) ? v : 'auto';
 }
 
 // Fills the dropdown with "Auto" plus the interfaces currently present.
@@ -5611,7 +5655,7 @@ function refreshUpstreamIfaceOptions(selected, onBuilt) {
         (out) => {
             const names = (out && out !== 'ERROR' ? out : '')
                 .split('\n').map(x => x.trim())
-                .filter(x => /^[A-Za-z0-9_.-]{1,15}$/.test(x));
+                .filter(isIfaceName);
             build(names);
         }
     );
@@ -7272,7 +7316,7 @@ async function runCategoryTest(event, category, mode) {
     if (_runningCategoryTests.has(mode + '\u0000' + category)) return;
     showToast(`${t(_TEST_TOAST_KEY[mode])}${category}...`, 'info');
     const log = await _pingCategory(category, mode);
-    if (log) showTestLog(`${t(_TEST_LOG_MODE_KEY[mode])} - ${category}`, log);
+    if (log && window.MVTheme?.get().testLog) showTestLog(`${t(_TEST_LOG_MODE_KEY[mode])} - ${category}`, log);
 }
 
 async function runNodeTest(event, category, nodeId, mode) {
@@ -9928,3 +9972,12 @@ async function checkDeepLink() {
     importFromText(url);
 }
 window.checkDeepLink = checkDeepLink;
+
+// The app header's height depends on language and font size; section title bars stick right below it.
+(() => {
+    const header = document.querySelector('.container > header');
+    if (!header || !window.ResizeObserver) return;
+    // Round down: a fraction of a pixel under the header is hidden, a fraction of a pixel below it is a gap.
+    new ResizeObserver(() => document.documentElement.style.setProperty('--app-header-h', `${Math.floor(header.getBoundingClientRect().height)}px`))
+        .observe(header, { box: 'border-box' });
+})();

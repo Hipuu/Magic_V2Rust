@@ -1900,7 +1900,8 @@ pub(crate) mod web {
         let msg = format!("{}{}...", wc::tr(toast_key), category);
         wc::toast(&msg, "info");
         let log = ping_category_impl(&category, &mode).await;
-        if !log.is_empty() {
+        let show_log = dom::get_prop(&crate::theme::web::get(), "testLog").is_truthy();
+        if !log.is_empty() && show_log {
             let log_key = test_key("log", &mode);
             show_test_log(&format!("{} - {}", wc::tr(log_key), category), &log);
         }

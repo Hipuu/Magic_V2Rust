@@ -14,7 +14,10 @@
 //! * [`NetworkSwitch`], [`want_routed`], [`kind_of`] — "Apply proxy on"
 //!   (`networkMode` 0 all / 1 Wi-Fi+Ethernet only / 2 mobile only), including
 //!   the debounce rule (resume at once, suspend after 1.5 s) and the
-//!   `onLost` only-for-the-tracked-network rule.
+//!   `onLost` only-for-the-tracked-network rule. On an unselected network the
+//!   tunnel stays up without routes while xray keeps running (its local
+//!   inbounds stay usable); each switch restarts xray because the new
+//!   interface has a new tun fd.
 //! * [`start_command_plan`] — `onStartCommand` decision table, including the
 //!   Always-on VPN path and its exact error strings.
 //! * [`VpnController`] over the [`VpnHost`] trait — the `proxy_control` verb
@@ -320,9 +323,14 @@ pub enum NetChange {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApplyAction {
     None,
-    /// Back on the selected network: `openTun(true)`, refresh DNS config, `startXray()`, `standby = false`.
+    /// Back on the selected network: `openTun(true)`, `killXray()`, refresh
+    /// DNS config ("back on the selected network"), `startXray()`,
+    /// `standby = false`, refresh notification.
     Resume,
-    /// Leaving it: `openTun(false)`, `killXray()`, `standby = true`.
+    /// Leaving it: `standby = true` (keeps `engineUp()` true while xray
+    /// restarts), `openTun(false)`, `killXray()`, refresh DNS config
+    /// ("leaving the selected network"), `startXray()`, `standby = true`,
+    /// refresh notification.
     Suspend,
 }
 
@@ -386,7 +394,9 @@ impl NetworkSwitch {
     }
 
     /// `applyNetwork` decision (state only; the glue does the tunnel/xray
-    /// work and calls `setFailed` + teardown when that throws).
+    /// work and calls `setFailed` + teardown when that throws). On an
+    /// unselected network xray keeps running in standby; both directions
+    /// restart it on the new tun fd.
     pub fn apply_network(&mut self) -> ApplyAction {
         if !self.tun_present || self.closing {
             return ApplyAction::None;
@@ -395,13 +405,15 @@ impl NetworkSwitch {
         if want == !self.standby {
             return ApplyAction::None;
         }
+        if !want {
+            self.standby = true; // keeps engineUp() true while xray restarts
+        }
+        self.closing = true; // quiet the watcher while openTun/killXray run
+        self.closing = false;
+        self.standby = !want;
         if want {
-            self.standby = false;
             ApplyAction::Resume
         } else {
-            self.closing = true; // guards against re-entry while xray is killed
-            self.closing = false;
-            self.standby = true;
             ApplyAction::Suspend
         }
     }
@@ -540,7 +552,8 @@ pub trait VpnHost {
     fn has_service(&mut self) -> bool {
         false
     }
-    /// `svc.engineUp()`: xray alive or deliberately idle in standby.
+    /// `svc.engineUp()`: xray is alive, or it is being restarted on an
+    /// unselected network (`standby || xrayAlive()`).
     fn service_engine_up(&mut self) -> bool {
         false
     }
@@ -1408,7 +1421,8 @@ mod tests {
             VpnResult::new(0, "running\n", "")
         );
 
-        // Standby counts as engine up.
+        // Standby counts as engine up through service_engine_up(); when the
+        // service reports the engine down while RUNNING, status is crashed.
         host.engine_up = false;
         host.service = true;
         ctl.set_running(&mut host);

@@ -690,7 +690,6 @@ impl Daemon {
                 continue;
             };
             sync_out_head(&mut t, old, port, st.root_direct);
-            fill_pre_chain(&mut t, f == 1, st.port, port, &st, &st.dyn_);
             let _ = t.commit(self.kernel.as_ref());
         }
     }
@@ -731,7 +730,7 @@ impl Daemon {
                     fill_local_chain(&mut t, false, &cur);
                 }
                 if hs_changed {
-                    fill_pre_chain(&mut t, false, st.port, st.web_port, st, &cur);
+                    fill_pre_chain(&mut t, false, st.port, st, &cur);
                 }
                 let rc = t.commit(self.kernel.as_ref());
                 if rc < 0 {
@@ -748,7 +747,7 @@ impl Daemon {
                     fill_local_chain(&mut t, true, &cur);
                 }
                 if hs_changed {
-                    fill_pre_chain(&mut t, true, st.port, st.web_port, st, &cur);
+                    fill_pre_chain(&mut t, true, st.port, st, &cur);
                 }
                 let rc = t.commit(self.kernel.as_ref());
                 if rc < 0 {
@@ -1112,22 +1111,13 @@ fn fill_local_chain(t: &mut IptTx, v6: bool, d: &TpDyn) {
 }
 
 /// Rebuilds the dynamic head of XRAY_TP_OUT (WebUI sport bypass + soft-restart
-/// root direct window) and XRAY_TP_PRE (WebUI dport bypass + lo fast-path +
-/// active hotspot jumps).
-fn fill_pre_chain(t: &mut IptTx, v6: bool, port: i32, web_port: i32, st: &TproxyState, d: &TpDyn) {
+/// root direct window) and XRAY_TP_PRE (lo fast-path + active hotspot jumps).
+fn fill_pre_chain(t: &mut IptTx, v6: bool, port: i32, st: &TproxyState, d: &TpDyn) {
     let on_ip = if v6 { "::1" } else { "127.0.0.1" };
     ensure_clean_chain(t, TP_PRE_CHAIN);
-    if web_port > 0 {
-        t.append(
-            TP_PRE_CHAIN,
-            &IptSpec {
-                proto: proto::TCP,
-                dport_lo: web_port,
-                target: Target::Return,
-                ..IptSpec::default()
-            },
-        );
-    }
+    /* No `dport <WebUI port>` bypass: it only ever affected hotspot clients
+     * (other ingress falls through anyway) and sent their traffic for that port
+     * around TPROXY. Requests to the device itself return in XRAY_TP_HS. */
     for pr in [proto::TCP, proto::UDP] {
         let mut sp = tproxy_rule(pr, on_ip, port as u16);
         sp.in_if = Some("lo".into());
@@ -1153,6 +1143,9 @@ fn fill_pre_chain(t: &mut IptTx, v6: bool, port: i32, web_port: i32, st: &Tproxy
     }
 }
 
+/// The WebUI reply bypass sits above the Xray self rules, so it must not match
+/// `lo`: Xray's transparent replies to apps carry the server's port as source
+/// port and need those rules to clear PROXY_MARK.
 fn sync_out_head(t: &mut IptTx, old_web: i32, new_web: i32, root_direct: bool) {
     let rt = IptSpec {
         owner: true,
@@ -1163,6 +1156,8 @@ fn sync_out_head(t: &mut IptTx, old_web: i32, new_web: i32, root_direct: bool) {
     };
     if old_web > 0 {
         let old_rep = IptSpec {
+            out_if: Some("lo".into()),
+            out_inv: true,
             proto: proto::TCP,
             sport_lo: old_web,
             target: Target::Return,
@@ -1173,6 +1168,8 @@ fn sync_out_head(t: &mut IptTx, old_web: i32, new_web: i32, root_direct: bool) {
     while t.delete(TP_OUT_CHAIN, &rt) == 0 {}
     if new_web > 0 {
         let rep = IptSpec {
+            out_if: Some("lo".into()),
+            out_inv: true,
             proto: proto::TCP,
             sport_lo: new_web,
             target: Target::Return,
@@ -1185,6 +1182,8 @@ fn sync_out_head(t: &mut IptTx, old_web: i32, new_web: i32, root_direct: bool) {
     }
     if new_web > 0 {
         let rep = IptSpec {
+            out_if: Some("lo".into()),
+            out_inv: true,
             proto: proto::TCP,
             sport_lo: new_web,
             target: Target::Return,
@@ -1250,7 +1249,7 @@ fn build_tproxy_mangle(
         }
     }
 
-    fill_pre_chain(t, v6, port, st.web_port, st, d);
+    fill_pre_chain(t, v6, port, st, d);
 
     /* Outgoing local traffic chain (mangle/OUTPUT). */
     ensure_clean_chain(t, TP_OUT_CHAIN);
@@ -1870,6 +1869,8 @@ mod tests {
         d.webui_rules_sync();
         assert_eq!(d.state.lock().unwrap().web_port, 8443);
         let web_rep = IptSpec {
+            out_if: Some("lo".into()),
+            out_inv: true,
             proto: proto::TCP,
             sport_lo: 8443,
             target: Target::Return,
@@ -1887,7 +1888,7 @@ mod tests {
         );
         assert_eq!(
             chain_check(&kernel, Family::V4, "mangle", TP_PRE_CHAIN, &web_req),
-            0
+            -2
         );
         assert_eq!(
             chain_check(&kernel, Family::V6, "mangle", TP_OUT_CHAIN, &web_rep),
@@ -1895,7 +1896,7 @@ mod tests {
         );
         assert_eq!(
             chain_check(&kernel, Family::V6, "mangle", TP_PRE_CHAIN, &web_req),
-            0
+            -2
         );
         assert_eq!(
             chain_check(&kernel, Family::V4, "mangle", "OUTPUT", &jump("XRAY_MARK")),
@@ -1922,6 +1923,42 @@ mod tests {
         assert_eq!(
             chain_check(&kernel, Family::V4, "mangle", TP_OUT_CHAIN, &web_rep),
             0
+        );
+
+        // Changing the WebUI port deletes the old `! -o lo` reply bypass and
+        // inserts the new one (XRAY_TP_PRE is untouched).
+        util::write_file(
+            &d.data_path("webui_remote.json"),
+            br#"{"enabled": true, "user":"admin", "hash":"x", "salt":"y", "port":9443}"#,
+        )
+        .unwrap();
+        d.webui_rules_sync();
+        assert_eq!(d.state.lock().unwrap().web_port, 9443);
+        let web_rep2 = IptSpec {
+            sport_lo: 9443,
+            ..web_rep.clone()
+        };
+        for fam in [Family::V4, Family::V6] {
+            assert_eq!(
+                chain_check(&kernel, fam, "mangle", TP_OUT_CHAIN, &web_rep),
+                -2
+            );
+            assert_eq!(
+                chain_check(&kernel, fam, "mangle", TP_OUT_CHAIN, &web_rep2),
+                0
+            );
+        }
+        let web_req2 = IptSpec {
+            dport_lo: 9443,
+            ..web_req.clone()
+        };
+        assert_eq!(
+            chain_check(&kernel, Family::V4, "mangle", TP_PRE_CHAIN, &web_req2),
+            -2
+        );
+        assert_eq!(
+            chain_check(&kernel, Family::V6, "mangle", TP_PRE_CHAIN, &web_req2),
+            -2
         );
 
         // Teardown.

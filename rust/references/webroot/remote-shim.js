@@ -212,6 +212,11 @@
                 finish(cb, r.ok ? 0 : 1, r._status === 0 || r.ms === undefined ? '-1' : String(r.ms), r.error);
             });
         }],
+        // Network tab, upstream interface list (PC backend only; Android's remote server has no such call)
+        [/^for i in \/sys\/class\/net\/\*; do /, function (m, cb) {
+            if (window.MV_REMOTE.info.platform !== 'pc') return finish(cb, NOPE, '', 'not available over the remote WebUI');
+            xhr('GET', '/api/net/ifaces', null, true, function (r) { finish(cb, r.ok ? 0 : 1, r.text, r.error); });
+        }],
         [/^ip -o addr show( 2>\/dev\/null)?$/, function (m, cb) {
             xhr('GET', '/api/net/addr', null, true, function (r) { finish(cb, r.ok ? 0 : 1, r.text, r.error); });
         }],
@@ -433,7 +438,7 @@
     document.addEventListener('DOMContentLoaded', function () {
         var a = document.createElement('a');
         a.href = '#'; a.textContent = /^vi/i.test(navigator.language || '') ? 'Đăng xuất' : 'Log out';
-        if (info.platform === 'pc') return;                  // local token session, nothing to log out of
+        if (info.platform === 'pc' && !info.auth) return;    // local token session, nothing to log out of
         a.style.cssText = 'position:fixed;right:8px;bottom:8px;z-index:99999;font:12px system-ui,sans-serif;padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;text-decoration:none';
         a.addEventListener('click', function (e) {
             e.preventDefault();

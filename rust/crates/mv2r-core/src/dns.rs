@@ -7,7 +7,7 @@ use crate::util::{
     parse_int_radix, sv, truthy, unwrap_ipv6,
 };
 use regex::Regex;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::sync::OnceLock;
 use url::Url;
 
@@ -322,6 +322,28 @@ pub fn dns_server_route_target(addr: &str) -> Option<DnsRouteTarget> {
 pub fn is_local_dns_entry(addr: &str) -> bool {
     let s = js_trim(addr).to_lowercase();
     s == "localdns" || s == "dns-gateway.local"
+}
+
+/// `APP_DNS_PURPOSE` from helper.js: Direct and Proxy DNS servers answer apps'
+/// queries (hijack) and routing lookups; resolving what an outbound dials is left
+/// to the "outbound" servers.
+pub const APP_DNS_PURPOSE: [&str; 2] = ["hijack", "routing"];
+
+/// `_proxyDnsServer(address, extra)`: a proxy/legacy DNS server entry carrying a
+/// match-all domain rule and the app-purposes list so it keeps its place ahead of
+/// every domain rule (FakeDNS and Direct DNS included).
+pub fn proxy_dns_server(address: &str, tag: Option<&str>) -> Value {
+    let mut entry = Map::new();
+    entry.insert("address".into(), sv(address));
+    if let Some(tag) = tag {
+        entry.insert("tag".into(), sv(tag));
+    }
+    entry.insert("domains".into(), arr(vec![sv("regexp:.+")]));
+    entry.insert(
+        "purpose".into(),
+        arr(APP_DNS_PURPOSE.iter().map(|p| sv(*p)).collect()),
+    );
+    Value::Object(entry)
 }
 
 /// `_buildOutboundDnsServers(settings)`.

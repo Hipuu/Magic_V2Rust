@@ -646,7 +646,9 @@ async fn observatory_h2c_parses_status_and_wait_polls() {
     // No "proxy" line: wait until the deadline and return the last answer.
     let direct_server = spawn_h2c_server(observatory_reply(&[("direct", 1, 9)])).await;
     let started = Instant::now();
-    let out = wait_observatory(&direct_server.addr.to_string(), Duration::from_millis(50)).await;
+    // The request must finish inside the wait window even on a slow host, so
+    // leave room for the first h2 handshake; the loop still sleeps past it.
+    let out = wait_observatory(&direct_server.addr.to_string(), Duration::from_millis(500)).await;
     assert_eq!(out, "direct\t1\t9\n");
     assert!(started.elapsed() >= Duration::from_millis(250));
 

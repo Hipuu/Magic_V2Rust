@@ -109,6 +109,36 @@ pub fn webui_init() {
     }
 }
 
+/// `pcBackend()`: `window.MV_REMOTE.info` when `platform === 'pc'`, else None.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn pc_backend_info() -> Option<Value> {
+    let g = js_sys::global();
+    let remote = js_sys::Reflect::get(&g, &JsValue::from_str("MV_REMOTE")).ok()?;
+    if !remote.is_object() {
+        return None;
+    }
+    let info = js_sys::Reflect::get(&remote, &JsValue::from_str("info")).ok()?;
+    if !info.is_object() {
+        return None;
+    }
+    let json = dom::js_to_json(&info)?;
+    if json.get("platform").and_then(Value::as_str) == Some("pc") {
+        Some(json)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn pc_backend_info() -> Option<Value> {
+    None
+}
+
+/// `pcBackend() != null`: true when `window.MV_REMOTE.info.platform === 'pc'`.
+pub(crate) fn pc_backend() -> bool {
+    pc_backend_info().is_some()
+}
+
 // ---------------------------------------------------------------------------
 // Browser globals -> ConvertContext (wasm only)
 // ---------------------------------------------------------------------------
@@ -148,7 +178,7 @@ mod browser {
         (addr, port)
     }
 
-    fn remote_is_pc() -> bool {
+    pub(crate) fn remote_is_pc() -> bool {
         let g = global();
         let remote = get_prop(&g, "MV_REMOTE");
         if !remote.is_object() {

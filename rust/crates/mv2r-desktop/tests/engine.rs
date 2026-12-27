@@ -3,9 +3,11 @@ mod common;
 use common::*;
 use mv2r_desktop::engine::{start_by_user, stop_by_user, Engine, EngineOptions, State};
 use mv2r_desktop::paths::Paths;
+use mv2r_desktop::util::write_file_mode;
+use serde_json::json;
 use std::path::Path;
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::process::Command;
 
@@ -17,7 +19,8 @@ fn mode_options(mode: Arc<AtomicU8>) -> EngineOptions {
             _ => timed_command(),
         })),
         iface_provider: Some(Arc::new(|| "eth9".to_string())),
-        ipv6_provider: Some(Arc::new(|| false)),
+        protect_on: Some(Arc::new(|| Ok(()))),
+        protect_off: Some(Arc::new(|| {})),
     }
 }
 
@@ -112,7 +115,8 @@ async fn engine_spawn_failure_keeps_state_and_updates_iface() {
     let options = EngineOptions {
         command_builder: Some(Arc::new(|_| Command::new("mv2r-missing-xray-binary-xyz"))),
         iface_provider: Some(Arc::new(|| "eth7".to_string())),
-        ipv6_provider: Some(Arc::new(|| false)),
+        protect_on: Some(Arc::new(|| Ok(()))),
+        protect_off: Some(Arc::new(|| {})),
     };
     let env = TestEnv::with_options(Some(options));
     let engine = &env.state.engine;
@@ -258,7 +262,8 @@ async fn probe_start_binds_outbounds_when_engine_is_running() {
             }
         })),
         iface_provider: Some(Arc::new(|| "eth9".to_string())),
-        ipv6_provider: Some(Arc::new(|| false)),
+        protect_on: Some(Arc::new(|| Ok(()))),
+        protect_off: Some(Arc::new(|| {})),
     };
     let env = TestEnv::with_options(Some(options));
     std::fs::write(env.paths.config_v3(), valid_tun_config()).unwrap();
@@ -305,6 +310,95 @@ fn b64_encode(data: &[u8]) -> String {
 }
 
 #[tokio::test]
+async fn protect_on_failure_aborts_start_before_spawn() {
+    let spawned = Arc::new(AtomicUsize::new(0));
+    let spawned2 = spawned.clone();
+    let off_calls = Arc::new(AtomicUsize::new(0));
+    let off2 = off_calls.clone();
+    let options = EngineOptions {
+        command_builder: Some(Arc::new(move |_| {
+            spawned2.fetch_add(1, Ordering::SeqCst);
+            exit_zero_command()
+        })),
+        iface_provider: Some(Arc::new(|| "eth9".to_string())),
+        protect_on: Some(Arc::new(|| {
+            Err("cannot protect incoming connections: boom".to_string())
+        })),
+        protect_off: Some(Arc::new(move || {
+            off2.fetch_add(1, Ordering::SeqCst);
+        })),
+    };
+    let env = TestEnv::with_options(Some(options));
+    std::fs::write(env.paths.config_v3(), valid_tun_config()).unwrap();
+    let engine = &env.state.engine;
+    assert_eq!(
+        engine.start().await.unwrap_err(),
+        "cannot protect incoming connections: boom"
+    );
+    assert_eq!(engine.status(), State::Stopped);
+    assert_eq!(spawned.load(Ordering::SeqCst), 0);
+    // Config and interface were noted before protectOn, like Go.
+    assert!(env.paths.config_run().exists());
+    assert_eq!(engine.physical(), "eth9");
+    // protectOff is only called by stop() when a child had been started.
+    engine.stop().await;
+    assert_eq!(off_calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn protect_and_upstream_iface_used_by_engine() {
+    let events = Arc::new(Mutex::new(Vec::<String>::new()));
+    let ev_on = events.clone();
+    let ev_off = events.clone();
+    let options = EngineOptions {
+        command_builder: Some(Arc::new(|_| long_running_command())),
+        iface_provider: Some(Arc::new(|| "physical0".to_string())),
+        protect_on: Some(Arc::new(move || {
+            ev_on.lock().unwrap().push("on".to_string());
+            Ok(())
+        })),
+        protect_off: Some(Arc::new(move || {
+            ev_off.lock().unwrap().push("off".to_string());
+        })),
+    };
+    let env = TestEnv::with_options(Some(options));
+    std::fs::write(env.paths.config_v3(), valid_tun_config()).unwrap();
+    let real_iface = mv2r_desktop::net::iface_names().into_iter().next();
+    let settings = match &real_iface {
+        Some(name) => json!({"upstreamIface": name, "enableIPv6": true}),
+        None => json!({"upstreamIface": "missing-iface-xyz", "enableIPv6": true}),
+    };
+    write_file_mode(
+        &env.paths.settings_file(),
+        b64_encode(settings.to_string().as_bytes()).as_bytes(),
+        0o600,
+    )
+    .unwrap();
+    let expected_iface = real_iface
+        .clone()
+        .unwrap_or_else(|| "physical0".to_string());
+    let expected_out_iface = real_iface.clone().unwrap_or_else(|| "auto".to_string());
+    let engine = &env.state.engine;
+    engine.start().await.unwrap();
+    assert_eq!(engine.physical(), expected_iface);
+    assert_eq!(*events.lock().unwrap(), vec!["on".to_string()]);
+    let run: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(env.paths.config_run()).unwrap()).unwrap();
+    assert_eq!(
+        run["inbounds"][0]["settings"]["autoOutboundsInterface"],
+        expected_out_iface
+    );
+    engine.stop().await;
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec!["on".to_string(), "off".to_string()]
+    );
+    // A second stop has no process to stop and does not call protectOff again.
+    engine.stop().await;
+    assert_eq!(events.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn default_command_builder_invokes_xray_rs_run_c_with_asset_env() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
@@ -338,7 +432,8 @@ async fn default_command_builder_invokes_xray_rs_run_c_with_asset_env() {
         EngineOptions {
             command_builder: None,
             iface_provider: Some(Arc::new(|| "eth0".to_string())),
-            ipv6_provider: Some(Arc::new(|| false)),
+            protect_on: Some(Arc::new(|| Ok(()))),
+            protect_off: Some(Arc::new(|| {})),
         },
     );
     // The script exits immediately, so start reports the early exit error.

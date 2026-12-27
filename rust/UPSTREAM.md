@@ -13,11 +13,11 @@ reads it. Current baseline:
 | what | value |
 |---|---|
 | upstream repo | `https://github.com/vincentng295/Magic_V2Ray.git` |
-| upstream branch | `alpha` (stable release tag `v8.0.1`) |
-| pinned commit | `bc2b12f4ec2a60f83e89922877c4afb698e9fa15` ("[release] v8.0.1", 2026-12-25) |
-| module version | `v8.0.1` / `versionCode 255` |
-| Go engine reference | `vincentng295/Xray-core` branch `huskydg/xhuskydg` @ `4eda90ce68488fe9f17dbabbd9328a923d6c6c17` (Xray-core v26.12.22 `cb0b20ee` + 19 fork commits) |
-| our engine fork | `Hipuu/xray-rust` branch `huskydg/xhuskydg` (submodule `core/xray-rs`; current commit `5188e05d`, includes FakeDNS persistence `f5db0cd4`, v8.0.1 engine port `ef61621c`, Android SocketAddrExt fix `4a52200c`, oracle pin `6fd0d317`, Android TPROXY fix `5188e05d`) |
+| upstream branch | `alpha` (stable release tag `v8.1.3`) |
+| pinned commit | `1968c6a60fc0fcb06730bd30aa935a07f3b32503` ("[release] v8.1.3", 2026-12-27) |
+| module version | `v8.1.3` / `versionCode 263` |
+| Go engine reference | `vincentng295/Xray-core` branch `huskydg/xhuskydg` @ `83710ea6b40eb8c894519e43032e5df9111c67dc` (Xray-core v26.12.22 `cb0b20ee` + 22 fork commits) |
+| our engine fork | `Hipuu/xray-rust` branch `huskydg/xhuskydg` (submodule `core/xray-rs`; current commit `0547c87b`, includes FakeDNS persistence `f5db0cd4`, v8.0.1 engine port `ef61621c`, Android SocketAddrExt fix `4a52200c`, oracle pin `6fd0d317`, Android TPROXY fix `5188e05d`, v8.1.3 engine port `75244eb6`, oracle pin `0547c87b`) |
 | WebUI JS reference | `rust/references/webroot/` (exported from the pinned commit) |
 
 The `upstream` git remote is expected to exist:
@@ -93,9 +93,11 @@ a scheduled job or before starting work).
 ## CI builds
 
 `.github/workflows/build.yml` builds the WebUI bundle, Android payload prebuilts, both module-zip
-APKs (`arm64-v8a`, `x86_64`) and the Windows desktop zip on every push to `alpha` and on
-`workflow_dispatch` (plus `v*` tags), uploads them as workflow artifacts, and attaches the APKs
-and desktop zip to the GitHub Release for `v*` tag pushes. The Android job restores the optional
+APKs (`arm64-v8a`, `x86_64`), the Windows desktop zip and Linux server tarballs
+(`magic_v2rust-linux-{amd64,arm64}.tar.gz` + `.sha256`) on every push to `alpha` and on
+`workflow_dispatch` (plus `v*` tags); the Linux job uses the Ubuntu host toolchain with
+`gcc-aarch64-linux-gnu` for the arm64 cross build. It uploads them as workflow artifacts, and
+attaches the APKs, desktop zip and Linux tarballs to the GitHub Release for `v*` tag pushes. The Android job restores the optional
 `MV2R_DEBUG_KEYSTORE_BASE64` secret (base64 of `rust/android/keystore/debug.keystore`) so CI APKs
 keep the same debug signature as local builds; when it is absent xtask generates a throwaway key
 and the workflow logs a warning. The first run (`51293261673` on commit `4c064fc`) passed both
@@ -133,6 +135,7 @@ Other oracles kept outside the WebUI: Go desktop tests (`desktop/*_test.go`) are
 | 2026-12-20 | base `4c566da` (v7.1.6 main) | initial Rust rewrite (U1–U17), oracle-driven |
 | 2026-12-22 -> 2026-12-23 | `4c566da` -> `5ce42ed` (alpha, 27 commits) | **completed 2026-12-23**: baseline moved to alpha; ported WebUI/core JS, static webroot/HTML/CSS/icons, Java SubUpdater/SubUpdateJobService + alpha app deltas, helper C TPROXY/routing/iface/exclude/xray changes, engine TLS SNI spoof + freedom firewall/reply, module/desktop icons, version `v7.1.6-alpha` / 252. The engine gaps first tracked in `PARITY.md` section 8 were closed in fork commits `8ffc9c20` (decoy222 + desktop spoof, AutoLowTTL for Linux/Android) and `c1b4e464` (Android raw `memfd_create` syscall); verification limits are recorded there. |
 | 2026-12-24 -> 2026-12-25 | `5ce42ed` -> `bc2b12f` (stable `v8.0.1`, 16 commits) | **completed 2026-12-25**: baseline moved to stable v8.0.1 / 255; ported WebUI/core JS (country-aware DNS+routing presets, donor page, spoof suggestion, real ping, sync restore, app-like shell, server response status, process rules without routeOnly, FakeDNS sniffing), Persian RTL i18n + `values-fa` strings, IPv6 route gating in `mv2r-android`, shim 36 classes, workspace version 8.0.1; engine reference moved to `4eda90ce` and ported in `Hipuu/xray-rust` `f5db0cd4` + `ef61621c` + `4a52200c` + `6fd0d317` + `5188e05d` (FakeDNS persistence, flow-metadata SOCKS inbound, process-identity routing, gateway host, `tls+local://`, DNS purpose wiring, two-week browser versions, MASQUE retry, header-custom UDP limits, Windows oversized-datagram skip, mKCP empty segments, Vision record boundaries, Android TPROXY); emulator-found WebUI state bridge fix (`main_shell` advSettings mirror); remaining Go-fork gaps recorded in `PARITY.md` section 9 (TURN finalmask, Chromium h2 imitation, rawpacket/fakehello, `MV_DNS_SYSTEM_FD`, reused-connection probe delay, XDNS DoH). |
+| 2026-12-27 -> 2026-12-28 | `bc2b12f` -> `1968c6a` (stable `v8.1.3`, 33 commits) | **completed 2026-12-28**: baseline moved to stable v8.1.3 / 263; ported WebUI/core JS (centered action menus, sticky section headers with Save/Apply actions, exclude-app header controls, test-log popup setting, PC backend iface/tether rules, hide unsupported desktop settings, `/api/net/ifaces`, remember-me login, flat SS/SOCKS/HTTP outbound settings, Hysteria2 `user:pass` + pin-only TLS, DNS app purposes, `settings.multiplex`, flat `NonRootEnv` hotspot bridge), Android keep-Xray-on-unselected-networks; helper `radvd` IPv6 hotspot RAs + WebUI bypass changes; desktop password login/lockout (`auth.rs`), `-listen`/`-cert`/`-key`/`-set-password`, Linux ip-rule protection, upstream interface, desktop IPv6 drop, `/api/info` os/auth/version, `/api/net/ifaces`, `install.sh` + Linux tarball packaging; engine reference moved to `83710ea` and ported in `Hipuu/xray-rust` `75244eb6` + oracle pin `0547c87b` (sniffed-domain original-IP dial, system DNS discovery Windows/Linux, `settings.multiplex` parser validation); remaining gaps recorded in `PARITY.md` section 10 (new VLESS Multiplex runtime, Linux TUN system-DNS wiring, desktop OS TUN creation + section 9 gaps). |
 
 ## Alpha delta checklist (4c566da → 5ce42ed)
 
@@ -186,3 +189,45 @@ Per-commit / per-area status is in [`PARITY.md`](PARITY.md) section 9. Summary:
 - **Oracles**: `tools/reality-oracle/masquerade` replaced `github.com/xtls/xray-core` with
   `github.com/vincentng295/Xray-core @ 4eda90ce`; `scripts/verify-oracle-fixtures.py` checks the
   per-module pin; fixtures regenerated and verify exactly. gRPC oracle keeps upstream v26.11.9.
+
+## Stable v8.1.3 delta checklist (bc2b12f → 1968c6a)
+
+Per-commit / per-area status is in [`PARITY.md`](PARITY.md) section 10. Summary:
+
+- **Engine Go fork** (`4eda90ce` → `83710ea`, 3 commits): ported in `core/xray-rs`
+  (`75244eb6`, oracle pin `0547c87b`): freedom dials the original IP when the target domain
+  was sniffed from a real IP (not FakeDNS); system DNS discovery on Windows (adapters with
+  gateway, metric order, site-local + skip filtering) and Linux desktop (`resolv.conf` order,
+  stub skip), `localdns` asks discovered servers through routing; `settings.multiplex` is
+  accepted and validated for VLESS/VMess; skip-list API added for the Linux TUN DNS address.
+  Open engine gaps: new VLESS Multiplex runtime (`settings.multiplex` runtime still old
+  Mux.Cool), Linux TUN system-DNS skip wiring and desktop OS TUN creation (fd-only TUN), plus
+  the section 9 gaps (TURN finalmask, Chromium h2 imitation, rawpacket/fakehello,
+  `MV_DNS_SYSTEM_FD` fd list, reused-connection probe delay, XDNS DoH).
+- **WebUI JS**: centered category/node action-menu overlay (Escape + back button), sticky
+  section headers with Save/Apply buttons (exclude-app controls in the header), header-height
+  ResizeObserver, server-test log popup setting (`testLog`), PC backend rules (upstream
+  interface/tether not greyed, unsupported settings hidden), `/api/net/ifaces` remote shim
+  command, remember-me remote login, flat SS/SOCKS/HTTP outbound settings, Hysteria2
+  `user:pass` auth + pin-only TLS (`insecure=1` without pin errors), DNS app purposes
+  (`_proxyDnsServer`, direct `purpose`), `settings.multiplex` for VLESS/VMess (Vision
+  UDP-only, no xdrive), reverse conversion merges `servers[0].users[0]`.
+- **WebUI static/i18n**: shipped `index.html`/`style.css`/`login.html`/`remote-login.css`
+  synced, 1001 keys in 6 languages (new server-test and MUX hint keys, Farsi included).
+- **Android**: `MagicVpnService` keeps Xray running with a route-less tun on unselected
+  networks (reload works, switch restarts on the new fd); `NonRootEnv` hotspot bridge uses
+  flat SOCKS settings; shim regenerated at v8.1.3/263.
+- **Helper C**: new `radvd` worker advertising the IPv6 decoy to hotspot clients (RA
+  PIO/RDNSS/SLLA, solicitations, table 107 / pref 985, withdraw on stop), WebUI reply bypass
+  limited to non-loopback (`! -o lo`) and request-port/dport bypasses removed.
+- **Desktop / Linux server**: `auth.rs` password login (auth.json PBKDF2 600k, session cookie,
+  lockout, guard), `-listen`/`-cert`/`-key`/`-set-password`, TLS serving, `protect.rs` Linux
+  ip-rule protection with tether switch, upstream interface config pin + `/api/net/ifaces`,
+  IPv6 drop in the TUN when disabled, version `v8.1.3` in `-version`/`/api/info`, `/api/info`
+  `os`/`auth`; `install.sh` + `xtask desktop --linux-tar --target` + Build workflow `linux` job
+  producing `magic_v2rust-linux-{amd64,arm64}.tar.gz` + `.sha256`.
+- **Version/build**: workspace `8.1.3`, module `v8.1.3`/263, shim 36 classes, oracle
+  fixtures/references regenerated, webui WASM rebuilt, prebuilts/APKs/desktop/Linux packages
+  rebuilt.
+- **Verification**: host fmt/clippy/tests green; engine suites; emulator pass; Linux desktop
+  auth/API smoke; release `v8.1.3` published with APKs, Windows zip and Linux tarballs.

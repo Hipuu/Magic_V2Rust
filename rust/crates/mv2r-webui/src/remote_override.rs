@@ -24,6 +24,40 @@ pub fn system_dns_servers() -> Vec<&'static str> {
     vec!["device"]
 }
 
+/// Desktop backend (Linux / Windows): selectors of the Android-only rows and
+/// boxes hidden by the injected style sheet (`remote-override.js`).
+pub fn pc_hidden_selectors(os: &str) -> Vec<String> {
+    let mut hidden = vec![
+        "set-networkmode",
+        "set-enableipv6ula",
+        "set-bypassvpn",
+        "set-bypassiface",
+        "set-bypassiface-list",
+    ];
+    if os != "linux" {
+        hidden.push("set-allowtether");
+    }
+    let mut out: Vec<String> = hidden
+        .iter()
+        .map(|id| format!(".setting-item-row:has(#{id})"))
+        .collect();
+    for s in ["#lan-bypass-list", "#btn-export-logs"] {
+        out.push(format!(".settings-group-box:has({s})"));
+    }
+    for s in [
+        "#bypassiface-sub-fields",
+        "#enableipv6ula-sub-fields",
+        "#shizuku-share-box",
+        "#socks-loopback-box",
+        "#nonroot-notice",
+        ".root-only-note",
+        "[data-tab=\"tab-access\"]",
+    ] {
+        out.push(s.to_string());
+    }
+    out
+}
+
 /// Maps an API file key string returned by `MV_REMOTE.fileKey` to the
 /// static key name.
 pub fn key_from_str(key: &str) -> Option<&'static str> {
@@ -388,6 +422,22 @@ pub mod web {
         if remote().is_none() {
             return;
         }
+        // Desktop backend (Linux / Windows): hide what only the Android engines implement.
+        if let Some(info) = crate::pc_backend_info() {
+            let os = info.get("os").and_then(Value::as_str).unwrap_or("");
+            let css = format!(
+                "{}{{display:none !important}}",
+                pc_hidden_selectors(os).join(",")
+            );
+            if let Some(doc) = dom::document() {
+                if let Ok(Some(head)) = doc.query_selector("head") {
+                    if let Some(style) = dom::create("style") {
+                        dom::set_text(&style, &css);
+                        dom::append(&head, &style);
+                    }
+                }
+            }
+        }
         // writeFileB64 -> PUT /api/files/<key>
         let write_file = Closure::<dyn FnMut(JsValue, JsValue, JsValue)>::new(
             |path: JsValue, content: JsValue, callback: JsValue| {
@@ -494,6 +544,28 @@ pub fn init() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pc_hidden_selectors_follow_platform_and_os() {
+        let win = pc_hidden_selectors("windows");
+        assert!(win
+            .iter()
+            .any(|s| s == ".setting-item-row:has(#set-allowtether)"));
+        assert!(win
+            .iter()
+            .any(|s| s == ".setting-item-row:has(#set-networkmode)"));
+        assert!(win
+            .iter()
+            .any(|s| s == ".settings-group-box:has(#lan-bypass-list)"));
+        let linux = pc_hidden_selectors("linux");
+        assert!(!linux
+            .iter()
+            .any(|s| s == ".setting-item-row:has(#set-allowtether)"));
+        assert!(!linux
+            .iter()
+            .any(|s| s == ".setting-item-row:has(#set-upstreamiface)"));
+        assert!(linux.iter().any(|s| s == "[data-tab=\"tab-access\"]"));
+    }
 
     #[test]
     fn write_override_plan_and_result() {

@@ -113,3 +113,19 @@ Stable v8.0.1 deltas mapped to Rust targets (authoritative file-to-target map: `
 | `core/xray-core` `4eda90ce` (Xray-core v26.12.22 + fork commits) | `core/xray-rs` (`xray-config`, `xray-transport`, `xray-proxy`, `xray-core-rs`; fork commits `f5db0cd4`, `ef61621c`, `4a52200c`, `6fd0d317`, `5188e05d`) |
 | Emulator-found fixes (not in upstream) | `core/xray-rs` `5188e05d` Android TPROXY gate; `mv2r-webui` `main_shell.rs` advSettings bridge via `app_state` |
 | `module/module.prop` | `xtask/src/modscripts.rs` (`MODULE_VERSION` `v8.0.1`, code 255), workspace `Cargo.toml` `8.0.1` |
+
+## Stable v8.1.3 sync (`1968c6a`, `v8.1.3`)
+
+Stable v8.1.3 deltas mapped to Rust targets (authoritative file-to-target map: `rust/upstream-map.json`; feature status: `PARITY.md` section 10):
+
+| upstream stable area | Rust target |
+|---|---|
+| `app/src/main/assets/webroot/helper.js` (flat SS/SOCKS/HTTP settings, Hysteria2 `user:pass`, no `allowInsecure` + pin/error, DNS app-purposes, `settings.multiplex`, reverse flat settings) | `mv2r-core` (`convert.rs`, `uri.rs`, `dns.rs`, `config.rs`) |
+| `app/src/main/assets/webroot/{main,appsettings,backnav,excludeapps,remote-*,theme}.js` (centered action menus, sticky header height, test-log popup setting, PC backend iface/run-mode rules, hide PC unsupported settings, `/api/net/ifaces` shim, remember-me, iface names) | `mv2r-webui` (`dashboard`, `main_shell`, `settings_tabs`, `probes`, `appsettings`, `theme`, `backnav`, `excludeapps`, `remote_login`, `remote_override`, `remote_shim`, `i18n.rs`, `data/i18n.json`) |
+| `app/src/main/assets/webroot/{index.html,style.css,login.html,remote-login.css}` | shipped `app/src/main/assets/webroot` (WASM shell kept) |
+| `app/src/main/java/**` (`MagicVpnService` keep Xray on unselected networks, `NonRootEnv` flat hotspot SOCKS settings) | `xtask/src/android/shim.rs` (`MagicVpnService` template, `NativeBridge`), `mv2r-android` (`vpn_plan`, `vpn_runtime`, `android_jni`, `jni_bridge`, `nonroot_env`) |
+| `native/jni/service/{radvd.c,routing.c,service.h,tproxy.c}` (hotspot IPv6 decoy RAs, WebUI bypasses limited to non-loopback / no dport bypass) | `mv2r-helper` (`service/radvd.rs` new, `routing.rs`, `tproxy.rs`, `runtime.rs`) |
+| `core/xray-core` `83710ea` (Xray-core v26.12.22 + fork commits) | `core/xray-rs` (`xray-core-rs`, `xray-transport`, `xray-config`; fork commits `75244eb6` + oracle pin `0547c87b`) |
+| `desktop/**` (`auth.go` login/lockout, `-listen`/`-cert`/`-key`/`-set-password`, `protect_linux.go`/`protect_other.go`, upstream iface, IPv6 drop in TUN, version embed, `/api/info` os/auth/version, `/api/net/ifaces`) | `mv2r-desktop` (`auth.rs` new, `protect.rs` new, `cli.rs`, `main.rs`, `server.rs`, `engine.rs`, `net.rs`, `ui/*`, tests) |
+| `desktop/build.sh` / `.github/workflows/ci.yml` Linux tarballs / `install.sh` | `install.sh` (Linux server installer shell entry point), `xtask desktop --linux-tar --target <triple>`, `.github/workflows/build.yml` `linux` job + release asset |
+| `module/module.prop` | `xtask/src/modscripts.rs` (`MODULE_VERSION` `v8.1.3`, code 263), workspace `Cargo.toml` `8.1.3` |

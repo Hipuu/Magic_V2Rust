@@ -89,6 +89,14 @@ fn push_indent(depth: usize, out: &mut String) {
     }
 }
 
+/// A single JSON string literal encoded like Go's `encoding/json` (HTML-safe
+/// escaping, same control-character escapes).
+pub fn go_marshal_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    write_go_string(s, &mut out);
+    out
+}
+
 fn write_go_string(s: &str, out: &mut String) {
     out.push('"');
     for ch in s.chars() {

@@ -538,6 +538,16 @@ mod web {
         let Some(color_sel) = dom::el("app-color") else {
             return;
         };
+        if let Some(test_log) = dom::el("app-test-log") {
+            let p = t_get();
+            let checked = dom::get_prop(&p, "testLog").is_truthy();
+            set_prop(&test_log, "checked", JsValue::from_bool(checked));
+            let tl = test_log.clone();
+            on_el_event(&test_log, "change", move || {
+                let checked = dom::get_prop(&tl, "checked").is_truthy();
+                t_set(make_obj(&[("testLog", JsValue::from_bool(checked))]));
+            });
+        }
 
         // ---- display size (DPI)
         if let Some(dpi_sel) = dom::el("app-dpi") {

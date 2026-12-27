@@ -599,7 +599,7 @@ pub fn hotspot_config(host: &str, port: i64, block_ipv6: bool) -> String {
     let main_out = json!({
         "tag": "main",
         "protocol": "socks",
-        "settings": {"servers": [server]}
+        "settings": server
     });
     let reject = json!({"action": "block", "delay": 0, "logLevel": "none"});
     let block = json!({
@@ -1165,13 +1165,13 @@ mod tests {
         let cfg = hotspot_config("127.17.1.3", 808, false);
         assert_eq!(
             cfg,
-            r#"{"log":{"loglevel":"warning"},"inbounds":[{"tag":"tun-in","protocol":"tun","settings":{"name":"xraytun1","mtu":1500}}],"outbounds":[{"tag":"main","protocol":"socks","settings":{"servers":[{"address":"127.17.1.3","port":808}]}},{"tag":"block","protocol":"freedom","settings":{"firewall":[{"action":"block","delay":0,"logLevel":"none"}]}},{"tag":"drop","protocol":"freedom","settings":{"firewall":[{"action":"block","delay":0,"logLevel":"none"}]}}],"routing":{"domainStrategy":"AsIs","rules":[{"type":"field","inboundTag":["tun-in"],"outboundTag":"main"}]}}"#
+            r#"{"log":{"loglevel":"warning"},"inbounds":[{"tag":"tun-in","protocol":"tun","settings":{"name":"xraytun1","mtu":1500}}],"outbounds":[{"tag":"main","protocol":"socks","settings":{"address":"127.17.1.3","port":808}},{"tag":"block","protocol":"freedom","settings":{"firewall":[{"action":"block","delay":0,"logLevel":"none"}]}},{"tag":"drop","protocol":"freedom","settings":{"firewall":[{"action":"block","delay":0,"logLevel":"none"}]}}],"routing":{"domainStrategy":"AsIs","rules":[{"type":"field","inboundTag":["tun-in"],"outboundTag":"main"}]}}"#
         );
         let cfg = hotspot_config("127.9.8.7", 41234, true);
         let v: Value = remote_json::parse(&cfg).unwrap();
         assert_eq!(v["inbounds"][0]["settings"]["mtu"], 1500);
         assert_eq!(
-            v["outbounds"][0]["settings"]["servers"][0],
+            v["outbounds"][0]["settings"],
             json!({"address": "127.9.8.7", "port": 41234})
         );
         assert_eq!(

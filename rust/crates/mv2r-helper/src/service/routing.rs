@@ -487,6 +487,11 @@ impl Daemon {
         }
     }
 
+    /// Remote WebUI bypass: `XRAY_MARK tcp sport <port> RETURN` so replies
+    /// leave directly.  Requests need no rule: the local routing table wins
+    /// over the fwmark rules for the device's own addresses, and a
+    /// `dport <port>` bypass would also send hotspot clients' traffic to remote
+    /// servers on that port around the proxy.
     fn web_rules(&self, t: &mut IptTx, port: i32, add: bool) {
         let rep = IptSpec {
             proto: crate::xtables::proto::TCP,
@@ -495,23 +500,12 @@ impl Daemon {
             target: Target::Return,
             ..IptSpec::default()
         };
-        let req = IptSpec {
-            proto: crate::xtables::proto::TCP,
-            dport_lo: port,
-            dport_hi: port,
-            target: Target::Return,
-            ..IptSpec::default()
-        };
         if add {
             if t.check("XRAY_MARK", &rep) != 0 {
                 t.insert("XRAY_MARK", 1, &rep);
             }
-            if t.check("HOTSPOT_PREROUTING", &req) != 0 {
-                t.insert("HOTSPOT_PREROUTING", 1, &req);
-            }
         } else {
             while t.delete("XRAY_MARK", &rep) == 0 {}
-            while t.delete("HOTSPOT_PREROUTING", &req) == 0 {}
         }
     }
 
@@ -1199,7 +1193,7 @@ impl Daemon {
         self.routing_commit(t, "private dns clear");
     }
 
-    fn setup_ula(&self, c: &RoutingCfg) {
+    fn setup_ula(self: &Arc<Self>, c: &RoutingCfg) {
         if c.ipv6 && self.settings_true("enableIPv6ULA") {
             let len = if c.tether { 64 } else { 128 };
             self.log_msg(&format!("IPv6 ULA decoy: on (/{len})"));
@@ -1216,7 +1210,13 @@ impl Daemon {
                 Some(ifn) => self.ula_apply(&ifn),
                 None => self.log_msg("ULA: no active interface yet, will attach when one appears"),
             }
+            if c.tether {
+                self.radvd_start(&c.bypass);
+            } else {
+                self.radvd_stop();
+            }
         } else {
+            self.radvd_stop();
             self.ula_remove();
         }
     }
@@ -1925,6 +1925,7 @@ impl Daemon {
             self.drop_tun_block(&mut t);
             self.routing_commit(t, "v6 filter clear");
         }
+        self.radvd_stop();
         self.ula_remove();
         self.net.route_flush_table(AF_INET, 100);
         self.net.route_flush_table(AF_INET6, 100);
@@ -2460,6 +2461,143 @@ mod tests {
             0
         );
         d.clear_routing_rules();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn web_rules_only_sport_bypass_no_hotspot_dport() {
+        let (root, r) = tun_base("web");
+        let net = Arc::new(FakeNetlink::new());
+        let kernel = Arc::new(FakeKernel::new());
+        seed_kernel(&kernel);
+        let host = Arc::new(FakeHost::new());
+        let (d, _sink) = test_daemon_with(&r, net, kernel.clone(), host);
+        let mut t = IptTx::begin(kernel.as_ref(), Family::V4, "mangle").unwrap();
+        t.new_chain("XRAY_MARK");
+        t.new_chain("HOTSPOT_PREROUTING");
+        d.web_rules(&mut t, 8443, true);
+        assert_eq!(t.commit(kernel.as_ref()), 0);
+        let rep = IptSpec {
+            proto: crate::xtables::proto::TCP,
+            sport_lo: 8443,
+            sport_hi: 8443,
+            target: Target::Return,
+            ..IptSpec::default()
+        };
+        let req = IptSpec {
+            proto: crate::xtables::proto::TCP,
+            dport_lo: 8443,
+            dport_hi: 8443,
+            target: Target::Return,
+            ..IptSpec::default()
+        };
+        assert_eq!(
+            chain_check(&kernel, Family::V4, "mangle", "XRAY_MARK", &rep),
+            0
+        );
+        assert_eq!(
+            chain_check(&kernel, Family::V4, "mangle", "HOTSPOT_PREROUTING", &req),
+            -2
+        );
+        let mut t = IptTx::begin(kernel.as_ref(), Family::V4, "mangle").unwrap();
+        d.web_rules(&mut t, 8443, false);
+        assert_eq!(t.commit(kernel.as_ref()), 0);
+        assert_eq!(
+            chain_check(&kernel, Family::V4, "mangle", "XRAY_MARK", &rep),
+            -2
+        );
+        assert_eq!(
+            chain_check(&kernel, Family::V4, "mangle", "HOTSPOT_PREROUTING", &req),
+            -2
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn setup_ula_starts_and_stops_radvd() {
+        let (root, r) = tun_base("ula_radvd");
+        let net = Arc::new(FakeNetlink::new());
+        let kernel = Arc::new(FakeKernel::new());
+        seed_kernel(&kernel);
+        let host = Arc::new(FakeHost::new());
+        let (d, _sink) = test_daemon_with(&r, net.clone(), kernel, host);
+        write_settings(&d, r#"{"enableIPv6ULA":true}"#);
+        let c = RoutingCfg {
+            ipv6: true,
+            tether: true,
+            bypass: vec!["tailscale0".into(), "wt0".into()],
+            ..RoutingCfg::default()
+        };
+        d.setup_ula(&c);
+        assert_eq!(
+            d.radvd.lock().unwrap().bypass,
+            vec!["tailscale0".to_string(), "wt0".to_string()]
+        );
+        assert!(util::exists(&d.paths.ula_flag()));
+        assert_eq!(
+            util::read_file_capped(&d.paths.ula_flag(), 16).unwrap(),
+            b"64\n"
+        );
+
+        // ULA on, tether off: radvd_stop sweeps rule pref 985 and table 107.
+        let mut stale = NlRule::new(AF_INET6);
+        stale.pref = crate::service::radvd::RA_PREF;
+        stale.table = crate::service::radvd::RA_TABLE as i32;
+        net.rule_add(&stale);
+        assert_eq!(
+            net.route_add_net(
+                AF_INET6,
+                crate::service::radvd::RA_TABLE,
+                "ap0",
+                "2001:db8:6875:7400::".parse::<IpAddr>().unwrap(),
+                56
+            ),
+            0
+        );
+        let c_no_tether = RoutingCfg {
+            tether: false,
+            ..c.clone()
+        };
+        d.setup_ula(&c_no_tether);
+        assert!(!net
+            .snapshot()
+            .iter()
+            .any(|r| r.pref == crate::service::radvd::RA_PREF));
+        assert!(!net
+            .state
+            .lock()
+            .unwrap()
+            .routes
+            .iter()
+            .any(|r| r.table == crate::service::radvd::RA_TABLE));
+        assert_eq!(
+            util::read_file_capped(&d.paths.ula_flag(), 16).unwrap(),
+            b"128\n"
+        );
+
+        // ULA disabled: radvd_stop then ula_remove.
+        write_settings(&d, r#"{"enableIPv6ULA":false}"#);
+        let mut stale = NlRule::new(AF_INET6);
+        stale.pref = crate::service::radvd::RA_PREF;
+        stale.table = crate::service::radvd::RA_TABLE as i32;
+        net.rule_add(&stale);
+        d.setup_ula(&c);
+        assert!(!net
+            .snapshot()
+            .iter()
+            .any(|r| r.pref == crate::service::radvd::RA_PREF));
+        assert!(!util::exists(&d.paths.ula_flag()));
+
+        // clear_routing_rules also stops radvd before removing the decoy.
+        write_settings(&d, r#"{"enableIPv6ULA":true}"#);
+        d.setup_ula(&c);
+        net.rule_add(&stale);
+        d.clear_routing_rules();
+        assert!(!net
+            .snapshot()
+            .iter()
+            .any(|r| r.pref == crate::service::radvd::RA_PREF));
+        assert!(!util::exists(&d.paths.ula_flag()));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

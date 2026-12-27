@@ -9,8 +9,8 @@ use crate::convert::{
 use crate::dns::{
     build_dns_engine_options, build_dns_upstream_routing_rules, build_exposed_socks_inbounds,
     build_fake_dns_pools, build_outbound_dns_routing_rules, build_outbound_dns_servers,
-    is_local_dns_entry, resolve_dns_query_strategy, split_dns_list, DNS_DIRECT_LOCALDNS_TAG,
-    DNS_MODULE_TAG, DNS_PROXY_LOCALDNS_TAG, EXPOSE_SOCKS_TAG, LEGACY_DNS,
+    is_local_dns_entry, proxy_dns_server, resolve_dns_query_strategy, split_dns_list,
+    DNS_DIRECT_LOCALDNS_TAG, DNS_MODULE_TAG, DNS_PROXY_LOCALDNS_TAG, EXPOSE_SOCKS_TAG, LEGACY_DNS,
 };
 use crate::hosts::build_dns_hosts_json;
 use crate::routing::{build_custom_routing_rules, EXT_OUTBOUND_PREFIX, ROUTING_BUILTIN_TAGS};
@@ -961,10 +961,6 @@ pub fn convert_uri_to_xray_json(
         }
     }
 
-    let has_stream = outbound
-        .get("streamSettings")
-        .map(|v| truthy(Some(v)))
-        .unwrap_or(false);
     let network = get_path(&outbound, &["streamSettings", "network"])
         .and_then(as_str)
         .unwrap_or("")
@@ -974,33 +970,45 @@ pub fn convert_uri_to_xray_json(
         .and_then(as_str)
         .unwrap_or("")
         .to_string();
-    let mux_concurrency = || -> Value {
-        match parse_int(get(settings, "mux_connections")) {
-            Some(n) if n != 0.0 && !n.is_nan() => number_value(n),
+    // Multiplex lives in "settings" and exists for VLESS and VMess only (Xray
+    // ignores the old outbound-level "mux"). XDRIVE needs no entry here: Xray
+    // turns multiplex on for it by itself.
+    if truthy(get(settings, "mux"))
+        && !is_direct_only
+        && (protocol == "vless" || protocol == "vmess")
+        && network != "xdrive"
+    {
+        let flow = get_path(&outbound, &["settings", "flow"])
+            .map(js_to_string)
+            .unwrap_or_default();
+        let n = match parse_int(get(settings, "mux_connections")) {
+            Some(n) if n > 0.0 => number_value(n),
             _ => num(8),
-        }
-    };
-
-    if has_stream && network == "xdrive" && !is_direct_only {
-        set(
-            &mut outbound,
-            "mux",
+        };
+        let multiplex = if flow.starts_with("xtls-rprx-vision") {
             obj(vec![
-                ("enabled", Value::Bool(true)),
-                ("concurrency", mux_concurrency()),
-                ("xudpConcurrency", num(8)),
+                ("xudpMaxInnerConns", n),
+                (
+                    "xudpProxyUDP443",
+                    sv(if flow.ends_with("-udp443") {
+                        "allow"
+                    } else {
+                        "reject"
+                    }),
+                ),
+            ])
+        } else {
+            obj(vec![
+                ("maxInnerConns", n),
                 ("xudpProxyUDP443", sv("reject")),
-            ]),
-        );
-    } else if truthy(get(settings, "mux")) && !is_direct_only && protocol != "masque" {
-        set(
-            &mut outbound,
-            "mux",
-            obj(vec![
-                ("enabled", Value::Bool(true)),
-                ("concurrency", mux_concurrency()),
-            ]),
-        );
+            ])
+        };
+        let mut so = outbound
+            .get("settings")
+            .cloned()
+            .unwrap_or_else(|| obj(vec![]));
+        set(&mut so, "multiplex", multiplex);
+        set(&mut outbound, "settings", so);
     }
 
     // before Fragment and TCP Fast Open, which step aside for decoy222
@@ -1117,26 +1125,23 @@ pub fn convert_uri_to_xray_json(
                     entry.insert("expectIPs".into(), arr(ips.clone()));
                 }
                 entry.insert("skipFallback".into(), Value::Bool(true));
+                entry.insert("purpose".into(), arr(vec![sv("hijack"), sv("routing")]));
                 dns_servers.push(Value::Object(entry));
             }
         }
         let proxy_dns_list = split_dns_list(get(settings, "foreignDns"));
         for addr in &proxy_dns_list {
-            if is_local_dns_entry(addr) {
-                dns_servers.push(obj(vec![
-                    ("address", sv(addr.clone())),
-                    ("tag", sv(DNS_PROXY_LOCALDNS_TAG)),
-                ]));
-            } else {
-                dns_servers.push(sv(addr.clone()));
-            }
+            dns_servers.push(proxy_dns_server(
+                addr,
+                is_local_dns_entry(addr).then_some(DNS_PROXY_LOCALDNS_TAG),
+            ));
         }
         if proxy_dns_list.is_empty() {
-            dns_servers.push(sv("1.1.1.1"));
+            dns_servers.push(proxy_dns_server("1.1.1.1", None));
         }
     } else {
         for s in LEGACY_DNS {
-            dns_servers.push(sv(s));
+            dns_servers.push(proxy_dns_server(s, None));
         }
         if use_fake_ip {
             dns_servers.insert(

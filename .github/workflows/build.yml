@@ -278,10 +278,99 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  linux:
+    name: Linux server packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+      CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+      AR_aarch64_unknown_linux_gnu: aarch64-linux-gnu-ar
+    steps:
+      - name: Check out Magic V2Rust
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install aarch64 cross toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu
+
+      - name: Set up Rust (stable, WebUI and Linux arm64 targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,aarch64-unknown-linux-gnu
+
+      - name: Install Rust 1.96.0 for the engine
+        shell: bash
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal \
+            --component clippy,rustfmt \
+            --target aarch64-unknown-linux-gnu,x86_64-unknown-linux-gnu \
+            --no-self-update
+
+      - name: Install wasm-bindgen 0.2.130
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="0.2.130"
+          archive="wasm-bindgen-${version}-x86_64-unknown-linux-musl.tar.gz"
+          dir="$RUNNER_TEMP/wasm-bindgen"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${version}/${archive}" -o "$dir/$archive"
+          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  $dir/$archive" | sha256sum -c -
+          tar -xzf "$dir/$archive" -C "$dir"
+          echo "WASM_BINDGEN=$dir/wasm-bindgen-${version}-x86_64-unknown-linux-musl/wasm-bindgen" >> "$GITHUB_ENV"
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: false
+          workspaces: |
+            rust -> target
+            core/xray-rs -> target
+
+      - name: Build Linux server tarballs (amd64, arm64)
+        working-directory: rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo run -p xtask -- desktop --release --linux-tar --target x86_64-unknown-linux-gnu
+          cargo run -p xtask -- desktop --release --linux-tar --target aarch64-unknown-linux-gnu
+
+      - name: Verify Linux packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh rust/dist/magic_v2rust-linux-*
+          for arch in amd64 arm64; do
+            f="rust/dist/magic_v2rust-linux-$arch.tar.gz"
+            test -s "$f"
+            test -s "$f.sha256"
+            (cd rust/dist && sha256sum -c "magic_v2rust-linux-$arch.tar.gz.sha256")
+            tar -tzf "$f" | grep -qx 'magicv2ray/magicv2ray-pc'
+            tar -tzf "$f" | grep -qx 'magicv2ray/install.sh'
+            tar -tzf "$f" | grep -qx 'magicv2ray/xray-rs'
+            tar -tzf "$f" | grep -qx 'magicv2ray/webroot/pkg/mv2r-webui_bg.wasm'
+          done
+
+      - name: Upload Linux server packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: magic-v2rust-linux
+          path: |
+            rust/dist/magic_v2rust-linux-*.tar.gz
+            rust/dist/magic_v2rust-linux-*.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+
   release:
     name: Attach release assets
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android, desktop]
+    needs: [android, desktop, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -296,6 +385,12 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: magic-v2rust-desktop
+          path: release-assets
+
+      - name: Download Linux server packages
+        uses: actions/download-artifact@v8
+        with:
+          name: magic-v2rust-linux
           path: release-assets
 
       - name: Publish GitHub Release

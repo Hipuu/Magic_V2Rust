@@ -909,7 +909,7 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnPrepareBringU
 }
 
 /// `NativeBridge.vpnPrepareXray()`: regenerates `config.nonroot.json` and
-/// returns the xray start plan (reload / network resume).
+/// returns the xray start plan (reload, also on an unselected network).
 #[no_mangle]
 pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnPrepareXray<'local>(
     mut env: JNIEnv<'local>,
@@ -918,8 +918,9 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnPrepareXray<'
     guarded_string(&mut env, || with_engine(|e, ops| e.vpn_prepare_xray(ops)))
 }
 
-/// `NativeBridge.vpnPrepareResume()`: bring-up plan for returning to the
-/// selected network (DNS refresh, log kept).
+/// `NativeBridge.vpnPrepareResume()`: full bring-up plan (routed tun,
+/// refreshed DNS config/runtime config, xray start plan) for returning to the
+/// selected network (log kept).
 #[no_mangle]
 pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnPrepareResume<'local>(
     mut env: JNIEnv<'local>,
@@ -928,8 +929,9 @@ pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnPrepareResume
     guarded_string(&mut env, || with_engine(|e, ops| e.vpn_prepare_resume(ops)))
 }
 
-/// `NativeBridge.vpnSuspendPlan()`: route-less tun plan for the "Apply proxy
-/// on" standby state.
+/// `NativeBridge.vpnSuspendPlan()`: route-less tun plan plus refreshed
+/// config and xray start plan for the "Apply proxy on" standby state (xray
+/// keeps running on the unselected network).
 #[no_mangle]
 pub extern "system" fn Java_com_huskydg_magicv2ray_NativeBridge_vpnSuspendPlan<'local>(
     mut env: JNIEnv<'local>,

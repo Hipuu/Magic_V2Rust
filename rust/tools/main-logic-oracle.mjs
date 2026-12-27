@@ -112,6 +112,7 @@ const MAIN_FUNCTIONS = [
   '_normalizeFinalMask', 'getFullNodeDetails', 'serializeNodeDetailsToUri', '_parseXrayWgGenkey',
   '_warpReservedFromClientId', 'parseLocalAddrs', 'parseAddrInfo', 'sanitizeExposeSocksPort',
   'sanitizeUpstreamIface', 'sanitizeBypassIfaceList', 'sanitizeIpHunterPrefixes', '_validCategoryName',
+  'pcBackend', 'isIfaceName',
   '_normalizeProviderUrl', '_iconMime', '_normalizeProcessInput', 'fmtTrafficBytes', 'fmtTrafficRate', '_tmonParse',
   '_shizukuFmtBytes', '_normGeoIpSb', '_normGeoIpWho', '_geoComplete', '_parseTraceLoc', '_flagCode', '_flagSrc',
   '_rtSplitCsv', '_rtToCsv', '_ruleHasProcess', '_summarizeRoutingRule', '_uniqueNodeId', '_migrateNodeIds',

@@ -154,6 +154,13 @@
     "how": "Review desktop packaging/installer changes against `xtask desktop`."
   },
   {
+    "pattern": "install.sh",
+    "area": "linux-server",
+    "unit": "U2/U16",
+    "rust": ["install.sh", "crates/mv2r-desktop", "xtask desktop"],
+    "how": "Linux server installer shell entry point (root/systemd/curl/tar/openssl glue); mirror behavior in mv2r-desktop CLI (auth, listen/cert, panel URLs) and build Linux tarballs with xtask/CI."
+  },
+  {
     "pattern": "module/*.sh",
     "area": "module-scripts",
     "unit": "U16",

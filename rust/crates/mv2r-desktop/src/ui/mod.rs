@@ -58,7 +58,12 @@ pub fn select_mode(opts: &Options, is_windows: bool) -> RunMode {
     if !is_windows {
         return RunMode::Loopback;
     }
-    if opts.no_browser || opts.port_explicit {
+    if opts.no_browser
+        || opts.port_explicit
+        || opts.listen != "127.0.0.1"
+        || !opts.cert.is_empty()
+        || !opts.key.is_empty()
+    {
         return RunMode::Loopback;
     }
     RunMode::Native
@@ -161,6 +166,12 @@ mod tests {
         // -port + -tray on Windows still selects loopback (tray only affects
         // the hidden start and autoconnect behaviour there).
         let o = parsed(&["-port=9001", "-tray"]);
+        assert_eq!(select_mode(&o, true), RunMode::Loopback);
+
+        // Server-mode flags also select the loopback HTTP server on Windows.
+        let o = parsed(&["-listen", "0.0.0.0"]);
+        assert_eq!(select_mode(&o, true), RunMode::Loopback);
+        let o = parsed(&["-cert", "c.pem", "-key", "k.pem"]);
         assert_eq!(select_mode(&o, true), RunMode::Loopback);
     }
 

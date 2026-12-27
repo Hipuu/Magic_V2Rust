@@ -14,6 +14,7 @@ pub const EN: LoginLabels = LoginLabels {
     user: "User name",
     pass: "Password",
     go: "Sign in",
+    remember: "Remember user name and password",
     empty: "Enter the user name and the password.",
     net: "Cannot reach the server.",
 };
@@ -23,6 +24,7 @@ pub const VI: LoginLabels = LoginLabels {
     user: "Tên đăng nhập",
     pass: "Mật khẩu",
     go: "Đăng nhập",
+    remember: "Nhớ tài khoản và mật khẩu",
     empty: "Nhập tên đăng nhập và mật khẩu.",
     net: "Không kết nối được tới máy chủ.",
 };
@@ -33,8 +35,35 @@ pub struct LoginLabels {
     pub user: &'static str,
     pub pass: &'static str,
     pub go: &'static str,
+    pub remember: &'static str,
     pub empty: &'static str,
     pub net: &'static str,
+}
+
+/// `localStorage.setItem('mv_login', JSON.stringify({ u: u, p: p }))`.
+pub const LOGIN_STORAGE_KEY: &str = "mv_login";
+
+/// Parses `localStorage.getItem('mv_login')` JSON: `{ u, p }` when the saved
+/// object is truthy, else None.
+pub fn saved_login_from_json(raw: &str) -> Option<(String, String)> {
+    let v: Value = serde_json::from_str(raw).ok()?;
+    if !mv2r_core::util::truthy(Some(&v)) {
+        return None;
+    }
+    let u = v
+        .get("u")
+        .map(mv2r_core::util::js_to_string)
+        .unwrap_or_default();
+    let p = v
+        .get("p")
+        .map(mv2r_core::util::js_to_string)
+        .unwrap_or_default();
+    Some((u, p))
+}
+
+/// `JSON.stringify({ u: u, p: p })` for the stored credentials.
+pub fn saved_login_json(user: &str, pass: &str) -> String {
+    mv2r_core::util::to_js_json(&json!({ "u": user, "p": pass }))
 }
 
 /// `/^vi/i.test(navigator.language || '') ? 'vi' : 'en'`.
@@ -144,6 +173,38 @@ pub mod web {
         }
     }
 
+    fn local_storage_get(key: &str) -> Option<String> {
+        let ls = dom::global_prop("localStorage");
+        if !ls.is_object() {
+            return None;
+        }
+        dom::call_method(&ls, "getItem", &[JsValue::from_str(key)]).and_then(|v| v.as_string())
+    }
+
+    fn local_storage_set(key: &str, value: &str) {
+        let ls = dom::global_prop("localStorage");
+        if ls.is_object() {
+            let _ = dom::call_method(
+                &ls,
+                "setItem",
+                &[JsValue::from_str(key), JsValue::from_str(value)],
+            );
+        }
+    }
+
+    fn local_storage_remove(key: &str) {
+        let ls = dom::global_prop("localStorage");
+        if ls.is_object() {
+            let _ = dom::call_method(&ls, "removeItem", &[JsValue::from_str(key)]);
+        }
+    }
+
+    fn remember_checked() -> bool {
+        dom::el("remember")
+            .map(|e| dom::get_checked(&e))
+            .unwrap_or(false)
+    }
+
     async fn post_login(body: &str) -> Result<(u16, String), ()> {
         let promise = js_sys::Promise::new(&mut |resolve, reject| {
             let Ok(xhr) = web_sys::XmlHttpRequest::new() else {
@@ -211,6 +272,11 @@ pub mod web {
                         None => "undefined".to_string(),
                     };
                     storage_set("mv_csrf", &csrf_s);
+                    if remember_checked() {
+                        local_storage_set(LOGIN_STORAGE_KEY, &saved_login_json(&u, &p));
+                    } else {
+                        local_storage_remove(LOGIN_STORAGE_KEY);
+                    }
                     location_replace("/");
                 }
                 LoginOutcome::Failure { message } => {
@@ -254,6 +320,28 @@ pub mod web {
         set_text_by_id("l-user", l.user);
         set_text_by_id("l-pass", l.pass);
         set_text_by_id("go", l.go);
+        set_text_by_id("l-remember", l.remember);
+
+        if let Some(raw) = local_storage_get(LOGIN_STORAGE_KEY) {
+            if let Some((u, p)) = saved_login_from_json(&raw) {
+                if let Some(el) = dom::el("user") {
+                    dom::set_value(&el, &u);
+                }
+                if let Some(el) = dom::el("pass") {
+                    dom::set_value(&el, &p);
+                }
+                if let Some(el) = dom::el("remember") {
+                    dom::set_checked(&el, true);
+                }
+            }
+        }
+        if let Some(rem) = dom::el("remember") {
+            dom::on_event(&rem, "change", move |_| {
+                if !remember_checked() {
+                    local_storage_remove(LOGIN_STORAGE_KEY);
+                }
+            });
+        }
 
         if let Some(go) = dom::el("go") {
             dom::on_event(&go, "click", move |_| {
@@ -311,6 +399,18 @@ mod tests {
             login_body("admin", "pw"),
             json!({"user": "admin", "password": "pw"})
         );
+    }
+
+    #[test]
+    fn saved_login_round_trip() {
+        let s = saved_login_json("admin", "p@ss \"x\"");
+        assert_eq!(s, "{\"u\":\"admin\",\"p\":\"p@ss \\\"x\\\"\"}");
+        assert_eq!(
+            saved_login_from_json(&s),
+            Some(("admin".to_string(), "p@ss \"x\"".to_string()))
+        );
+        assert_eq!(saved_login_from_json("null"), None);
+        assert_eq!(saved_login_from_json("not json"), None);
     }
 
     #[test]

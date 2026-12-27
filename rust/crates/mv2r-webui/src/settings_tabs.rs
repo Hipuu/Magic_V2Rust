@@ -200,6 +200,12 @@ pub fn upstream_iface_list_cmd(tun_name: &str) -> String {
 
 /// `refreshUpstreamIfaceOptions` output filter.
 pub fn parse_upstream_iface_names(out: &str) -> Vec<String> {
+    parse_upstream_iface_names_mode(out, false)
+}
+
+/// `refreshUpstreamIfaceOptions` output filter with the PC backend flag
+/// (`isIfaceName` allows 1..256 chars on the PC backend).
+pub fn parse_upstream_iface_names_mode(out: &str, pc: bool) -> Vec<String> {
     let raw = if out.is_empty() || out == "ERROR" {
         ""
     } else {
@@ -207,12 +213,7 @@ pub fn parse_upstream_iface_names(out: &str) -> Vec<String> {
     };
     raw.split('\n')
         .map(js_trim)
-        .filter(|s| {
-            let len = s.chars().count();
-            (1..=15).contains(&len)
-                && s.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-        })
+        .filter(|s| webui_misc::is_iface_name(s, pc))
         .map(str::to_string)
         .collect()
 }
@@ -730,6 +731,14 @@ pub(crate) mod web {
                 dom::set_text(&nm_desc, &t("desc_networkmode_nonroot"));
             }
         }
+        // The PC backend implements the upstream interface, and tethering on Linux.
+        let pc = crate::pc_backend_info();
+        let pc_on = pc.is_some();
+        let pc_linux = pc
+            .as_ref()
+            .and_then(|i| i.get("os"))
+            .and_then(Value::as_str)
+            == Some("linux");
         for id in [
             "set-upstreamiface",
             "set-enableipv6ula",
@@ -738,6 +747,9 @@ pub(crate) mod web {
             "set-bypassiface",
             "set-bypassiface-list",
         ] {
+            if pc_on && (id == "set-upstreamiface" || (id == "set-allowtether" && pc_linux)) {
+                continue;
+            }
             let Some(el) = dom::el(id) else { continue };
             dom::set_bool_prop(el.as_ref(), "disabled", true);
             let row = closest(&el, ".setting-item-row");
@@ -1348,9 +1360,10 @@ pub(crate) mod web {
             m.insert("networkMode".to_string(), mv2r_core::util::number_value(nm));
             m.insert(
                 "upstreamIface".to_string(),
-                Value::String(webui_misc::sanitize_upstream_iface(Some(&Value::String(
-                    wc::input_value("set-upstreamiface"),
-                )))),
+                Value::String(webui_misc::sanitize_upstream_iface_mode(
+                    Some(&Value::String(wc::input_value("set-upstreamiface"))),
+                    crate::pc_backend(),
+                )),
             );
             m.insert(
                 "enableIPv6".into(),
@@ -1470,7 +1483,8 @@ pub(crate) mod web {
         } else {
             dom::js_to_string(selected)
         };
-        let want = webui_misc::sanitize_upstream_iface(Some(&Value::String(sel_raw)));
+        let pc = crate::pc_backend();
+        let want = webui_misc::sanitize_upstream_iface_mode(Some(&Value::String(sel_raw)), pc);
         let cb = if on_built.is_function() {
             Some(on_built.clone())
         } else {
@@ -1484,7 +1498,7 @@ pub(crate) mod web {
             } else {
                 String::new()
             };
-            let names = parse_upstream_iface_names(&raw);
+            let names = parse_upstream_iface_names_mode(&raw, pc);
             build_iface_options(&sel_c, &names, &want);
             if let Some(f) = &cb {
                 call_js_noargs(f);

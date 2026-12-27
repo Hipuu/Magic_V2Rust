@@ -61,7 +61,8 @@ impl TestEnv {
                 EngineOptions {
                     command_builder: Some(Arc::new(|_| exit_zero_command())),
                     iface_provider: Some(Arc::new(|| "eth9".to_string())),
-                    ipv6_provider: Some(Arc::new(|| false)),
+                    protect_on: Some(Arc::new(|| Ok(()))),
+                    protect_off: Some(Arc::new(|| {})),
                 },
             ),
         };

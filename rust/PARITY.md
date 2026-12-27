@@ -781,3 +781,123 @@ Upstream delta `5ce42ed -> bc2b12f` (per-commit review):
       rejected, Mux restricted to VLESS/Trojan/SS/VMess, some fork/malformed config
       combinations rejected, migration benchmarks/performance scripts unchanged.
 
+## 10. Upstream stable sync (`1968c6a`, `v8.1.3`, 2026-12-28)
+
+Baseline pinned in `rust/upstream.lock`: upstream stable tag `v8.1.3` @
+`1968c6a60fc0fcb06730bd30aa935a07f3b32503` (33 commits after `v8.0.1` `bc2b12f`: v8.1.1,
+v8.1.2 and v8.1.3). Module `v8.1.3` / `versionCode 263`; Go engine reference
+`83710ea6b40eb8c894519e43032e5df9111c67dc` (3 fork commits on top of `4eda90ce`).
+
+Upstream delta `bc2b12f -> 1968c6a` (per-commit review):
+
+- [x] `d3263c2` versionCode bump: module `v8.1.3` / 263, workspace `8.1.3`.
+- [x] `ceca025` direct routing dials the original IP when the domain was sniffed from it:
+      engine fork `e40a5e5e` ported (`SniffedFromIP` flow flag set by sniffing when
+      `OriginalTarget` is a real IP, not FakeDNS; freedom outbound dials `OriginalTarget`
+      instead of re-resolving the sniffed domain).
+- [x] `1a1c9dd` + `baa7eea` WebUI bypasses limited to non-loopback / removed request-port
+      bypasses: helper `web_rules` only keeps `XRAY_MARK tcp sport <port>` (no
+      `HOTSPOT_PREROUTING dport` rule); TPROXY `sync_out_head` adds `! -o lo` to the reply
+      bypass and `fill_pre_chain` no longer adds a dport bypass; `tproxy_webui_sync` only
+      updates `TP_OUT_CHAIN`.
+- [x] `718960f` remember-me on the remote WebUI login page: `remote_login.rs` labels, saved
+      `localStorage` `mv_login` `{u,p}`, prefill + checkbox, removal on uncheck/sign-in
+      without remember; shipped `login.html`/`remote-login.css` updated.
+- [x] `2bf91bd` + `5c2de7e` category/node `[⋮]` menus open centered in the
+      `action-menu-overlay` dialog: `dashboard.rs` `toggle_category_menu`/`toggle_node_menu`
+      + `main_shell.rs` `open_action_menu`/`close_action_menu` (title, prepend, home
+      restore, click containment, Escape, rebuilt-on-render close), back-nav map entry,
+      shipped `index.html`/`style.css`.
+- [x] `491186f` + `5603bfb` + `13483f8` sticky section headers with Save/Apply actions,
+      Exclude Apps controls moved into the header: shipped `index.html`/`style.css`
+      (`.view-head`, `.view-head-save`, `.view-head-actions`), `main_shell.rs` ResizeObserver
+      `--app-header-h`, `excludeapps.rs` hides the apply button when auto-apply is on.
+- [x] `bb85d96` + `6611ca8` discover system DNS servers on Windows / Linux: engine fork
+      `23494a12` + `83710ea6` ported (Linux `resolv.conf` order + stub skip; Windows adapters
+      with gateway, metric order, site-local/skip filtering; `localdns` asks discovered
+      servers through routing, first positive answer wins; `skip_dns_servers`/
+      `is_skipped_dns_server` skip-list API added and used by Linux discovery). The Go
+      `MV_DNS_SYSTEM_FD` client remains the carried gap: Android keeps the platform-resolver
+      fallback; the Linux TUN `ConfigureSystemDNS` add/clear calls are not wired because the
+      Rust engine's TUN is fd-only (see gaps).
+- [x] `1b3f7dc` + `657ae21` + `64a31cc` + `f1bda07` authenticated Linux server builds, panel
+      TLS, panel URLs, CLI help/reset: `mv2r-desktop` `auth.rs` (auth.json, PBKDF2 600k,
+      session cookie, lockout, password guard, security headers, logout/open rules),
+      `-listen`/`-cert`/`-key`/`-set-password` flags and TLS serving, panel URL prints;
+      `install.sh` (install/update/reset-password/status/uninstall/help, `--tls`, `--local`,
+      `--port`, `--alpha`, systemd unit, `mv2`); `xtask desktop --linux-tar --target` and
+      `.github/workflows/build.yml` `linux` job for `magic_v2rust-linux-{amd64,arm64}.tar.gz`
+      (+ `.sha256`), attached to the release.
+- [x] `bba09d2` + `1fe0c91` hide unsupported desktop settings: `applyRunModeUi` keeps
+      upstream-iface enabled on the PC backend and tethering on PC Linux;
+      `remote_override.rs` injects the hide style sheet for PC (allowTether hidden unless
+      Linux, plus ULA sub-fields and Android-only boxes/tabs).
+- [x] `86d3fe2` desktop upstream interface and tether controls: `isIfaceName`/PC iface
+      sanitize modes in `mv2r-core` + `settings_tabs.rs`/`core_exports.rs`;
+      `remote_shim.rs` `/api/net/ifaces` route (PC only); desktop `/api/net/ifaces`,
+      `ifaceNames`, `upstreamIface` config pin, `protect.rs` Linux ip-rule protection with
+      `allowTether` forward bypass.
+- [x] `bfb30e3` embed release versions in desktop builds: desktop `VERSION` `v8.1.3`
+      (`-version`/`/api/info`/`/api/info.os`/`auth` fields).
+- [x] `8ebbf4e` drop IPv6 when disabled in desktop TUN: `patchConfig(raw, excluded, ipv6)`
+      adds `::/1`+`8000::/1` when the host has IPv6, gateway v6 addresses only when
+      `enableIPv6` is on, and prepends the `drop` rule/outbound for `::/0` when IPv6 is off.
+- [x] `513293d` tag DNS servers for app query routing: `_proxyDnsServer`/`APP_DNS_PURPOSE`
+      in `mv2r-core` (`proxy_dns_server`, direct `purpose`, legacy + Proxy DNS + 1.1.1.1
+      fallback entries carry `domains:["regexp:.+"]` and `purpose:["hijack","routing"]`).
+- [x] `f7edba8` README update: docs only (upstream docs stay reference-only).
+- [x] `c444508` server test log popup setting: `app-test-log` checkbox in `index.html`,
+      `theme.rs` `testLog` default/sanitize, `appsettings.rs` toggle, `probes.rs`
+      `runCategoryTest` shows the log only when `testLog` is true.
+- [x] `bc7b79a` advertise IPv6 decoy to hotspot clients: helper `service/radvd.rs` ported
+      from `radvd.c` (prefix `2001:db8:6875:74<ifindex>::/64`, RAs with PIO/RDNSS/SLLA,
+      solicitation handling, rule pref 985/table 107, withdraw/teardown); `setup_ula`
+      starts radvd with ULA+tether and stops it otherwise/on clear.
+- [x] `4607ccf` `settings.multiplex` for VLESS and VMess (`_buildMultiplex`): WebUI/core
+      converter emits `settings.multiplex` (`maxInnerConns`/`xudpMaxInnerConns`,
+      `xudpProxyUDP443`, Vision UDP-only, VLESS/VMess only, not xdrive); engine parser
+      accepts `settings.multiplex` for VLESS/VMess (see engine gaps below for runtime).
+- [x] `dbaa708` keep Xray running on unselected networks (non-root "Apply proxy on"):
+      `MagicVpnService` template keeps xray running with a route-less tun in standby,
+      reload works in standby, network switches restart xray on the new fd; `mv2r-android`
+      VPN plan/runtime/JNI state updated; `NonRootEnv` hotspot SOCKS outbound uses flat
+      `settings`.
+- [x] `37b43c0` parsing config fix: flat SS/SOCKS/HTTP settings (`address/port/user/pass` or
+      `method/password` instead of `servers[0]`), Hysteria2 `auth` `user:pass`,
+      `allowInsecure` removed (pin required; `insecure=1` without pin errors), reverse
+      `_flatOutboundSettings` merges `servers[0].users[0]`; `NonRootEnv` flat `settings`
+      (same as `dbaa708`).
+- [x] WebUI static/i18n: shipped `index.html`/`style.css`/`login.html`/`remote-login.css`
+      synced from `1968c6a` (WASM loader shell kept), 1001 keys in 6 languages (new
+      `grp_node_test`/`lbl_test_log`/`desc_test_log`/`hint_mux`, Farsi included).
+- [x] Versions: module `v8.1.3`/263, workspace `8.1.3`, shim 36 classes regenerated
+      (manifest v8.1.3/263), webroot references regenerated, oracle fixtures regenerated.
+- [ ] **Engine gaps vs the Go fork left open (recorded, not silently dropped):**
+      - **VLESS Multiplex (`settings.multiplex`) runtime**: the engine fork `83710ea` has
+        the new `proxy/vless/multiplex` protocol (VLESS/VMess `settings.multiplex` pools,
+        frames on the VLESS/VMess Mux command). The Rust engine still runs its old
+        Mux.Cool implementation (`outbound/mux.rs`, `v1.mux.cool:9527`); the parser accepts
+        the new `settings.multiplex` object shape for VLESS/VMess but the runtime does not
+        open new-multiplex pools yet. Effect: a config from the v8.1.3 WebUI with MUX on is
+        accepted and proxies through ordinary per-connection streams (no muxing); the
+        legacy `outbound.mux` field keeps the old Mux.Cool runtime.
+      - **Linux TUN system-DNS skip wiring**: `proxy/tun/tun_linux.go` adds the TUN DNS
+        address to `internet.SkipDNSServers` in `ConfigureSystemDNS` and clears it on
+        rollback/revert/unset. The Rust engine is fd-only TUN (the desktop host does not
+        create an OS TUN device), so there is no `ConfigureSystemDNS` counterpart to call
+        `skip_dns_servers`; the discovery and skip-list logic itself are ported and tested.
+      - Carried-over from section 9: finalmask TURN, Chromium h2 imitation,
+        rawpacket/fakehello, `MV_DNS_SYSTEM_FD` dynamic system DNS list (now with platform
+        fallback discovery on Windows/Linux desktop), reused-connection probe delay, XDNS DoH.
+      - Desktop host TUN creation on Windows/Linux (upstream xray-core `tun` inbound creates
+        wintun / netlink TUN, configures routes and DNS): not implemented in the Rust engine
+        (fd-only TUN, `wintun.dll` gap carried from section 6/9). The Linux server tarball
+        therefore ships the working panel/auth/TLS/`install.sh`/systemd service, but starting
+        the proxy with a `tun` inbound has no OS tunnel to bind on Linux/Windows desktop.
+- [ ] **Carried-over gaps (unchanged):** 32-bit ABIs, NSIS installer + `wintun.dll`,
+      Shizuku/tethering live test, ADB wireless pairing, in-app `ModuleInstaller` glue,
+      ECH (`echConfigList`) rejected, some fork/malformed config combinations rejected,
+      migration benchmarks/performance scripts unchanged. `install.sh --alpha` mirrors
+      upstream's `alpha-build` branch, which this fork does not publish (stable release
+      assets only).
+

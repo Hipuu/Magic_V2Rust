@@ -209,6 +209,11 @@ fn build_routes() -> Vec<(Regex, RouteKindTag)> {
             raw(r"^ip -o addr show( 2>/dev/null)?$".to_string()),
             RouteKindTag::NetAddr,
         ),
+        // PC backend network interface list (remote-shim.js `/api/net/ifaces`)
+        (
+            raw(r"^for i in /sys/class/net/\*; do ".to_string()),
+            RouteKindTag::NetIfaces,
+        ),
         // 20. file exists probe
         (
             raw(format!("^\\[ -f {word} \\] && echo 1 \\|\\| echo 0$")),
@@ -246,6 +251,7 @@ enum RouteKindTag {
     GeoInstall,
     Tcping,
     NetAddr,
+    NetIfaces,
     FileZero,
 }
 
@@ -269,6 +275,7 @@ pub enum RespKind {
     GeoInstall,
     Tcping,
     NetAddr,
+    NetIfaces,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -330,8 +337,20 @@ fn first_truthy<'a>(a: Option<&'a Value>, b: Option<&'a Value>) -> Option<&'a Va
 
 /// Routes one WebUI shell command exactly like the JS `exec` route table.
 /// `data` and `moddir` are `info.datadir` / `info.moddir`; `version` is
-/// `info.version`.
+/// `info.version`. Android WebUI (`info.platform` not `pc`).
 pub fn route_command(cmd: &str, data: &str, moddir: &str, version: &str) -> ShimCommand {
+    route_command_in(cmd, data, moddir, version, "android")
+}
+
+/// [`route_command`] with the `/api/info` platform value (the PC backend
+/// answers the upstream-interface list `/api/net/ifaces`).
+pub fn route_command_in(
+    cmd: &str,
+    data: &str,
+    moddir: &str,
+    version: &str,
+    platform: &str,
+) -> ShimCommand {
     let cmd = mv2r_core::util::js_trim(cmd);
     let helper = format!("{moddir}/bin/xhuskydg_helper");
     let geo_dir = format!("{data}/location_assets");
@@ -580,6 +599,18 @@ pub fn route_command(cmd: &str, data: &str, moddir: &str, version: &str) -> Shim
             RouteKindTag::NetAddr => {
                 http("GET", "/api/net/addr".to_string(), None, RespKind::NetAddr)
             }
+            RouteKindTag::NetIfaces => {
+                if platform != "pc" {
+                    finish(NOPE, "", "not available over the remote WebUI")
+                } else {
+                    http(
+                        "GET",
+                        "/api/net/ifaces".to_string(),
+                        None,
+                        RespKind::NetIfaces,
+                    )
+                }
+            }
             RouteKindTag::FileZero => finish(0, "0", ""),
         };
     }
@@ -698,6 +729,7 @@ pub fn apply_response(plan: &HttpPlan, r: &Value) -> Option<Finish> {
             Some(f(code_ok, out, err_of()))
         }
         RespKind::NetAddr => Some(f(code_ok, finish_str(r.get("text")), err_of())),
+        RespKind::NetIfaces => Some(f(code_ok, finish_str(r.get("text")), err_of())),
     }
 }
 
@@ -980,6 +1012,25 @@ mod tests {
         assert_eq!((p.method, p.path.as_str()), ("GET", "/api/net/addr"));
         let f = apply_response(&p, &json!({"ok": true, "text": "1: lo"})).unwrap();
         assert_eq!((f.code, f.out.as_str()), (0, "1: lo"));
+        // PC backend network interface list (remote-shim.js `/api/net/ifaces`)
+        let ifcmd = "for i in /sys/class/net/*; do n=${i##*/}; echo \"$n\"; done";
+        let f = fin(ifcmd);
+        assert_eq!(
+            (f.code, f.err.as_str()),
+            (NOPE, "not available over the remote WebUI")
+        );
+        match route_command_in(ifcmd, DATA, MOD, "7.1.6", "pc") {
+            ShimCommand::Http(p) => {
+                assert_eq!((p.method, p.path.as_str()), ("GET", "/api/net/ifaces"));
+                assert_eq!(p.kind, RespKind::NetIfaces);
+                let f =
+                    apply_response(&p, &json!({"ok": true, "text": "Ethernet 2\neth0"})).unwrap();
+                assert_eq!((f.code, f.out.as_str()), (0, "Ethernet 2\neth0"));
+                let f = apply_response(&p, &json!({"ok": false, "error": "x"})).unwrap();
+                assert_eq!((f.code, f.err.as_str()), (1, "x"));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
         assert_eq!(fin("[ -f '/data/x' ] && echo 1 || echo 0").out, "0");
     }
 
@@ -1618,7 +1669,13 @@ pub mod web {
             );
             return;
         };
-        match route_command(&cmd, &ctx.data, &ctx.moddir, &ctx.version) {
+        let platform = ctx
+            .info
+            .get("platform")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        match route_command_in(&cmd, &ctx.data, &ctx.moddir, &ctx.version, &platform) {
             ShimCommand::Finish(f) => call_finish(&cb, f),
             ShimCommand::Http(plan) => perform_plan(plan, cb),
         }
@@ -2242,8 +2299,9 @@ pub mod web {
         dom::set_prop(&a, "href", JsValue::from_str("#"));
         dom::set_text(&a, if is_vi() { "Đăng xuất" } else { "Log out" });
         let info = ctx().map(|c| c.info).unwrap_or_else(|| json!({}));
-        if info.get("platform").and_then(Value::as_str) == Some("pc") {
-            return;
+        let platform = info.get("platform").and_then(Value::as_str).unwrap_or("");
+        if platform == "pc" && !truthy(info.get("auth")) {
+            return; // local token session, nothing to log out of
         }
         dom::set_attr(
             &a,

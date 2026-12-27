@@ -124,10 +124,22 @@ pub fn sanitize_expose_socks_port(v: Option<&Value>) -> Value {
     }
 }
 
-/// `sanitizeUpstreamIface(raw)`: `auto` or a 1..15 char `[A-Za-z0-9_.-]` name.
-pub fn sanitize_upstream_iface(v: Option<&Value>) -> String {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9_.-]{1,15}$").unwrap());
+/// `isIfaceName(v)`: on the PC backend (Linux / Windows) names may be up to 256
+/// characters (spaces and non-Latin letters are allowed); elsewhere a 1..15
+/// char `[A-Za-z0-9_.-]` name.
+pub fn is_iface_name(v: &str, pc: bool) -> bool {
+    if pc {
+        let len = v.encode_utf16().count();
+        (1..=256).contains(&len)
+    } else {
+        static RE: OnceLock<Regex> = OnceLock::new();
+        let re = RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9_.-]{1,15}$").unwrap());
+        re.is_match(v)
+    }
+}
+
+/// `sanitizeUpstreamIface(raw)` with the PC backend flag (`pcBackend() != null`).
+pub fn sanitize_upstream_iface_mode(v: Option<&Value>, pc: bool) -> String {
     let s = match v {
         Some(x) if truthy(Some(x)) => js_to_string(x),
         _ => String::new(),
@@ -136,11 +148,16 @@ pub fn sanitize_upstream_iface(v: Option<&Value>) -> String {
     if v.is_empty() || v.to_lowercase() == "auto" || v == "auto_workaround" {
         return "auto".to_string();
     }
-    if re.is_match(v) {
+    if is_iface_name(v, pc) {
         v.to_string()
     } else {
         "auto".to_string()
     }
+}
+
+/// `sanitizeUpstreamIface(raw)`: `auto` or a 1..15 char `[A-Za-z0-9_.-]` name.
+pub fn sanitize_upstream_iface(v: Option<&Value>) -> String {
+    sanitize_upstream_iface_mode(v, false)
 }
 
 /// `sanitizeBypassIfaceList(raw)`: splits on commas/whitespace, trims, drops

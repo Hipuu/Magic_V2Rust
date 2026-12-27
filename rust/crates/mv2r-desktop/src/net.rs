@@ -50,6 +50,31 @@ pub fn is_unspecified(ip: IpAddr) -> bool {
     }
 }
 
+/// Go's `net.IP.IsMulticast`: 224.0.0.0/4 and ff00::/8.
+pub fn is_multicast(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.octets()[0] & 0xf0 == 0xe0,
+        IpAddr::V6(v6) => match to_v4(v6) {
+            Some(v4) => v4.octets()[0] & 0xf0 == 0xe0,
+            None => v6.octets()[0] == 0xff,
+        },
+    }
+}
+
+/// Go's `net.IP.IsGlobalUnicast`: true for public and private unicast
+/// addresses; false for unspecified, loopback, multicast, link-local unicast
+/// and the IPv4 broadcast address.
+pub fn is_global_unicast(ip: IpAddr) -> bool {
+    if is_unspecified(ip) || is_loopback(ip) || is_multicast(ip) || is_link_local_unicast(ip) {
+        return false;
+    }
+    let broadcast = match ip {
+        IpAddr::V4(v4) => v4 == Ipv4Addr::BROADCAST,
+        IpAddr::V6(v6) => to_v4(v6) == Some(Ipv4Addr::BROADCAST),
+    };
+    !broadcast
+}
+
 /// IPv4 view of an IPv6 address like Go's `net.IP.To4` (IPv4-mapped and
 /// IPv4-compatible forms).
 fn to_v4(v6: Ipv6Addr) -> Option<Ipv4Addr> {
@@ -85,6 +110,66 @@ pub fn physical_iface() -> String {
         }
     }
     String::new()
+}
+
+/// One address row used by `ifaceNames`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IfaceEntry {
+    pub name: String,
+    pub up: bool,
+    pub loopback: bool,
+    pub ip: IpAddr,
+}
+
+/// Lists the interfaces that can be chosen as the upstream (`ifaceNames`):
+/// up, not loopback or our TUN, and holding at least one global-unicast
+/// address, in the order the system returned them.
+pub fn format_iface_names(entries: &[IfaceEntry]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for e in entries {
+        if !e.up || e.loopback || e.name == TUN_NAME || !is_global_unicast(e.ip) {
+            continue;
+        }
+        if !names.iter().any(|n| n == &e.name) {
+            names.push(e.name.clone());
+        }
+    }
+    names
+}
+
+/// `ifaceNames`: system interfaces via `if_addrs`.
+pub fn iface_names() -> Vec<String> {
+    let Ok(list) = if_addrs::get_if_addrs() else {
+        return Vec::new();
+    };
+    let entries: Vec<IfaceEntry> = list
+        .into_iter()
+        .map(|i| IfaceEntry {
+            name: i.name.clone(),
+            up: i.is_oper_up(),
+            loopback: i.is_loopback(),
+            ip: i.ip(),
+        })
+        .collect();
+    format_iface_names(&entries)
+}
+
+/// True when an interface with this name exists and is up (Go's
+/// `InterfaceByName` + `FlagUp` check used by `upstreamIface`).
+pub fn iface_is_up(name: &str) -> bool {
+    let Ok(list) = if_addrs::get_if_addrs() else {
+        return false;
+    };
+    list.iter().any(|i| i.name == name && i.is_oper_up())
+}
+
+/// Go's `net.JoinHostPort`.
+pub fn join_host_port(host: &str, port: &str) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    }
 }
 
 /// One address row used by `addrText`.
@@ -346,6 +431,73 @@ mod tests {
         assert!(is_unspecified("0.0.0.0".parse().unwrap()));
         assert!(is_unspecified("::".parse().unwrap()));
         assert!(!is_unspecified("127.0.0.1".parse().unwrap()));
+    }
+
+    #[test]
+    fn global_unicast_classification_matches_go() {
+        for ip in [
+            "8.8.8.8",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "100.64.0.1",
+            "240.0.0.1",
+            "2001:db8::1",
+            "fd00::1",
+            "::ffff:8.8.8.8",
+        ] {
+            assert!(is_global_unicast(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in [
+            "0.0.0.0",
+            "127.0.0.1",
+            "169.254.1.1",
+            "224.0.0.1",
+            "239.255.255.255",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "fe80::1",
+            "febf::1",
+            "ff02::1",
+            "::ffff:127.0.0.1",
+            "::ffff:224.0.0.1",
+            "::ffff:255.255.255.255",
+        ] {
+            assert!(!is_global_unicast(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    #[test]
+    fn iface_names_filters_and_dedups_in_system_order() {
+        let e = |name: &str, up: bool, loopback: bool, ip: &str| IfaceEntry {
+            name: name.into(),
+            up,
+            loopback,
+            ip: ip.parse().unwrap(),
+        };
+        let entries = vec![
+            e("lo", true, true, "127.0.0.1"),
+            e("eth0", true, false, "fe80::1"),
+            e("eth0", true, false, "192.168.1.5"),
+            e("eth0", true, false, "2001:db8::5"),
+            e("xraytun0", true, false, "198.18.0.1"),
+            e("eth1", false, false, "10.0.0.2"),
+            e("docker0", true, false, "172.17.0.1"),
+            e("dummy0", true, false, "169.254.3.4"),
+        ];
+        assert_eq!(
+            format_iface_names(&entries),
+            vec!["eth0".to_string(), "docker0".to_string()]
+        );
+    }
+
+    #[test]
+    fn join_host_port_wraps_ipv6_like_go() {
+        assert_eq!(join_host_port("127.0.0.1", "8970"), "127.0.0.1:8970");
+        assert_eq!(join_host_port("0.0.0.0", "80"), "0.0.0.0:80");
+        assert_eq!(join_host_port("::1", "8970"), "[::1]:8970");
+        assert_eq!(join_host_port("2001:db8::1", "443"), "[2001:db8::1]:443");
     }
 
     #[test]

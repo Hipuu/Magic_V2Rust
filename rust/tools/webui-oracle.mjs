@@ -304,7 +304,7 @@ function buildI18nFixtures() {
   for (const lang of Object.keys(table)) {
     if (Object.keys(table[lang]).length !== enKeys.length) throw new Error('i18n key count mismatch: ' + lang);
   }
-  if (enKeys.length !== 997) throw new Error('unexpected i18n key count ' + enKeys.length);
+  if (enKeys.length !== 1001) throw new Error('unexpected i18n key count ' + enKeys.length);
 
   writeFixture('i18n.json', { translate, detect });
 }
@@ -2055,6 +2055,7 @@ async function buildRemoteOverrideFixtures() {
   ctx.__xhrResponder = () => ({ ok: true });
   const fileToKey = (path) => ctx.__fileKey(path);
   ctx.MV_REMOTE = {
+    info: { platform: 'android' },
     fileKey: fileToKey,
     xhr(method, path, body, async, cb) {
       ctx.__xhrs.push({ method, path, body, async: !!async });

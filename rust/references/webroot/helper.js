@@ -1,4 +1,4 @@
-// Normalize vless/vmess/trojan outbound settings: Xray-core 26.x uses flat
+// Normalize outbound settings (vless/vmess/trojan/shadowsocks/socks/http): Xray-core 26.x uses flat
 // settings; older saved configs still carry settings.vnext[0] / settings.servers[0].
 function _flatOutboundSettings(outbound) {
     const s = (outbound && outbound.settings) || {};
@@ -7,7 +7,10 @@ function _flatOutboundSettings(outbound) {
         return Object.assign({ address: v.address, port: v.port }, u);
     }
     if (Array.isArray(s.servers) && s.servers[0]) {
-        return Object.assign({}, s.servers[0]);
+        const v = s.servers[0], u = (v.users && v.users[0]) || {};
+        const flat = Object.assign({}, v, u);
+        delete flat.users;
+        return flat;
     }
     return s;
 }
@@ -336,6 +339,14 @@ const LEGACY_DNS = [
     "https://one.one.one.one/dns-query", // DoH DNS for Cloudflare
     "https://dns.google/dns-query", // DoH DNS for Google
 ]
+
+// Direct and Proxy DNS servers answer apps' queries (hijack) and routing lookups; resolving what an outbound dials
+// is left to the "outbound" servers. A server with a purpose and no domain rules is picked ahead of every domain
+// rule (FakeDNS and Direct DNS included), so the Proxy DNS servers carry a match-all rule to keep their place.
+const APP_DNS_PURPOSE = ["hijack", "routing"];
+function _proxyDnsServer(address, extra) {
+    return { address: address, ...extra, domains: ["regexp:.+"], purpose: APP_DNS_PURPOSE };
+}
 
 // FakeDNS address pools. The IPv6 pool is only added when IPv6 is enabled
 // (see buildFakeDnsPools). Both are IETF "benchmarking" ranges (RFC2544 /
@@ -1475,6 +1486,16 @@ function _bpfFlowToken(settings) {
     return settings.bpfToken;
 }
 
+// A Vision server drops Mux connections that carry TCP, so with Vision only UDP
+// (XUDP) is multiplexed and TCP keeps one connection each.
+function _buildMultiplex(flow, connections) {
+    const n = parseInt(connections) > 0 ? parseInt(connections) : 8;
+    if (String(flow || '').startsWith('xtls-rprx-vision')) {
+        return { xudpMaxInnerConns: n, xudpProxyUDP443: flow.endsWith('-udp443') ? 'allow' : 'reject' };
+    }
+    return { maxInnerConns: n, xudpProxyUDP443: 'reject' };
+}
+
 // is_nonroot: the config is for the VpnService engine. An unprivileged process cannot bind ports
 // below 1024, so the plain-VLESS pool (80) gets +50000, and socks-test-in moves to the random loopback endpoint
 // of this install (vars.js) so that other apps cannot find it by probing a well-known port. The APK pins that
@@ -1811,12 +1832,10 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 tag: "proxy",
                 protocol: "shadowsocks",
                 settings: {
-                    servers: [{
-                        address: ssHost,
-                        port: ssPort,
-                        method: method,
-                        password: password || ""
-                    }]
+                    address: ssHost,
+                    port: ssPort,
+                    method: method,
+                    password: password || ""
                 },
                 streamSettings: {
                     network: "tcp",
@@ -2018,7 +2037,8 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
 
             const hySettings = {
                 version: 2,
-                auth: decodeURIComponent(u.username)
+                // "userpass" servers authenticate with the whole "user:pass"
+                auth: decodeURIComponent(u.username) + (u.password ? ':' + decodeURIComponent(u.password) : '')
             };
             // udpIdleTimeout (2-600s) is only emitted when the link carries it;
             // otherwise Xray's own default (60) applies.
@@ -2029,7 +2049,6 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
 
             const insecure = p.get('insecure') === '1' || p.get('allowInsecure') === '1';
             const hyTlsSettings = {
-                allowInsecure: insecure,
                 serverName: p.get('sni') || p.get('peer') || hyHost,
                 alpn: ['h3']
             };
@@ -2041,6 +2060,9 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
             let hyPin = p.get('pinSHA256') || p.get('pcs') || '';
             if (/^([0-9a-f]{2}:)+[0-9a-f]{2}$/i.test(hyPin)) hyPin = hyPin.replace(/:/g, '').toLowerCase();
             if (hyPin) hyTlsSettings.pinnedPeerCertSha256 = hyPin;
+            // Xray removed allowInsecure; without a pin the user needs to know why
+            // a self-signed server cannot work.
+            else if (insecure) throw new Error('Xray no longer supports insecure=1. Add pinSHA256 (certificate SHA-256) to the link.');
 
             outbound = {
                 tag: "proxy",
@@ -2179,14 +2201,10 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 tag: "proxy",
                 protocol: "socks",
                 settings: {
-                    servers: [{
-                        address: unwrapIPv6(u.hostname),
-                        port: +u.port || 443,
-                        users: u.username ? [{
-                            user: decodeURIComponent(u.username),
-                            pass: decodeURIComponent(u.password || "")
-                        }] : undefined
-                    }]
+                    address: unwrapIPv6(u.hostname),
+                    port: +u.port || 443,
+                    user: u.username ? decodeURIComponent(u.username) : undefined,
+                    pass: u.username ? decodeURIComponent(u.password || "") : undefined
                 },
                 streamSettings: {
                     network: "tcp",
@@ -2201,14 +2219,10 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 tag: "proxy",
                 protocol: "http",
                 settings: {
-                    servers: [{
-                        address: unwrapIPv6(u.hostname),
-                        port: +u.port || (u.protocol === 'https:' ? 443 : 80),
-                        users: u.username ? [{
-                            user: decodeURIComponent(u.username),
-                            pass: decodeURIComponent(u.password || "")
-                        }] : undefined
-                    }]
+                    address: unwrapIPv6(u.hostname),
+                    port: +u.port || (u.protocol === 'https:' ? 443 : 80),
+                    user: u.username ? decodeURIComponent(u.username) : undefined,
+                    pass: u.username ? decodeURIComponent(u.password || "") : undefined
                 },
                 streamSettings: {
                     network: "tcp",
@@ -2239,20 +2253,12 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         _mergeFinalMask(outbound.streamSettings, _extractFinalMaskFromUri(uri));
     }
 
-    // XDRIVE: mux is mandatory (each mux connection = one XDRIVE session).
-    // Xray-core refuses to start an xdrive client without outbound-level mux.
-    if (outbound.streamSettings && outbound.streamSettings.network === 'xdrive' && !isDirectOnly) {
-        outbound.mux = {
-            enabled: true,
-            concurrency: parseInt(settings.mux_connections) || 8,
-            xudpConcurrency: 8,
-            xudpProxyUDP443: "reject"
-        };
-    } else if (settings.mux && !isDirectOnly && outbound.protocol !== 'masque') {
-        outbound.mux = {
-            enabled: true,
-            concurrency: parseInt(settings.mux_connections) || 8
-        };
+    // Multiplex lives in "settings" and exists for VLESS and VMess only (Xray
+    // ignores the old outbound-level "mux"). XDRIVE needs no entry here: Xray
+    // turns multiplex on for it by itself.
+    if (settings.mux && !isDirectOnly && (outbound.protocol === 'vless' || outbound.protocol === 'vmess')
+            && outbound.streamSettings?.network !== 'xdrive') {
+        outbound.settings.multiplex = _buildMultiplex(outbound.settings.flow, settings.mux_connections);
     }
 
     // before Fragment and TCP Fast Open, which step aside for decoy222
@@ -2349,7 +2355,8 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
                 ...(_isLocalDnsEntry(addr) ? { tag: DNS_DIRECT_LOCALDNS_TAG } : {}),
                 domains: directDomains,
                 ...(expectIPs ? { expectIPs } : {}),
-                skipFallback: true
+                skipFallback: true,
+                purpose: APP_DNS_PURPOSE
             }));
         }
 
@@ -2358,19 +2365,19 @@ function convert_uri_to_xray_json(uri, optional_settings, is_nonroot = false) {
         // dns.servers entry.
         const proxyDnsList = splitDnsList(settings.foreignDns);
         proxyDnsList.forEach(addr => dnsServers.push(
-            _isLocalDnsEntry(addr) ? { address: addr, tag: DNS_PROXY_LOCALDNS_TAG } : addr
+            _proxyDnsServer(addr, _isLocalDnsEntry(addr) ? { tag: DNS_PROXY_LOCALDNS_TAG } : {})
         ));
 
         // Always keep one catch-all server (no domain filter) so domains that
         // match no list still resolve, and Xray never gets an empty list.
         if (proxyDnsList.length === 0) {
-            dnsServers.push("1.1.1.1");
+            dnsServers.push(_proxyDnsServer("1.1.1.1"));
         }
     } else {
         // Legacy / simple mode: two hardcoded servers, optional fakedns prepend.
         // Copy first — unshift() on the shared LEGACY_DNS array would stack
         // one more fakedns entry on it every time a config is generated.
-        dnsServers = [...LEGACY_DNS];
+        dnsServers = LEGACY_DNS.map(addr => _proxyDnsServer(addr));
         if (useFakeIp) {
             dnsServers.unshift({
                 address: "fakedns",
@@ -2876,7 +2883,7 @@ function convert_outbound_to_uri(outbound) {
         }
 
         if (proto === 'shadowsocks') {
-            const srv = outbound.settings.servers[0];
+            const srv = _flatOutboundSettings(outbound);
             // userinfo = base64(method:password)  — SIP002 style
             const userInfo = btoa(`${srv.method}:${srv.password}`);
             const nodeTag = 'SS Node';
@@ -3107,23 +3114,21 @@ function convert_outbound_to_uri(outbound) {
         }
 
         if (proto === 'socks') {
-            const srv = outbound.settings.servers[0];
+            const srv = _flatOutboundSettings(outbound);
             const nodeTag = 'SOCKS Node';
             const socksHost = bracketIPv6(srv.address);
-            if (srv.users?.length) {
-                const u = srv.users[0];
-                return `socks://${pct(u.user)}:${pct(u.pass)}@${socksHost}:${srv.port}#${pct(nodeTag)}`;
+            if (srv.user) {
+                return `socks://${pct(srv.user)}:${pct(srv.pass || '')}@${socksHost}:${srv.port}#${pct(nodeTag)}`;
             }
             return `socks://${socksHost}:${srv.port}#${pct(nodeTag)}`;
         }
         if (proto === 'http') {
-            const srv  = outbound.settings.servers[0];
+            const srv  = _flatOutboundSettings(outbound);
             const scheme = sec === 'tls' ? 'https' : 'http';
             const nodeTag = 'HTTP Node';
             const httpHost = bracketIPv6(srv.address);
-            if (srv.users?.length) {
-                const u = srv.users[0];
-                return `${scheme}://${pct(u.user)}:${pct(u.pass)}@${httpHost}:${srv.port}#${pct(nodeTag)}`;
+            if (srv.user) {
+                return `${scheme}://${pct(srv.user)}:${pct(srv.pass || '')}@${httpHost}:${srv.port}#${pct(nodeTag)}`;
             }
             return `${scheme}://${httpHost}:${srv.port}#${pct(nodeTag)}`;
         }

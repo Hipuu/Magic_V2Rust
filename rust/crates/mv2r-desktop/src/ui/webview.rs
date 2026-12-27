@@ -102,7 +102,8 @@ mod tests {
                     c
                 })),
                 iface_provider: Some(Arc::new(|| "eth9".to_string())),
-                ipv6_provider: Some(Arc::new(|| false)),
+                protect_on: Some(Arc::new(|| Ok(()))),
+                protect_off: Some(Arc::new(|| {})),
             },
         );
         let state = Arc::new(AppState::new(paths, engine, CSRF));

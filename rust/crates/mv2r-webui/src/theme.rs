@@ -574,6 +574,10 @@ pub fn sanitize(o: Option<&Value>) -> Value {
     out.insert("theme".to_string(), Value::String(theme));
     out.insert("color".to_string(), Value::String(color));
     out.insert("seed".to_string(), Value::String(seed));
+    out.insert(
+        "testLog".to_string(),
+        Value::Bool(o.get("testLog") == Some(&Value::Bool(true))),
+    );
     out.insert("bg".to_string(), Value::Bool(bg));
     out.insert("bgTheme".to_string(), Value::Bool(bg_theme));
     out.insert("bgSeed".to_string(), Value::String(bg_seed));
@@ -676,7 +680,7 @@ fn scheme_to_js(scheme: &[(String, String)]) -> js_sys::Object {
 // ---------------------------------------------------------------------------
 
 #[cfg(target_arch = "wasm32")]
-mod web {
+pub(crate) mod web {
     use super::*;
     use crate::dom;
     use std::sync::Mutex;
@@ -1419,7 +1423,7 @@ mod tests {
         let d = sanitize(None);
         assert_eq!(
             mv2r_core::util::to_js_json(&d),
-            "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}"
+            "{\"theme\":\"system\",\"color\":\"default\",\"seed\":\"#006E1C\",\"testLog\":false,\"bg\":false,\"bgTheme\":false,\"bgSeed\":\"\",\"dpi\":100,\"bgDim\":35}"
         );
         // Non-object / falsy inputs give defaults.
         assert_eq!(sanitize(Some(&json!(null))), d);
@@ -1469,7 +1473,7 @@ mod tests {
 
     #[test]
     fn resolve_chooses_theme_and_palette() {
-        let sys = json!({"theme": "system", "color": "default", "seed": "#006E1C", "bg": false, "bgTheme": false, "bgSeed": "", "dpi": 100, "bgDim": 35});
+        let sys = json!({"theme": "system", "color": "default", "seed": "#006E1C", "testLog": false, "bg": false, "bgTheme": false, "bgSeed": "", "dpi": 100, "bgDim": 35});
         let light = resolve(&sys, false, false, None, false);
         assert!(!light.dark);
         assert_eq!(scheme_get(&light.scheme, "--md-primary"), Some("#006E1C"));

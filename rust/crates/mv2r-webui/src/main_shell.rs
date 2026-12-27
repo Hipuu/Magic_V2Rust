@@ -251,6 +251,31 @@ pub fn close_all_menus_js() {
     web::close_all_menus();
 }
 
+#[wasm_bindgen(js_name = openActionMenu)]
+pub fn open_action_menu_js(menu: JsValue, title: JsValue) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Ok(el) = menu.dyn_into::<web_sys::Element>() {
+            web::open_action_menu(
+                &el,
+                &if title.is_undefined() || title.is_null() {
+                    String::new()
+                } else {
+                    crate::dom::js_to_string(&title)
+                },
+            );
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (menu, title);
+}
+
+#[wasm_bindgen(js_name = closeActionMenu)]
+pub fn close_action_menu_js() {
+    #[cfg(target_arch = "wasm32")]
+    web::close_action_menu();
+}
+
 #[wasm_bindgen(js_name = toggleDashMenu)]
 pub fn toggle_dash_menu_js(event: JsValue) {
     #[cfg(target_arch = "wasm32")]
@@ -1327,6 +1352,7 @@ pub(crate) mod web {
     }
 
     pub fn close_all_menus() {
+        close_action_menu();
         for el in dom::doc_query_all(".category-dropdown-menu") {
             let _ = el.class_list().remove_1("show");
         }
@@ -1336,6 +1362,81 @@ pub(crate) mod web {
         close_import_add_menu();
         close_dash_menu();
         close_tab_menu();
+    }
+
+    // Category and node menus are moved into a full-screen overlay while open,
+    // and put back next to their [⋮] button when closed.
+    struct ActionMenuState {
+        menu: Element,
+        home: JsValue,
+        heading: Option<Element>,
+        _onclick: Closure<dyn FnMut(web_sys::Event)>,
+    }
+
+    thread_local! {
+        static ACTION_MENU: RefCell<Option<ActionMenuState>> = const { RefCell::new(None) };
+    }
+
+    pub fn open_action_menu(menu: &Element, title: &str) {
+        let Some(overlay) = dom::el("action-menu-overlay") else {
+            return;
+        };
+        let Some(heading) = dom::create("div") else {
+            return;
+        };
+        dom::set_class(&heading, "action-menu-title");
+        dom::set_text(&heading, title);
+        let heading_el = if !title.is_empty() {
+            let _ = dom::call_method(menu.as_ref(), "prepend", &[heading.clone().into()]);
+            Some(heading)
+        } else {
+            None
+        };
+        let home = dom::get_prop(menu.as_ref(), "parentNode");
+        // A tap on the title or padding must not reach the document handler that closes menus.
+        let onclick = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+            let target = dom::get_prop(&e, "target");
+            let closest = dom::call_method(&target, "closest", &[JsValue::from_str("button")]);
+            let is_button = closest.map(|v| v.is_truthy()).unwrap_or(false);
+            if !is_button {
+                stop_propagation(&e);
+            }
+        });
+        dom::set_prop(menu.as_ref(), "onclick", onclick.as_ref().clone().into());
+        dom::append(&overlay, menu);
+        let _ = menu.class_list().add_1("show");
+        dom::set_prop(menu.as_ref(), "scrollTop", JsValue::from_f64(0.0));
+        dom::set_style(&overlay, "display", "flex");
+        if let Some(prev) = ACTION_MENU.with(|slot| slot.borrow_mut().take()) {
+            dom::set_prop(prev.menu.as_ref(), "onclick", JsValue::NULL);
+        }
+        ACTION_MENU.with(|slot| {
+            *slot.borrow_mut() = Some(ActionMenuState {
+                menu: menu.clone(),
+                home,
+                heading: heading_el,
+                _onclick: onclick,
+            });
+        });
+    }
+
+    pub fn close_action_menu() {
+        let state = ACTION_MENU.with(|slot| slot.borrow_mut().take());
+        let Some(state) = state else {
+            return;
+        };
+        dom::set_prop(state.menu.as_ref(), "onclick", JsValue::NULL);
+        let _ = state.menu.class_list().remove_1("show");
+        if let Some(h) = &state.heading {
+            dom::remove(h);
+        }
+        // `home` may be detached after a re-render; then both are simply dropped.
+        if let Ok(home) = state.home.clone().dyn_into::<Element>() {
+            dom::append(&home, &state.menu);
+        }
+        if let Some(overlay) = dom::el("action-menu-overlay") {
+            dom::set_style(&overlay, "display", "none");
+        }
     }
 
     fn stop_propagation(evt: &JsValue) {
@@ -1712,12 +1813,61 @@ pub(crate) mod web {
         }
     }
 
+    // The app header's height depends on language and font size; section title
+    // bars stick right below it.
+    fn init_app_header_height() {
+        let Some(doc) = dom::document() else {
+            return;
+        };
+        let Ok(Some(header)) = doc.query_selector(".container > header") else {
+            return;
+        };
+        let ro_ctor = dom::global_prop("ResizeObserver");
+        let Ok(ro_fn) = ro_ctor.dyn_into::<js_sys::Function>() else {
+            return;
+        };
+        let header_c = header.clone();
+        // Round down: a fraction of a pixel under the header is hidden, a
+        // fraction of a pixel below it is a gap.
+        let cb = Closure::<dyn FnMut(js_sys::Array, JsValue)>::new(
+            move |_entries: js_sys::Array, _obs: JsValue| {
+                let rect = dom::call_method(header_c.as_ref(), "getBoundingClientRect", &[]);
+                let h = rect
+                    .and_then(|r| dom::get_prop(&r, "height").as_f64())
+                    .unwrap_or(0.0);
+                let px = format!("{}px", h.floor() as i64);
+                if let Some(root) = dom::document().and_then(|d| d.document_element()) {
+                    let root_js: JsValue = root.into();
+                    let style = dom::get_prop(&root_js, "style");
+                    let _ = dom::call_method(
+                        &style,
+                        "setProperty",
+                        &[JsValue::from_str("--app-header-h"), JsValue::from_str(&px)],
+                    );
+                }
+            },
+        );
+        let args = js_sys::Array::of1(&cb.into_js_value());
+        let Ok(obs) = js_sys::Reflect::construct(&ro_fn, &args) else {
+            return;
+        };
+        let opts = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(
+            &opts,
+            &JsValue::from_str("box"),
+            &JsValue::from_str("border-box"),
+        );
+        let _ = dom::call_method(&obs, "observe", &[header.into(), opts.into()]);
+    }
+
     pub fn init() {
+        init_app_header_height();
         if let Some(doc) = dom::document() {
             let doc_k = doc.clone();
             let keydown = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
                 let key = dom::string_prop(&e, "key");
                 if key == "Escape" {
+                    close_action_menu();
                     let open = dom::el("dash-more-menu")
                         .map(|m| m.class_list().contains("show"))
                         .unwrap_or(false);
