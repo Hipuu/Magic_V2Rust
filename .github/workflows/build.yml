@@ -351,10 +351,17 @@ jobs:
             test -s "$f"
             test -s "$f.sha256"
             (cd rust/dist && sha256sum -c "magic_v2rust-linux-$arch.tar.gz.sha256")
-            tar -tzf "$f" | grep -qx 'magicv2ray/magicv2ray-pc'
-            tar -tzf "$f" | grep -qx 'magicv2ray/install.sh'
-            tar -tzf "$f" | grep -qx 'magicv2ray/xray-rs'
-            tar -tzf "$f" | grep -qx 'magicv2ray/webroot/pkg/mv2r-webui_bg.wasm'
+            # List once: grep -q closes the pipe early, which under pipefail
+            # makes tar fail with SIGPIPE even when the entry exists.
+            tar -tzf "$f" > "$RUNNER_TEMP/linux-$arch.list"
+            for entry in \
+              magicv2ray/magicv2ray-pc \
+              magicv2ray/install.sh \
+              magicv2ray/xray-rs \
+              magicv2ray/xray-rust \
+              magicv2ray/webroot/pkg/mv2r-webui_bg.wasm; do
+              grep -qx "$entry" "$RUNNER_TEMP/linux-$arch.list"
+            done
           done
 
       - name: Upload Linux server packages

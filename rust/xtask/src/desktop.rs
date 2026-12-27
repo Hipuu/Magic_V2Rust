@@ -881,17 +881,23 @@ pub fn cmd_desktop(args: &[String]) -> Result<(), String> {
     if let Some((zip, size)) = &report.zip {
         println!("xtask: zip {} ({size} bytes)", zip.display());
     }
+    if !report.engine_included {
+        if linux_arch.is_some() {
+            return Err(format!(
+                "Linux server package {} has no engine binary; build xray-rust first",
+                out_dir.display()
+            ));
+        }
+        println!(
+            "xtask: warning: package has no engine binary; the UI starts but the proxy needs xray-rs/xray-rust next to the exe"
+        );
+    }
     if let Some(tar) = &tar_path {
         let parent = dist.join(&package_name);
         let size = write_tar_gz(&parent, "magicv2ray", tar)?;
         println!("xtask: tar {} ({size} bytes)", tar.display());
         #[cfg(unix)]
         write_sha256_file(&dist, tar)?;
-    }
-    if !report.engine_included {
-        println!(
-            "xtask: warning: package has no engine binary; the UI starts but the proxy needs xray-rs/xray-rust next to the exe"
-        );
     }
     Ok(())
 }
