@@ -900,4 +900,28 @@ Upstream delta `bc2b12f -> 1968c6a` (per-commit review):
       migration benchmarks/performance scripts unchanged. `install.sh --alpha` mirrors
       upstream's `alpha-build` branch, which this fork does not publish (stable release
       assets only).
+- [x] **Verification:** host `cargo fmt --all -- --check`, `cargo clippy --workspace
+      --all-targets -- -D warnings` and `cargo test --workspace` green; engine `xray-config`
+      and `xray-cli` tests green, `xray-transport` 850 passed / 5 known Windows environment
+      failures, `xray-core-rs` lib 828 passed / 9 known Windows environment failures + new
+      `socks_client_sniffed_http_domain_to_freedom_dials_original_ip` integration test;
+      Linux `cargo check -p xray-cli` in WSL and CI Linux builds green; 55/55 oracle fixtures
+      exact; WASM smoke OK. Windows desktop release zip (268 entries): `-version` v8.1.3,
+      password set/login/wrong-password, cookie, `/api/info` os/auth/version, `/api/net/ifaces`,
+      CSRF logout verified. Rooted x86_64 emulator: release APK + module v8.1.3/263 installed,
+      helper/engine running, `xraytun0` up, freedom TUN + SOCKS HTTP 301 with counters rising,
+      WebUI rendered. Linux amd64 release tarball extracted: binaries x86_64, `-version`,
+      `install.sh help`, panel login, `/api/info` (`os:linux`, `auth:true`, `version:v8.1.3`),
+      `/api/net/ifaces` (`eth0`, loopback excluded), TLS login verified; arm64 archive entries
+      and `.sha256` verified.
+- [x] **Release:** `v8.1.3` published at https://github.com/Hipuu/Magic_V2Rust/releases/tag/v8.1.3
+      from tag commit `fcfd99d` (Build run `52183529981` green: android + desktop + linux +
+      release):
+      - `magic_v2rust-arm64-v8a.apk` 32,415,966 B, sha256 `dd84865140e4d05fa2dbe504fd5b8df03eda89a943996325e73fa32303b363fd`
+      - `magic_v2rust-x86_64.apk` 34,234,563 B, sha256 `8aab668a36ec47e7556913f54cbb5d3a69830b036d7242dee6c6b757eb541050`
+      - `magic_v2rust-pc-x86_64-pc-windows-msvc.zip` 29,173,870 B (268 entries), sha256 `a74fde1123c8dbdd8f2ebb90fab55afdcb9a2df2b6df4ece8133109fa7ef3791`
+      - `magic_v2rust-linux-amd64.tar.gz` 28,281,890 B, sha256 `51c6a01167c31b51409a63afedff9e9c1262272e5ba3cfbe3cf98688821b0e03` (+ `.sha256` asset containing the same digest)
+      - `magic_v2rust-linux-arm64.tar.gz` 26,899,371 B, sha256 `438e4c6320887ce7db5860a585a2148615badf27bbfd6efbf9762601dd5db945` (+ `.sha256` asset)
+      Both APKs verified with apksigner: signer certificate SHA-256 `7645b9e7eac4c00c5efd12a0618f8e8f39d3e09690601a318e0aefeb614eedae`,
+      `versionName v8.1.3`, `versionCode 263`.
 

@@ -17,7 +17,7 @@ reads it. Current baseline:
 | pinned commit | `1968c6a60fc0fcb06730bd30aa935a07f3b32503` ("[release] v8.1.3", 2026-12-27) |
 | module version | `v8.1.3` / `versionCode 263` |
 | Go engine reference | `vincentng295/Xray-core` branch `huskydg/xhuskydg` @ `83710ea6b40eb8c894519e43032e5df9111c67dc` (Xray-core v26.12.22 `cb0b20ee` + 22 fork commits) |
-| our engine fork | `Hipuu/xray-rust` branch `huskydg/xhuskydg` (submodule `core/xray-rs`; current commit `0547c87b`, includes FakeDNS persistence `f5db0cd4`, v8.0.1 engine port `ef61621c`, Android SocketAddrExt fix `4a52200c`, oracle pin `6fd0d317`, Android TPROXY fix `5188e05d`, v8.1.3 engine port `75244eb6`, oracle pin `0547c87b`) |
+| our engine fork | `Hipuu/xray-rust` branch `huskydg/xhuskydg` (submodule `core/xray-rs`; current commit `253c05ca`, includes FakeDNS persistence `f5db0cd4`, v8.0.1 engine port `ef61621c`, Android SocketAddrExt fix `4a52200c`, oracle pin `6fd0d317`, Android TPROXY fix `5188e05d`, v8.1.3 engine port `75244eb6`, oracle pin `0547c87b`, Linux process-finder build fix `253c05ca`) |
 | WebUI JS reference | `rust/references/webroot/` (exported from the pinned commit) |
 
 The `upstream` git remote is expected to exist:
@@ -135,7 +135,7 @@ Other oracles kept outside the WebUI: Go desktop tests (`desktop/*_test.go`) are
 | 2026-12-20 | base `4c566da` (v7.1.6 main) | initial Rust rewrite (U1–U17), oracle-driven |
 | 2026-12-22 -> 2026-12-23 | `4c566da` -> `5ce42ed` (alpha, 27 commits) | **completed 2026-12-23**: baseline moved to alpha; ported WebUI/core JS, static webroot/HTML/CSS/icons, Java SubUpdater/SubUpdateJobService + alpha app deltas, helper C TPROXY/routing/iface/exclude/xray changes, engine TLS SNI spoof + freedom firewall/reply, module/desktop icons, version `v7.1.6-alpha` / 252. The engine gaps first tracked in `PARITY.md` section 8 were closed in fork commits `8ffc9c20` (decoy222 + desktop spoof, AutoLowTTL for Linux/Android) and `c1b4e464` (Android raw `memfd_create` syscall); verification limits are recorded there. |
 | 2026-12-24 -> 2026-12-25 | `5ce42ed` -> `bc2b12f` (stable `v8.0.1`, 16 commits) | **completed 2026-12-25**: baseline moved to stable v8.0.1 / 255; ported WebUI/core JS (country-aware DNS+routing presets, donor page, spoof suggestion, real ping, sync restore, app-like shell, server response status, process rules without routeOnly, FakeDNS sniffing), Persian RTL i18n + `values-fa` strings, IPv6 route gating in `mv2r-android`, shim 36 classes, workspace version 8.0.1; engine reference moved to `4eda90ce` and ported in `Hipuu/xray-rust` `f5db0cd4` + `ef61621c` + `4a52200c` + `6fd0d317` + `5188e05d` (FakeDNS persistence, flow-metadata SOCKS inbound, process-identity routing, gateway host, `tls+local://`, DNS purpose wiring, two-week browser versions, MASQUE retry, header-custom UDP limits, Windows oversized-datagram skip, mKCP empty segments, Vision record boundaries, Android TPROXY); emulator-found WebUI state bridge fix (`main_shell` advSettings mirror); remaining Go-fork gaps recorded in `PARITY.md` section 9 (TURN finalmask, Chromium h2 imitation, rawpacket/fakehello, `MV_DNS_SYSTEM_FD`, reused-connection probe delay, XDNS DoH). |
-| 2026-12-27 -> 2026-12-28 | `bc2b12f` -> `1968c6a` (stable `v8.1.3`, 33 commits) | **completed 2026-12-28**: baseline moved to stable v8.1.3 / 263; ported WebUI/core JS (centered action menus, sticky section headers with Save/Apply actions, exclude-app header controls, test-log popup setting, PC backend iface/tether rules, hide unsupported desktop settings, `/api/net/ifaces`, remember-me login, flat SS/SOCKS/HTTP outbound settings, Hysteria2 `user:pass` + pin-only TLS, DNS app purposes, `settings.multiplex`, flat `NonRootEnv` hotspot bridge), Android keep-Xray-on-unselected-networks; helper `radvd` IPv6 hotspot RAs + WebUI bypass changes; desktop password login/lockout (`auth.rs`), `-listen`/`-cert`/`-key`/`-set-password`, Linux ip-rule protection, upstream interface, desktop IPv6 drop, `/api/info` os/auth/version, `/api/net/ifaces`, `install.sh` + Linux tarball packaging; engine reference moved to `83710ea` and ported in `Hipuu/xray-rust` `75244eb6` + oracle pin `0547c87b` (sniffed-domain original-IP dial, system DNS discovery Windows/Linux, `settings.multiplex` parser validation); remaining gaps recorded in `PARITY.md` section 10 (new VLESS Multiplex runtime, Linux TUN system-DNS wiring, desktop OS TUN creation + section 9 gaps). |
+| 2026-12-27 -> 2026-12-28 | `bc2b12f` -> `1968c6a` (stable `v8.1.3`, 33 commits) | **completed 2026-12-28**: baseline moved to stable v8.1.3 / 263; ported WebUI/core JS (centered action menus, sticky section headers with Save/Apply actions, exclude-app header controls, test-log popup setting, PC backend iface/tether rules, hide unsupported desktop settings, `/api/net/ifaces`, remember-me login, flat SS/SOCKS/HTTP outbound settings, Hysteria2 `user:pass` + pin-only TLS, DNS app purposes, `settings.multiplex`, flat `NonRootEnv` hotspot bridge), Android keep-Xray-on-unselected-networks; helper `radvd` IPv6 hotspot RAs + WebUI bypass changes; desktop password login/lockout (`auth.rs`), `-listen`/`-cert`/`-key`/`-set-password`, Linux ip-rule protection, upstream interface, desktop IPv6 drop, `/api/info` os/auth/version, `/api/net/ifaces`, `install.sh` + Linux tarball packaging; engine reference moved to `83710ea` and ported in `Hipuu/xray-rust` `75244eb6`, oracle pin `0547c87b`, Linux process-finder build fix `253c05ca` (sniffed-domain original-IP dial, system DNS discovery Windows/Linux, `settings.multiplex` parser validation); remaining gaps recorded in `PARITY.md` section 10 (new VLESS Multiplex runtime, Linux TUN system-DNS wiring, desktop OS TUN creation + section 9 gaps). |
 
 ## Alpha delta checklist (4c566da → 5ce42ed)
 
@@ -195,7 +195,7 @@ Per-commit / per-area status is in [`PARITY.md`](PARITY.md) section 9. Summary:
 Per-commit / per-area status is in [`PARITY.md`](PARITY.md) section 10. Summary:
 
 - **Engine Go fork** (`4eda90ce` → `83710ea`, 3 commits): ported in `core/xray-rs`
-  (`75244eb6`, oracle pin `0547c87b`): freedom dials the original IP when the target domain
+  (`75244eb6`, oracle pin `0547c87b`, Linux process-finder build fix `253c05ca`): freedom dials the original IP when the target domain
   was sniffed from a real IP (not FakeDNS); system DNS discovery on Windows (adapters with
   gateway, metric order, site-local + skip filtering) and Linux desktop (`resolv.conf` order,
   stub skip), `localdns` asks discovered servers through routing; `settings.multiplex` is
@@ -229,5 +229,15 @@ Per-commit / per-area status is in [`PARITY.md`](PARITY.md) section 10. Summary:
 - **Version/build**: workspace `8.1.3`, module `v8.1.3`/263, shim 36 classes, oracle
   fixtures/references regenerated, webui WASM rebuilt, prebuilts/APKs/desktop/Linux packages
   rebuilt.
-- **Verification**: host fmt/clippy/tests green; engine suites; emulator pass; Linux desktop
-  auth/API smoke; release `v8.1.3` published with APKs, Windows zip and Linux tarballs.
+- **Verification**: host `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets
+  -- -D warnings` and `cargo test --workspace` green; engine `xray-config`/`xray-cli` tests
+  green, `xray-transport` 850 passed (5 known Windows environment failures),
+  `xray-core-rs` lib 828 passed (9 known Windows environment failures) + new
+  sniffed-from-IP integration test; Linux `cargo check -p xray-cli` in WSL and CI Linux
+  builds green; 55/55 oracle fixtures exact; WASM smoke OK. Windows desktop release zip
+  password/login/info/ifaces/CSRF smoke OK; rooted x86_64 emulator release APK + module
+  v8.1.3/263, helper/engine, `xraytun0`, freedom TUN + SOCKS HTTP 301 and WebUI rendered;
+  Linux amd64 release tarball panel/auth/TLS smoke OK (`/api/net/ifaces` excludes `lo`) and
+  arm64 archive/checksum verified. Release `v8.1.3` published from tag `fcfd99d` (run
+  `52183529981`) with 2 release-signed APKs, Windows zip, Linux amd64/arm64 tarballs and
+  `.sha256` assets; asset sizes/hashes in `PARITY.md` section 10.

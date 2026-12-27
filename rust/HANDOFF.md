@@ -562,10 +562,55 @@ workflow), plus `references/original-architecture.md` for the upstream layout.
   About donation page with bank/PayPal + live Donors list through the proxy, Installed
   version v8.0.1, Root engine selector, Persian RTL + persistence). Physical phone
   untouched; emulator and adb server stopped afterwards.
-- Next: implement the in-app ModuleInstaller glue (`apk.hashes`,
-  `module.install_payload`, startup `ensure_module`); NSIS/desktop release package, 32-bit
-  prebuilts, remaining engine gaps above, ECH, Mux restrictions, ADB pairing protocol, live
-  Shizuku/tethering test.
+- **Upstream stable v8.1.3 sync completed 2026-12-28 (baseline `1968c6a`, `v8.1.3`,
+  code 263).** Read `rust/UPSTREAM.md` and `PARITY.md` section 10 first. Ported `bc2b12f ->
+  1968c6a` (33 commits): WebUI/core JS (centered action-menu dialog, sticky headers with
+  Save/Apply actions + Exclude Apps controls, header-height ResizeObserver, server test-log
+  popup (`testLog`), PC backend upstream-interface/tether rules and hidden desktop settings,
+  `/api/net/ifaces`, remember-me remote login, flat SS/SOCKS/HTTP settings, Hysteria2
+  `user:pass` + pin-only TLS, DNS app purposes, `settings.multiplex` for VLESS/VMess, flat
+  reverse conversion), shipped webroot/CSS synced (WASM shell kept), i18n 1001 keys/6 langs,
+  Android keep-Xray-on-unselected-networks (`MagicVpnService` standby tun/reload/switch,
+  `NonRootEnv` flat hotspot SOCKS settings), shim 36 classes/manifest v8.1.3, helper `radvd`
+  IPv6 hotspot decoy RAs + WebUI bypass changes, desktop password login/lockout (`auth.rs`),
+  `-listen`/`-cert`/`-key`/`-set-password`, TLS, Linux ip-rule protection (`protect.rs`),
+  upstream interface/`/api/net/ifaces` (excludes Linux `lo`), IPv6 drop, version `v8.1.3`;
+  `install.sh` + `xtask desktop --linux-tar --target` + Build workflow `linux` job (amd64
+  and arm64 tarballs + `.sha256`; initial CI failures fixed by installing
+  `libc6-dev-arm64-cross`/`g++-aarch64-linux-gnu`, fixing the Linux-only process-finder
+  let-else in engine `253c05ca`, failing packaging when the engine is missing, and verifying
+  tar entries from one listing). Engine reference moved `4eda90ce -> 83710ea` and ported in
+  `core/xray-rs` branch `huskydg/xhuskydg` (pushed to `fork`): `75244eb6` (SniffedFromIP
+  freedom original-IP dial across SOCKS/reverse/TUN, Windows/Linux system DNS discovery for
+  `localdns`, skip-list API, `settings.multiplex` validation), `0547c87b` (masquerade oracle
+  pin 83710ea, 55/55 fixtures exact), `253c05ca` (Linux process-finder build fix). Open gaps
+  recorded in `PARITY.md` section 10: new VLESS Multiplex runtime (`settings.multiplex`
+  parsed/accepted but streams fall back to ordinary connections; legacy `outbound.mux` keeps
+  old Mux.Cool), Linux TUN system-DNS skip wiring, desktop OS TUN creation (fd-only TUN;
+  wintun still missing; Linux server package ships panel/auth/TLS/installer but has no OS
+  tunnel for a tun inbound), plus section 9 carried gaps. Host checks: fmt/clippy clean,
+  `cargo test --workspace` green; engine `xray-config`/`xray-cli` tests, `xray-transport`
+  850 passed / 5 known Windows env failures, `xray-core-rs` lib 828 passed / 9 known Windows
+  env failures + new sniffed-from-IP integration test; 55/55 oracle fixtures exact; WASM
+  smoke OK; Windows desktop package smoke (version, password login/info/ifaces/CSRF/logout);
+  rooted x86_64 emulator: release APK + module v8.1.3/263 installed, helper/engine running,
+  `xraytun0` up, freedom TUN + SOCKS smoke HTTP 301 with tun counters rising, v8.1.3 WebUI
+  rendered (emulator/adb stopped after); Linux amd64 release tarball smoke (version,
+  `install.sh help`, login/info/ifaces excluding `lo`, TLS) + arm64 archive/checksums.
+  Release `v8.1.3` published from tag commit `fcfd99d` (Build run `52183529981` green):
+  `magic_v2rust-arm64-v8a.apk` 32,415,966 B sha256 `dd848651...b363fd`;
+  `magic_v2rust-x86_64.apk` 34,234,563 B sha256 `8aab668a...c541050`;
+  `magic_v2rust-pc-x86_64-pc-windows-msvc.zip` 29,173,870 B / 268 entries sha256
+  `a74fde11...f7ef3791`; `magic_v2rust-linux-amd64.tar.gz` 28,281,890 B sha256
+  `51c6a011...821b0e03`; `magic_v2rust-linux-arm64.tar.gz` 26,899,371 B sha256
+  `438e4c63...1dd5db945`, each with a `.sha256` asset; both APKs apksigner-verified
+  `7645b9e7...eedae`, v8.1.3/263; release notes updated. Physical phone untouched.
+- Next: implement the new VLESS Multiplex runtime, desktop OS TUN creation (wintun/netlink
+  TUN) so the desktop/Linux server proxy works, in-app ModuleInstaller glue (`apk.hashes`,
+  `module.install_payload`, startup `ensure_module`); 32-bit prebuilts, remaining engine
+  gaps (`MV_DNS_SYSTEM_FD` fd list, TURN finalmask, Chromium h2 imitation,
+  rawpacket/fakehello, reused-connection probe delay, XDNS DoH, Linux TUN DNS skip), ECH,
+  Shizuku/tethering live test, ADB pairing protocol, NSIS installer.
 
 ## Tools available on this machine
 
